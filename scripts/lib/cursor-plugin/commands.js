@@ -107,7 +107,7 @@ function rewriteCommandSnippets(content) {
     const original = line;
     if (line.includes('process.env.CLAUDE_PLUGIN_ROOT') && line.includes("homedir(),'.claude'")) {
       if (line.includes('ECC_ROOT="$(node -e "')) {
-        const marker = 'console.log(r)")';
+        const marker = 'console.log(r)")"';
         const at = line.lastIndexOf(marker);
         const rest = at >= 0 ? line.slice(at + marker.length) : '';
         line = `ECC_ROOT="$(node -e "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','ecc-cursor');}console.log(e)")"${rest}`;

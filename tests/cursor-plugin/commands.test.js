@@ -334,6 +334,24 @@ function runTests() {
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
   });
 
+  t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
+    const names = ['instinct-status', 'skill-health', 'auto-update', 'ecc-skill-host-compat'];
+    for (const name of names) {
+      const text = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
+      assert.ok(!text.includes(')")""'), `${name} still has a doubled closing quote`);
+      const lines = text.split('\n').filter(line => line.includes('ECC_ROOT="$(node -e "'));
+      assert.ok(lines.length > 0, `${name} has no ECC_ROOT line`);
+      for (const line of lines) {
+        assert.ok(line.includes('console.log(e)")" &&'), `${name} ECC_ROOT tail: ${line.slice(-40)}`);
+      }
+    }
+    const sessions = fs.readFileSync(path.join(commandsDir, 'sessions.md'), 'utf8');
+    assert.ok(!sessions.includes(')")""'), 'sessions.md has a doubled closing quote');
+    assert.ok(sessions.includes("const _r = (function(){var p=require('path'),o=require('os');"), 'sessions.md lost the _r resolver');
+    assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','ecc-cursor');})();"), 'sessions.md _r resolver is incomplete');
+    assert.ok(!sessions.includes('ECC_ROOT="$(node -e "'), 'sessions.md was rewritten into the ECC_ROOT form');
+  });
+
   t('check-links fail mode exits 0 with no broken targets', () => {
     const { total } = checkLinks();
     assert.strictEqual(total, 0, `broken targets: ${total}`);

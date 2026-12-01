@@ -215,7 +215,7 @@ Cursor (Reload Window бывает недостаточно), локальная
    инстинкты в `~/.local/share/ecc-homunculus`, нет `CLAUDE_PLUGIN_ROOT`.
 9. [ ] `commands/instinct-status.md`: предупреждение по-прежнему про legacy
    `~/.claude/skills/continuous-learning-v2/`, чтение инстинктов — из
-   `~/.local/share/ecc-homunculus`.
+   `~/.local/share/ecc-homunculus`. Хвост резолвера `ECC_ROOT` — `console.log(e)")" &&`, не `)")""`.
 10. [ ] `commands/learn-eval.md` и `commands/skill-create.md`: проектные скиллы
     в `.cursor/skills/`, не в `.ecc/skills/`.
 11. [ ] `commands/cost-report.md`: сниппет читает `ECC_AGENT_DATA_HOME`, запасной
