@@ -301,6 +301,20 @@
         "replace": "# Code Review\n\nDelegated review uses the `ecc-code-reviewer` and `ecc-security-reviewer` subagents, each in its own environment when both run. The checklist below is what they apply.",
         "note": "The upstream command is a checklist and never names an agent. The phase-5 chain requires /code-review to point at agents that exist in the plugin."
       }
+    ],
+    "setup-pm": [
+      {
+        "id": "setup-pm-global-item",
+        "match": "5. **Global config**: `~/.claude/package-manager.json`",
+        "replace": "5. **Global config**: `package-manager.json` in the agent data home. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `~/.claude`. On Cursor the default file is `~/.cursor/ecc/package-manager.json`.",
+        "note": "getClaudeDir() is resolveAgentDataHome(). The example path is the Cursor default, not an angle-bracket placeholder."
+      },
+      {
+        "id": "setup-pm-global-example",
+        "match": "// ~/.claude/package-manager.json",
+        "replace": "// ~/.cursor/ecc/package-manager.json",
+        "note": "Global example matches the Cursor default of resolveAgentDataHome()."
+      }
     ]
   },
   "commandAllowlist": {
@@ -327,6 +341,14 @@
     "instinct-status": {
       "reason": "Lines that name the legacy Claude skill directory must stay legacy. The installed plugin copy is a different path.",
       "patterns": ["~/.claude/skills/continuous-learning-v2/"]
+    },
+    "setup-pm": {
+      "reason": "scripts/lib/package-manager.js reads and writes .claude/package-manager.json in the project. The text must match the script.",
+      "patterns": [".claude/package-manager.json"]
+    },
+    "project-init": {
+      "reason": ".claude/settings.local.json is a real Claude local-settings file the command must still recognize. .cursor/ on the same line stays.",
+      "patterns": [".claude/settings.local.json"]
     }
   },
   "agentOverrides": {

@@ -87,11 +87,21 @@ function buildFrontmatter({ pluginName, description, argumentHint }) {
   return `name: ${pluginName}\ndescription: ${quoteYaml(desc)}`;
 }
 
-const INSTALLED_PLUGIN = '%USERPROFILE%/.cursor/plugins/local/ecc-cursor';
-const INSTINCT_CLI = `${INSTALLED_PLUGIN}/skills/continuous-learning-v2/scripts/instinct-cli.py`;
-
 function pluginRootExpression() {
   return "(function(){var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(e)return e;var h=process.env.USERPROFILE||process.env.HOME||o.homedir();return p.join(h,'.cursor','plugins','local','ecc-cursor');})()";
+}
+
+/** bash `VAR="$(node -e "...")"` with exactly one closing quote after the node program. */
+function bashCaptureNode(varName, jsBody) {
+  return `${varName}="$(node -e "${jsBody}")"`;
+}
+
+function printPluginPath(relativePosix) {
+  const joined = relativePosix
+    ? `p.join(${pluginRootExpression()},'${relativePosix}')`
+    : pluginRootExpression();
+  const prefix = relativePosix ? "var p=require('path');" : '';
+  return `${prefix}console.log(${joined})`;
 }
 
 /**
@@ -99,9 +109,120 @@ function pluginRootExpression() {
  * $ECC_PLUGIN_ROOT fallbacks, quoted '.claude' / ".claude" in node snippets,
  * and the cost-tracker path (resolveAgentDataHome / ECC_AGENT_DATA_HOME).
  */
+function rewriteInstinctCliBlocks(content) {
+  const re = /```bash\npython3 "\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/continuous-learning-v2\/scripts\/instinct-cli\.py"([^\n]*)\n```\n\nOr if `CLAUDE_PLUGIN_ROOT` is not set \(manual installation\):\n\n```bash\npython3 ~\/\.claude\/skills\/continuous-learning-v2\/scripts\/instinct-cli\.py[^\n]*\n```/g;
+  return content.replace(re, (match, args) => [
+    'The path resolves from `ECC_PLUGIN_ROOT`, otherwise `CURSOR_PLUGIN_ROOT`, otherwise the installed plugin copy.',
+    '',
+    '```bash',
+    bashCaptureNode('INSTINCT_CLI', printPluginPath('skills/continuous-learning-v2/scripts/instinct-cli.py')),
+    `python3 "$INSTINCT_CLI"${args}`,
+    '```',
+  ].join('\n'));
+}
+
+function rewriteAstraReview(content) {
+  if (!content.includes('astra-review.js')) return content;
+  let next = content;
+  const pairs = [
+    [
+      'This command runs on **Opus** (`model: opus`). Opus orchestrates, verifies findings, checks every diff, and runs the tests. Fixes are delegated to a **Fable** subagent; when Fable has hit its usage limit, Astra applies the fixes instead (see Step 4).',
+      'This command runs with `model: inherit`. The parent agent orchestrates, verifies findings, checks every diff, and runs the tests. Fixes are applied by one Agent subagent (subagent type `general-purpose`, `model: inherit`). If that Agent call itself fails with `rate_limit`, `rate_limit_error`, or HTTP 429, fall back to `node astra-review.js --fix-findings` (see Step 4).',
+    ],
+    [
+      'The single exception is the Fable-limit fallback in Step 4, where Astra edits the working tree and Opus verifies the result.',
+      'The single exception is the rate-limit fallback in Step 4, where Astra edits the working tree and the parent agent verifies the result.',
+    ],
+    [
+      '2. Verify each one against the code before changing anything (Opus does this, not a subagent).',
+      '2. Verify each one against the code before changing anything (the parent agent does this, not a subagent).',
+    ],
+    [
+      '4. Apply the fixes. **Try Fable first, fall back to Astra:**\n   - **Fable (default writer).** Launch one Agent with `model: "fable"` (subagent type `general-purpose`). Its prompt contains the confirmed findings, the instruction to change only what was flagged with no drive-by refactors, and the project\'s test command.\n   - **Fable usage limit detected.** Switch only when the Agent call itself fails with an API error whose type is `rate_limit` / `rate_limit_error` or whose status is HTTP 429 (for example `You\'ve reached your Fable limit ... (error type rate_limit, HTTP 429 ...)`). Words such as "quota" or "rate limit" inside a successful result are never a trigger: code about rate limiting quotes them too. Do not retry Fable in this session, and tell the user once: `Fable usage limit reached; Astra is applying the fixes, Opus is verifying.` Then run, with the literal paths from item 3:',
+      '4. Apply the fixes. **Try an Agent first, fall back to Astra:**\n   - **Agent (default writer).** Launch one Agent with `model: inherit` (subagent type `general-purpose`). Its prompt contains the confirmed findings, the instruction to change only what was flagged with no drive-by refactors, and the project\'s test command.\n   - **Rate limit.** Switch only when that Agent call itself fails with an API error whose type is `rate_limit` / `rate_limit_error` or whose status is HTTP 429. Words such as "quota" or "rate limit" inside a successful result are never a trigger: code about rate limiting quotes them too. Do not retry that Agent in this session, and tell the user once: `Agent rate limit reached; Astra is applying the fixes.` Then run, with the literal paths from item 3:',
+    ],
+    [
+      '   - **Any other Fable failure** (a wrong fix, a crash unrelated to limits): Opus fixes it directly. Do not send it to Astra.',
+      '   - **Any other Agent failure** (a wrong fix, a crash unrelated to limits): the parent agent fixes it directly. Do not send it to Astra.',
+    ],
+    [
+      '5. Opus checks the writer\'s work against the snapshot:',
+      '5. The parent agent checks the writer\'s work against the snapshot:',
+    ],
+    [
+      'Fixer:      [Fable | Astra (Fable usage limit) | Opus]',
+      'Fixer:      [Agent | Astra (rate limit) | parent agent]',
+    ],
+    [
+      '- The Fable-limit fallback also sends the confirmed findings and the files Astra opens to OpenAI. Invoking this command covers that too.',
+      '- The rate-limit fallback also sends the confirmed findings and the files Astra opens to OpenAI. Invoking this command covers that too.',
+    ],
+  ];
+  for (const [from, to] of pairs) {
+    next = next.split(from).join(to);
+  }
+  const loop = [
+    'for candidate in "${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}/scripts/astra-review.js" \\',
+    '                 "./.claude/scripts/astra-review.js" \\',
+    '                 "$HOME/.claude/scripts/astra-review.js" \\',
+    '                 "./scripts/astra-review.js"; do   # plugin, project-local, global, the ECC repo itself',
+  ].join('\n');
+  const loopTo = [
+    bashCaptureNode('PLUGIN_ROOT', printPluginPath('')),
+    'for candidate in "$PLUGIN_ROOT/scripts/astra-review.js" \\',
+    '                 "./scripts/astra-review.js"; do   # installed plugin, then the ECC repo when cwd is that repo',
+  ].join('\n');
+  return next.split(loop).join(loopTo);
+}
+
+function sessionDirJs() {
+  return "var p=require('path'),o=require('os');var e=(process.env.ECC_AGENT_DATA_HOME||'').trim();if(!e)e=p.join(o.homedir(),'.cursor','ecc');console.log(p.join(e,'session-data'))";
+}
+
+function rewriteSessionStore(content) {
+  const isSave = content.includes('mkdir -p ~/.claude/session-data');
+  const isResume = content.includes('# Resume Session Command');
+  if (!isSave && !isResume) return content;
+  let next = content;
+  if (isSave) {
+    next = next.replace(
+      '```bash\nmkdir -p ~/.claude/session-data\n```',
+      ['```bash', bashCaptureNode('SESSION_DIR', sessionDirJs()), 'mkdir -p "$SESSION_DIR"', '```'].join('\n')
+    );
+    next = next.replace('Create `~/.claude/session-data/', 'Create `$SESSION_DIR/');
+    next = next.replace(
+      '- Use the canonical global session store: `~/.claude/session-data/`',
+      '- Session files live in `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`.'
+    );
+  }
+  if (isResume) {
+    next = next.replace(
+      '1. Check `~/.claude/session-data/`',
+      `${['```bash', bashCaptureNode('SESSION_DIR', sessionDirJs()), '```'].join('\n')}\n\n1. Check \`$SESSION_DIR\``
+    );
+    next = next.replace(
+      'search `~/.claude/session-data/` first, then the legacy\n  `~/.claude/sessions/`',
+      'search `$SESSION_DIR` first, then the legacy `~/.cursor/ecc/sessions/`'
+    );
+  }
+  if (isSave) {
+    next = next.replace(
+      "Create the canonical sessions folder in the user's Claude home directory:",
+      'Create `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`:'
+    );
+  }
+  next = next.split('~/.claude/session-data').join('~/.cursor/ecc/session-data');
+  next = next.split('~/.claude/sessions').join('~/.cursor/ecc/sessions');
+  next = next.split('/Users/you/.claude/session-data/').join('~/.cursor/ecc/session-data/');
+  return next;
+}
+
 function rewriteCommandSnippets(content) {
-  let count = 0;
-  const lines = content.split('\n');
+  let next = rewriteInstinctCliBlocks(content);
+  next = rewriteAstraReview(next);
+  next = rewriteSessionStore(next);
+  let count = next === content ? 0 : 1;
+  const lines = next.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
     let line = lines[i];
     const original = line;
@@ -118,15 +239,7 @@ function rewriteCommandSnippets(content) {
         line = `const _r = ${pluginRootExpression()};${rest}`;
       }
     }
-    line = line.replace(
-      /python3 ~\/\.claude\/skills\/continuous-learning-v2\/scripts\/instinct-cli\.py/g,
-      `python3 "${INSTINCT_CLI}"`
-    );
     line = line.replace(/`CLAUDE_PLUGIN_ROOT`/g, '`ECC_PLUGIN_ROOT`');
-    line = line.replace(
-      'Or if `ECC_PLUGIN_ROOT` is not set (manual installation):',
-      'Or if `ECC_PLUGIN_ROOT` is not set, use the installed plugin copy:'
-    );
     line = line.replace(
       'path.join(os.homedir(),".claude","metrics","costs.jsonl")',
       'path.join((process.env.ECC_AGENT_DATA_HOME||"").trim()||path.join(os.homedir(),".cursor","ecc"),"metrics","costs.jsonl")'
@@ -235,8 +348,10 @@ function createCommandTransform(opts) {
     const normalized = (replacement || content).replace(/\r\n/g, '\n');
     meta.bodyReplaced = Boolean(replacement);
     const overridden = applyOverrides(normalized, overrides[ctx.commandName]);
-    const source = overridden.content;
+    const snippets = rewriteCommandSnippets(overridden.content);
+    const source = snippets.content;
     meta.overridesApplied += overridden.count;
+    meta.snippetRewrites = snippets.count;
 
     const parts = T.splitFrontmatter(source);
     const blocks = parts.frontmatter ? parseBlocks(parts.frontmatter) : [];
@@ -263,9 +378,6 @@ function createCommandTransform(opts) {
     }
 
     let body = parts.frontmatter ? parts.body.replace(/^\n/, '') : source;
-    const snippets = rewriteCommandSnippets(body);
-    body = snippets.content;
-    meta.snippetRewrites = snippets.count;
 
     const lines = body.split('\n');
     for (let i = 0; i < lines.length; i += 1) {
@@ -332,5 +444,4 @@ module.exports = {
   createCommandTransform,
   loadReplacement,
   rewriteCommandSnippets,
-  INSTALLED_PLUGIN,
 };

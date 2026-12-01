@@ -120,7 +120,7 @@ function skillNamespace(skillName, namespaces) {
  * folded descriptions). When `paths` is non-empty it is injected right after
  * the description block.
  */
-function sanitizeFrontmatter(frontmatter, { paths }) {
+function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
   const lines = frontmatter.split(/\r?\n/);
   const kept = [];
   const dropped = [];
@@ -142,6 +142,8 @@ function sanitizeFrontmatter(frontmatter, { paths }) {
     if (key === 'allowed-tools') {
       allowedTools = m[2].trim();
       dropped.push(key);
+    } else if (keepModelAsInherit && key === 'model') {
+      kept.push('model: inherit');
     } else if (FRONTMATTER_ALLOWLIST.has(key)) {
       kept.push(...lines.slice(i, j));
       if (key === 'description' && paths && paths.length > 0 && !pathsInjected && !hasExistingPaths) {
@@ -273,7 +275,7 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
     let allowedTools = null;
     if (frontmatter !== null && frontmatter !== undefined) {
       const skillPaths = isSkillMd ? (namespaceGlobs[skillNamespace(skillName, namespaces)] || []) : [];
-      const clean = sanitizeFrontmatter(frontmatter, { paths: skillPaths });
+      const clean = sanitizeFrontmatter(frontmatter, { paths: skillPaths, keepModelAsInherit: !isSkillMd });
       frontmatter = clean.frontmatter;
       meta.droppedKeys = clean.dropped;
       allowedTools = clean.allowedTools;

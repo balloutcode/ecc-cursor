@@ -211,8 +211,10 @@ Cursor (Reload Window бывает недостаточно), локальная
    (и sanitizer, packager), не голый `opensource-forker`.
 7. [ ] `skills/brownfield-retrospective/SKILL.md`: диаграмма начинается с
    `ecc-planner (scope the row)`.
-8. [ ] `commands/evolve.md`: fallback на `%USERPROFILE%/.cursor/plugins/local/ecc-cursor`,
-   инстинкты в `~/.local/share/ecc-homunculus`, нет `CLAUDE_PLUGIN_ROOT`.
+8. [ ] `commands/evolve.md` (и instinct-import, prune, promote, projects): один вызов
+   `python3 "$INSTINCT_CLI"`, путь из `ECC_PLUGIN_ROOT`, иначе `CURSOR_PLUGIN_ROOT`,
+   иначе установленная копия. Инстинкты в `~/.local/share/ecc-homunculus`.
+   Нет `%USERPROFILE%` и `CLAUDE_PLUGIN_ROOT`.
 9. [ ] `commands/instinct-status.md`: предупреждение по-прежнему про legacy
    `~/.claude/skills/continuous-learning-v2/`, чтение инстинктов — из
    `~/.local/share/ecc-homunculus`. Хвост резолвера `ECC_ROOT` — `console.log(e)")" &&`, не `)")""`.

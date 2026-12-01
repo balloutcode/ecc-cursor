@@ -294,13 +294,15 @@ function runTests() {
 
   t('command path fixes: plugin fallback, project skills, homunculus, agent data home', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
-    const installed = '%USERPROFILE%/.cursor/plugins/local/ecc-cursor/skills/continuous-learning-v2/scripts/instinct-cli.py';
     for (const name of ['evolve', 'instinct-import', 'prune', 'promote', 'projects']) {
       const text = read(name);
-      assert.ok(text.includes(installed), `${name} fallback is not the installed plugin copy`);
-      assert.ok(text.includes('use the installed plugin copy'), `${name} prose still describes a manual Claude install`);
+      assert.ok(text.includes('The path resolves from `ECC_PLUGIN_ROOT`, otherwise `CURSOR_PLUGIN_ROOT`, otherwise the installed plugin copy.'), `${name} resolver prose missing`);
+      assert.ok(text.includes('python3 "$INSTINCT_CLI"'), `${name} does not call the resolved instinct CLI`);
+      assert.ok(text.includes("p.join(") && text.includes("'skills/continuous-learning-v2/scripts/instinct-cli.py'"), `${name} does not resolve instinct-cli.py from the plugin root`);
+      assert.ok(!text.includes('%USERPROFILE%/.cursor/plugins/local/ecc-cursor'), `${name} still uses an unexpanded USERPROFILE path`);
+      assert.ok(!text.includes('$ECC_PLUGIN_ROOT/skills/continuous-learning-v2/scripts/instinct-cli.py'), `${name} still expands an empty ECC_PLUGIN_ROOT`);
       assert.ok(!text.includes('CLAUDE_PLUGIN_ROOT'), `${name} still names CLAUDE_PLUGIN_ROOT`);
-      assert.ok(text.includes('$ECC_PLUGIN_ROOT/skills/continuous-learning-v2/scripts/instinct-cli.py'), `${name} primary invocation lost ECC_PLUGIN_ROOT`);
+      assert.ok(!text.includes(')")""'), `${name} instinct resolver has a doubled quote`);
     }
     const status = read('instinct-status');
     assert.ok(status.includes('legacy `~/.claude/skills/continuous-learning-v2/`'), 'legacy skill warning was rewritten');
@@ -332,6 +334,46 @@ function runTests() {
     }
     const cli = path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'scripts', 'instinct-cli.py');
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
+  });
+
+  t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
+    const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
+    const pm = read('setup-pm');
+    assert.ok(pm.includes('**Project config**: `.claude/package-manager.json`'), 'project package-manager path was rewritten');
+    assert.ok(pm.includes('// .claude/package-manager.json'), 'project example was rewritten');
+    assert.ok(!pm.includes('.ecc/package-manager.json'), 'project config became .ecc');
+    assert.ok(pm.includes('~/.cursor/ecc/package-manager.json'), 'Cursor default global path missing');
+    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('CURSOR_PROJECT_DIR'), 'global resolution prose missing');
+    assert.ok(!pm.includes('<ECC_AGENT_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
+    const astra = read('astra-review');
+    assert.ok(astra.includes('This command runs with `model: inherit`.'), 'astra intro still pins a Claude model');
+    assert.ok(astra.includes('Launch one Agent with `model: inherit` (subagent type `general-purpose`).'), 'astra step 4 writer is not model inherit');
+    assert.ok(astra.includes('rate_limit') && astra.includes('--fix-findings'), 'astra rate-limit fallback missing');
+    assert.ok(astra.includes('"$PLUGIN_ROOT/scripts/astra-review.js"'), 'astra plugin candidate missing');
+    assert.ok(astra.includes('"./scripts/astra-review.js"'), 'astra repo candidate missing');
+    assert.ok(!astra.includes('.ecc/scripts/astra-review.js'), 'astra still points at .ecc/scripts');
+    assert.ok(!astra.includes('Fable'), 'astra still names Fable');
+    assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
+    assert.ok(!astra.includes(')")""'), 'astra resolver has a doubled quote');
+    const init = read('project-init');
+    assert.ok(init.includes('.claude/settings.local.json'), 'project-init lost the Claude local settings file');
+    assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
+    assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
+    const save = read('save-session');
+    assert.ok(save.includes('mkdir -p "$SESSION_DIR"'), 'save-session mkdir is not the resolved directory');
+    assert.ok(save.includes("console.log(p.join(e,'session-data'))"), 'save-session resolver missing');
+    assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
+    assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
+    assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
+    const resume = read('resume-session');
+    assert.ok(resume.includes('Check `$SESSION_DIR`'), 'resume-session does not open the resolved directory');
+    assert.ok(resume.includes("console.log(p.join(e,'session-data'))"), 'resume-session resolver missing');
+    assert.ok(!resume.includes('<ECC_AGENT_DATA_HOME>'), 'resume-session still has an angle-bracket path');
+    const observer = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'agents', 'observer.md'), 'utf8');
+    assert.strictEqual(T.getFrontmatterField(T.splitFrontmatter(observer).frontmatter, 'model'), 'inherit');
+    const evolve = read('evolve');
+    assert.ok(evolve.includes('model: inherit'), 'evolve agent template lost model: inherit');
+    assert.ok(!/\bmodel:\s*["']?sonnet(?![\w-])/i.test(evolve), 'evolve template still says model: sonnet');
   });
 
   t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {

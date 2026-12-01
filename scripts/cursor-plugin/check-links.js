@@ -52,6 +52,7 @@ function tokenize(content) {
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/gm;
 const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const RESOLVED_ROOT_SCRIPT_RE = /\$(?:ECC_PLUGIN_ROOT|PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
 const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 // Rule references: upstream form rules/<ns>/<file>.md (resolves to the
 // flattened <ns>-<file> name) and built form rules/<ns>-<file>.mdc.
@@ -123,6 +124,12 @@ function scanPathRefs(content, file, ctx) {
     if (!fs.existsSync(path.join(PLUGIN_ROOT, 'skills', skill, relScript))) {
       ctx.add('scripts', `$ECC_PLUGIN_ROOT/skills/${skill}/${relScript}`, file);
     }
+  }
+
+  RESOLVED_ROOT_SCRIPT_RE.lastIndex = 0;
+  while ((m = RESOLVED_ROOT_SCRIPT_RE.exec(content)) !== null) {
+    const ref = m[1];
+    if (!ctx.builtScripts.has(ref)) ctx.add('scripts', `$${ref}`, file);
   }
 
   RULE_NS_REF_RE.lastIndex = 0;
