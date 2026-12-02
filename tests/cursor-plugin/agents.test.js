@@ -349,6 +349,7 @@ function runTests() {
       ['| planner, architect |', '| ecc-planner, ecc-architect |', 2],
       ['planner (scope the row)', 'ecc-planner (scope the row)', 1],
       ['add tests with tdd-guide', 'add tests with ecc-tdd-guide', 1],
+      ['see spec-miner now', 'see ecc-spec-miner now', 1],
       ['planner, tdd-guide, code-reviewer', 'ecc-planner, ecc-tdd-guide, ecc-code-reviewer', 3],
     ];
     for (const [input, expected] of cases) {

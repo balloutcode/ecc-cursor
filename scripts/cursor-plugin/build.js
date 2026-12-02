@@ -310,24 +310,25 @@ function collectCommands(commandTransform, skillNames, stats) {
     if (seen.has(destRel)) throw new Error(`command name collision: ${destRel}`);
     seen.add(destRel);
     if (pluginName !== stem) collisions.push({ from: stem, to: pluginName });
-    ops.push(createOp(srcAbs, destRel, content => {
-      const result = commandTransform(content, { commandName: stem, pluginName, sourceKind });
-      const meta = result.meta;
-      stats.pathRewrites += meta.pathRewrites;
-      stats.toolTokens += meta.toolTokens;
-      stats.overridesApplied += meta.overridesApplied;
-      stats.droppedKeys += meta.droppedKeys.length;
-      stats.argumentHintsFolded += meta.argumentHintsFolded;
-      stats.argumentsRewritten += meta.argumentsRewritten;
-      stats.agentRefsRenamed += meta.agentRefsRenamed;
-      stats.agentRefsStructured += meta.agentRefsStructured;
-      stats.mcpNeutralized += meta.mcpNeutralized;
-      stats.slashRewrites += meta.slashRewrites;
-      stats.allowedToolsRestated += meta.allowedToolsRestated ? 1 : 0;
-      if (meta.changed) changed.add(pluginName);
-      if (meta.bodyReplaced) bodiesReplaced.add(stem);
-      return result.content;
-    }));
+    const raw = fs.readFileSync(srcAbs, 'utf8');
+    const result = commandTransform(raw, { commandName: stem, pluginName, sourceKind });
+    const meta = result.meta;
+    stats.pathRewrites += meta.pathRewrites;
+    stats.toolTokens += meta.toolTokens;
+    stats.overridesApplied += meta.overridesApplied;
+    stats.droppedKeys += meta.droppedKeys.length;
+    stats.argumentHintsFolded += meta.argumentHintsFolded;
+    stats.argumentsRewritten += meta.argumentsRewritten;
+    stats.agentRefsRenamed += meta.agentRefsRenamed;
+    stats.agentRefsStructured += meta.agentRefsStructured;
+    stats.mcpNeutralized += meta.mcpNeutralized;
+    stats.slashRewrites += meta.slashRewrites;
+    stats.allowedToolsRestated += meta.allowedToolsRestated ? 1 : 0;
+    if (meta.changed) changed.add(pluginName);
+    if (meta.bodyReplaced) bodiesReplaced.add(stem);
+    const op = createOp(srcAbs, destRel, () => result.content);
+    op.rendered = result.content;
+    ops.push(op);
   };
   const commandsRoot = path.join(REPO_ROOT, 'commands');
   for (const f of fs.readdirSync(commandsRoot).filter(f => f.endsWith('.md')).sort()) {
@@ -366,19 +367,65 @@ function collectHooks(hookMap) {
 // script require-closure
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs))\b/gm;
+const SHELL_ROOT_SCRIPT_RE = /\$(?:ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const CONCAT_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
 const REQUIRE_RE = /require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+
+function resolveRepoScript(rel) {
+  const relPosix = String(rel).replace(/\\/g, '/').replace(/^\.\//, '');
+  if (relPosix.startsWith('../')) return null;
+  const abs = path.join(REPO_ROOT, relPosix);
+  const candidates = [abs];
+  if (!/\.(?:js|cjs|mjs|py|sh|json)$/.test(relPosix)) {
+    candidates.push(`${abs}.js`, `${abs}.cjs`, `${abs}.mjs`, path.join(abs, 'index.js'));
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return T.toPosix(path.relative(REPO_ROOT, candidate));
+    }
+  }
+  return relPosix;
+}
 
 function extractScriptRefs(content) {
   const refs = new Set();
+  const add = rel => {
+    const resolved = resolveRepoScript(rel);
+    if (resolved) refs.add(resolved);
+  };
   let m;
   SCRIPT_REF_RE.lastIndex = 0;
   while ((m = SCRIPT_REF_RE.exec(content)) !== null) {
     let ref = m[1];
     if (ref.startsWith('./')) ref = ref.slice(2);
-    if (ref.startsWith('../')) continue; // outside repo root references are not seeds
-    refs.add(ref);
+    if (ref.startsWith('../')) continue;
+    add(ref);
   }
+  SHELL_ROOT_SCRIPT_RE.lastIndex = 0;
+  while ((m = SHELL_ROOT_SCRIPT_RE.exec(content)) !== null) add(m[1]);
+  CONCAT_REQUIRE_RE.lastIndex = 0;
+  while ((m = CONCAT_REQUIRE_RE.exec(content)) !== null) add(m[1]);
   return refs;
+}
+
+function filesReachableFrom(starts) {
+  const seen = new Set();
+  const queue = [...starts];
+  while (queue.length) {
+    const file = queue.shift();
+    if (seen.has(file) || !fs.existsSync(file) || !/\.(?:js|cjs|mjs)$/.test(file)) continue;
+    seen.add(file);
+    const content = fs.readFileSync(file, 'utf8');
+    let m;
+    REQUIRE_RE.lastIndex = 0;
+    while ((m = REQUIRE_RE.exec(content)) !== null) {
+      const spec = m[1];
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      const resolved = resolveRequire(file, spec);
+      if (resolved) queue.push(resolved);
+    }
+  }
+  return seen;
 }
 
 function resolveRequire(fromFile, spec) {
@@ -400,12 +447,13 @@ function exclusionMatcher(scriptPatterns) {
   return rel => regexes.find(r => r.re.test(rel)) || null;
 }
 
-function collectScripts(seedFiles, warnings, exclusions) {
+function collectScripts(seedFiles, warnings, exclusions, options = {}) {
   const scriptsRoot = path.join(REPO_ROOT, 'scripts');
   const included = new Map(); // absPath -> rel posix under scripts/
   const externalDeps = new Set();
   const skipped = [];
   const matchesExclusion = exclusionMatcher(exclusions.scripts || {});
+  const forced = options.forcedIncluded || new Set();
   const queue = [];
   const walked = new Set();
 
@@ -431,9 +479,13 @@ function collectScripts(seedFiles, warnings, exclusions) {
       warnings.push(`script outside scripts/ is not bundled: ${relRepo}`);
       return;
     }
-    const excluded = matchesExclusion(`scripts/${rel}`);
-    if (excluded) {
-      skipped.push({ path: `scripts/${rel}`, reason: `excluded: ${excluded.reason}` });
+    const keptOut = /^(?:scripts\/(?:build-opencode|build-pi-core|grok-install|gemini-adapt-agents|qwen-adapt-agents)\.js|scripts\/codex(?:-git-hooks)?\/)/.test(relRepo);
+    const excluded = matchesExclusion(relRepo);
+    if (keptOut || (excluded && !forced.has(path.resolve(abs)))) {
+      const reason = keptOut
+        ? 'platform script stays out of the Cursor plugin'
+        : `excluded: ${excluded.reason}`;
+      skipped.push({ path: relRepo, reason });
       return;
     }
     if (included.has(abs)) return;
@@ -525,10 +577,14 @@ function build() {
 
   // script refs from included markdown (roots 2-4) + hook entry points (root 1)
   const seedFiles = new Set();
+  const commandScriptSeeds = new Set();
   for (const op of [...skills.ops, ...commands.ops]) {
     if (!op.srcAbs.endsWith('.md')) continue;
-    for (const ref of extractScriptRefs(markdownSeedText(op.srcAbs))) {
-      seedFiles.add(path.join(REPO_ROOT, ref));
+    const seedText = op.rendered != null ? op.rendered : markdownSeedText(op.srcAbs);
+    for (const ref of extractScriptRefs(seedText)) {
+      const abs = path.resolve(REPO_ROOT, ref);
+      seedFiles.add(abs);
+      if (op.rendered != null) commandScriptSeeds.add(abs);
     }
   }
   for (const f of fs.readdirSync(path.join(REPO_ROOT, 'agents')).filter(f => f.endsWith('.md')).sort()) {
@@ -541,7 +597,9 @@ function build() {
     .map(f => T.toPosix(path.relative(REPO_ROOT, f)))
     .sort();
 
-  const scripts = collectScripts([...seedFiles], warnings, exclusions);
+  const scripts = collectScripts([...seedFiles], warnings, exclusions, {
+    forcedIncluded: filesReachableFrom(commandScriptSeeds),
+  });
   skipped.push(...scripts.skipped);
 
   // mcp.json (allowlist only, zero secrets)

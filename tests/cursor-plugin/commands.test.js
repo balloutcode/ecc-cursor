@@ -224,6 +224,44 @@ function runTests() {
     }
   });
 
+  t('every scripts/ reference in built commands exists, including shell vars and _r requires', () => {
+    const missing = [];
+    const resolveBuilt = rel => {
+      const candidates = [rel];
+      if (!/\.(?:js|cjs|mjs|py|sh)$/.test(rel)) {
+        candidates.push(`${rel}.js`, `${rel}.cjs`, `${rel}.mjs`, `${rel}/index.js`);
+      }
+      return candidates.find(candidate => fs.existsSync(path.join(OUT_ROOT, candidate))) || null;
+    };
+    for (const file of walkMd(commandsDir)) {
+      const shellVarRe = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+      const concatRe = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
+      const plainRe = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/g;
+      const content = fs.readFileSync(file, 'utf8');
+      const base = path.basename(file);
+      const note = (label, rel) => {
+        if (!resolveBuilt(rel)) missing.push(`${label} ${rel} <- ${base}`);
+      };
+      for (const matched of content.matchAll(shellVarRe)) note(`$${matched[1]}`, matched[2]);
+      for (const matched of content.matchAll(concatRe)) note('require(_r)', matched[1]);
+      for (const matched of content.matchAll(plainRe)) {
+        let rel = matched[1];
+        if (rel.startsWith('./')) rel = rel.slice(2);
+        if (rel.startsWith('../')) continue;
+        note('path', rel);
+      }
+    }
+    assert.deepStrictEqual(missing, []);
+    for (const rel of [
+      'scripts/lib/session-manager.js',
+      'scripts/lib/session-aliases.js',
+      'scripts/skills-health.js',
+      'scripts/auto-update.js',
+    ]) {
+      assert.ok(fs.existsSync(path.join(OUT_ROOT, rel)), `command module missing from build: ${rel}`);
+    }
+  });
+
   t('node scripts referenced by built commands are in the build', () => {
     const scriptRe = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs))\b/g;
     const missing = [];
@@ -336,6 +374,8 @@ function runTests() {
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
   });
 
+  const SESSION_HOME_LINE = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require('path').join(require('os').homedir(),'.cursor','ecc');";
+
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
     const pm = read('setup-pm');
@@ -365,6 +405,16 @@ function runTests() {
     assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
     assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
     assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
+    const sessions = read('sessions');
+    assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
+    assert.ok(sessions.includes('session-data inside the agent data home'), 'sessions prose does not name the agent data home');
+    assert.ok(sessions.includes('~/.cursor/ecc/session-data/'), 'sessions default session-data path missing');
+    assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');
+    assert.ok(sessions.includes('~/.cursor/ecc/session-aliases.json'), 'sessions alias path missing');
+    assert.ok(!sessions.includes('<ECC_AGENT_DATA_HOME>'), 'sessions still has an angle-bracket agent data path');
+    const saveDir = save.includes("p.join(o.homedir(),'.cursor','ecc')");
+    const sessionsDir = sessions.includes("require('os').homedir(),'.cursor','ecc'");
+    assert.ok(saveDir && sessionsDir, 'save-session and sessions do not share the Cursor agent data home');
     const resume = read('resume-session');
     assert.ok(resume.includes('Check `$SESSION_DIR`'), 'resume-session does not open the resolved directory');
     assert.ok(resume.includes("console.log(p.join(e,'session-data'))"), 'resume-session resolver missing');

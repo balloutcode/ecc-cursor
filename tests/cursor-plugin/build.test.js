@@ -108,9 +108,9 @@ function runTests() {
     assert.strictEqual(report.counts.commands.total, 110);
   });
 
-  t('report: scripts closure < 150 files, hooks 4 events x 2 forms', () => {
+  t('report: scripts closure stays under 200 files, hooks 4 events x 2 forms', () => {
     assert.ok(report.counts.scripts > 0, 'closure empty');
-    assert.ok(report.counts.scripts < 150, `closure too big: ${report.counts.scripts}`);
+    assert.ok(report.counts.scripts < 200, `closure too big: ${report.counts.scripts}`);
     assert.strictEqual(report.counts.hooks.events, 4);
     assert.strictEqual(report.counts.hooks.entries, 8);
   });

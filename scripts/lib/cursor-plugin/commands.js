@@ -217,10 +217,36 @@ function rewriteSessionStore(content) {
   return next;
 }
 
+const SESSION_HOME_DEFAULT = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require('path').join(require('os').homedir(),'.cursor','ecc');";
+
+function rewriteSessionsCommand(content) {
+  if (!content.includes('# Sessions Command')) return content;
+  let next = content.split(
+    '- Sessions are stored as markdown files in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
+  ).join(
+    '- Sessions are stored as markdown files in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`.'
+  );
+  next = next.split(
+    'stored in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
+  ).join(
+    'stored in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`'
+  );
+  next = next.split(
+    '- Aliases are stored in `~/.claude/session-aliases.json`'
+  ).join(
+    '- Aliases are stored in `~/.cursor/ecc/session-aliases.json`'
+  );
+  return next.replace(
+    /(\}\)\(\);)\r?\n(const (?:sm|aa) = require\(_r \+ '\/scripts\/lib\/session-)/g,
+    `$1\n${SESSION_HOME_DEFAULT}\n$2`
+  );
+}
+
 function rewriteCommandSnippets(content) {
   let next = rewriteInstinctCliBlocks(content);
   next = rewriteAstraReview(next);
   next = rewriteSessionStore(next);
+  next = rewriteSessionsCommand(next);
   let count = next === content ? 0 : 1;
   const lines = next.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
@@ -421,7 +447,7 @@ function createCommandTransform(opts) {
       description,
       argumentHint,
     });
-    let out = `---\n${frontmatter}\n---\n${body.startsWith('\n') ? body : body}`;
+    let out = `---\n${frontmatter}\n---\n${body}`;
     if (!out.endsWith('\n')) out += '\n';
     const slashed = rewriteSlash(out);
     out = slashed.content;

@@ -52,13 +52,22 @@ function tokenize(content) {
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/gm;
 const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
-const RESOLVED_ROOT_SCRIPT_RE = /\$(?:ECC_PLUGIN_ROOT|PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const SHELL_VAR_SCRIPT_RE = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const CONCAT_LIB_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
 const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 // Rule references: upstream form rules/<ns>/<file>.md (resolves to the
 // flattened <ns>-<file> name) and built form rules/<ns>-<file>.mdc.
 // Lookbehind boundary: a preceding '/' is fine (../../rules/... links).
 const RULE_NS_REF_RE = /(?<![\w-])rules\/([\w-]+)\/([\w-]+)\.md\b/gm;
 const RULE_FLAT_REF_RE = /(?<![\w-])rules\/([\w-]+)\.mdc\b/gm;
+
+function builtScriptExists(rel, builtScripts) {
+  const candidates = [rel];
+  if (!/\.(?:js|cjs|mjs|py|sh)$/.test(rel)) {
+    candidates.push(`${rel}.js`, `${rel}.cjs`, `${rel}.mjs`, `${rel}/index.js`);
+  }
+  return candidates.some(candidate => builtScripts.has(candidate));
+}
 
 function commandRenamedToSkill(name, ctx) {
   return ctx.builtSkills.has(name) && ctx.builtCommands.has(`ecc-${name}`);
@@ -126,10 +135,17 @@ function scanPathRefs(content, file, ctx) {
     }
   }
 
-  RESOLVED_ROOT_SCRIPT_RE.lastIndex = 0;
-  while ((m = RESOLVED_ROOT_SCRIPT_RE.exec(content)) !== null) {
+  SHELL_VAR_SCRIPT_RE.lastIndex = 0;
+  while ((m = SHELL_VAR_SCRIPT_RE.exec(content)) !== null) {
+    const variable = m[1];
+    const ref = m[2];
+    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `$${variable}/${ref}`, file);
+  }
+
+  CONCAT_LIB_REQUIRE_RE.lastIndex = 0;
+  while ((m = CONCAT_LIB_REQUIRE_RE.exec(content)) !== null) {
     const ref = m[1];
-    if (!ctx.builtScripts.has(ref)) ctx.add('scripts', `$${ref}`, file);
+    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `require(_r + '/${ref}')`, file);
   }
 
   RULE_NS_REF_RE.lastIndex = 0;
