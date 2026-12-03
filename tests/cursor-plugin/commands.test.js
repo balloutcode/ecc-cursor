@@ -26,6 +26,7 @@ const COLLISIONS = [
   'skill-host-compat', 'token-card',
 ];
 const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'orch-review', 'santa-loop'];
+const BODY_REPLACEMENTS = [...WRAPPER_COMMANDS, 'astra-review', 'auto-update', 'project-init'].sort();
 const SHIMS = ['api', 'backend', 'docs', 'e2e', 'eval', 'frontend', 'memory', 'mle', 'research', 'security-audit', 'tdd', 'verify'];
 
 function runNode(args) {
@@ -75,6 +76,11 @@ function argumentQuotedOnce(fenceText, only) {
   for (let i = 0; i < fenceText.length; i += 1) {
     const ch = fenceText[i];
     const prev = i > 0 ? fenceText[i - 1] : '';
+    if (quote === null && ch === '#' && (i === 0 || prev === '\n' || /\s/.test(prev))) {
+      const nl = fenceText.indexOf('\n', i);
+      i = (nl < 0 ? fenceText.length : nl) - 1;
+      continue;
+    }
     if (quote !== "'" && ch === '$' && fenceText[i + 1] === '(' && fenceText[i + 2] !== '(') {
       subst.push(quote);
       quote = null;
@@ -192,6 +198,25 @@ function runTests() {
     assert.ok(!fenced.includes('the text after'), 'shell fence kept the prose placeholder');
     assert.ok(argumentQuotedOnce(fenced, '<arguments>'), 'quoted shell argument was not inside one pair of quotes');
     assert.ok(shell.content.includes('the text after `/sessions`'), 'prose argument mention lost the slash form');
+    const inline = tr([
+      '---',
+      'description: Run a command',
+      '---',
+      '# Run',
+      '',
+      'Use `$ARGUMENTS` here.',
+      '',
+      '```bash',
+      "# Create an alias for today's session",
+      'gh pr view <NUMBER>',
+      '```',
+      '',
+    ].join('\n'), { commandName: 'sessions', pluginName: 'sessions' });
+    assert.ok(!inline.content.includes('`the text after `'), 'inline $ARGUMENTS left a nested backtick');
+    assert.ok(inline.content.includes('the text after `/sessions`'), 'inline $ARGUMENTS span was not replaced');
+    const commented = inline.content.split('```bash\n')[1].split('\n```')[0];
+    assert.ok(commented.includes('gh pr view "<NUMBER>"'), 'comment apostrophe hid an unquoted placeholder');
+    assert.ok(argumentQuotedOnce(commented), 'comment apostrophe broke quote tracking');
   });
 
   t('slash collisions inside commands are renamed; prose planner is not', () => {
@@ -218,7 +243,7 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 110 commands, 12 collisions, 12 shims, 7 wrapper bodies, 15 argument hints', () => {
+  t('report: 110 commands, 12 collisions, 12 shims, 10 replaced bodies, 15 argument hints', () => {
     assert.strictEqual(report.phase, 5);
     assert.strictEqual(report.counts.commands.total, 110);
     assert.strictEqual(report.counts.commands.upstream, 98);
@@ -226,7 +251,7 @@ function runTests() {
     assert.deepStrictEqual(report.commands.collisions.map(c => c.from), COLLISIONS);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.to), COLLISIONS.map(name => `ecc-${name}`));
     assert.deepStrictEqual(report.commands.legacyShims, SHIMS);
-    assert.deepStrictEqual(report.commands.bodiesReplaced, WRAPPER_COMMANDS);
+    assert.deepStrictEqual(report.commands.bodiesReplaced, BODY_REPLACEMENTS);
     assert.strictEqual(report.commands.argumentHintsFolded, 15);
     assert.ok(report.commands.argumentsRewritten > 0, 'no $ARGUMENTS rewrites');
     assert.ok(report.commands.pathRewrites > 0, 'no path rewrites');
@@ -465,16 +490,12 @@ function runTests() {
     assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('CURSOR_PROJECT_DIR'), 'global resolution prose missing');
     assert.ok(!pm.includes('<ECC_AGENT_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
     const astra = read('astra-review');
-    assert.ok(astra.includes('This command runs with `model: inherit`.'), 'astra intro still pins a Claude model');
-    assert.ok(astra.includes('Launch one Agent with `model: inherit` (subagent type `general-purpose`).'), 'astra step 4 writer is not model inherit');
-    assert.ok(astra.includes('rate_limit'), 'astra rate-limit fallback missing');
     assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
-    assert.ok(!astra.includes('astra-review.js'), 'astra still names astra-review.js');
-    assert.ok(!astra.includes('--consent-to-openai') && !astra.includes('--fix-findings') && !astra.includes('codex mcp'), 'astra still invokes the Codex review program');
-    assert.ok(!astra.includes('.ecc/scripts/astra-review.js'), 'astra still points at .ecc/scripts');
-    assert.ok(!astra.includes('Fable'), 'astra still names Fable');
+    assert.ok(astra.includes('--base') && astra.includes('--commit') && astra.includes('--files') && astra.includes('--files-from-commit'), 'astra lost the scope flags');
+    for (const banned of ['codex', 'Codex', 'GPT-6-Astra', 'astra-review.js', 'consent-to-openai']) {
+      assert.ok(!astra.includes(banned), `astra still contains ${banned}`);
+    }
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
-    assert.ok(!astra.includes(')")""'), 'astra resolver has a doubled quote');
     const init = read('project-init');
     const loop = read('loop-status');
     assert.ok(loop.includes('`~/.claude/projects/**`'), 'loop-status lost the projects path the script reads');
@@ -495,10 +516,15 @@ function runTests() {
     assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
     assert.ok(!init.includes('exact dry-run command') && !init.includes('exact apply command'), 'project-init still asks for an installer command');
-    assert.ok(!init.includes('install-apply.js') && !init.includes('install-plan.js'), 'project-init still names the installer scripts');
+    for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target']) {
+      assert.ok(!init.includes(banned), `project-init still contains ${banned}`);
+    }
     const auto = read('auto-update');
     assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Reload Window'), 'auto-update does not describe the Cursor update path');
-    assert.ok(!auto.includes('--dry-run') && !auto.includes('install-apply') && !auto.includes('scripts/auto-update.js'), 'auto-update still runs the installer');
+    assert.ok(!auto.includes('regenerate') && !auto.includes('install-state'), 'auto-update still regenerates install state');
+    for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target', '--dry-run']) {
+      assert.ok(!auto.includes(banned), `auto-update still contains ${banned}`);
+    }
     const save = read('save-session');
     assert.ok(save.includes('mkdir -p "$SESSION_DIR"'), 'save-session mkdir is not the resolved directory');
     assert.ok(save.includes("resolveAgentDataHome(),'session-data'"), 'save-session resolver missing');
@@ -576,6 +602,12 @@ function runTests() {
     assert.ok(!sessions.includes('""<arguments>""'), 'sessions argument was quoted twice');
     const reviewCmd = fs.readFileSync(path.join(commandsDir, 'code-review.md'), 'utf8');
     assert.ok(reviewCmd.includes('$(gh pr view "<NUMBER>" --json headRefOid --jq .headRefOid)'), 'code-review NUMBER inside $(...) is not quoted');
+    assert.ok(reviewCmd.includes('contents/$file?ref=<head-branch>'), 'code-review file loop lost $file');
+    assert.ok(!reviewCmd.includes('FILE?ref=') && !reviewCmd.includes('HEAD_BRANCH'), 'code-review rewrote the PR file URL into literals');
+    for (const file of walkMd(commandsDir)) {
+      const text = fs.readFileSync(file, 'utf8');
+      assert.ok(!text.includes('`the text after `'), `${path.basename(file)} nests backticks around the arguments phrase`);
+    }
     const prp = fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8');
     assert.ok(prp.includes('cat "<arguments>"'), 'prp-implement cat still quotes prose');
     assert.ok(prp.includes('mv "<arguments>"'), 'prp-implement mv still quotes prose');

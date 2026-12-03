@@ -276,6 +276,28 @@
         "note": "Upstream example points at scripts/reconcile.py, which is not in the repo. The example stays a project-local command and is not a plugin script."
       }
     ],
+    "ecc-guide": [
+      {
+        "id": "ecc-guide-catalog-installer",
+        "match": "node scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --list-components --json",
+        "replace": "# This plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window.",
+        "note": "The catalog fence must not seed scripts/install-plan.js. Cursor updates the plugin from Customize or install-local."
+      },
+      {
+        "id": "ecc-guide-install-commands",
+        "match": "### Install Guidance\n\nUse managed install paths:\n\n```bash\nnode scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --profile minimal --target claude --json\nnode scripts/install-apply.js --profile minimal --target claude --dry-run\n```\n\nFor specific skill installs:\n\n```bash\nnode scripts/install-plan.js --skills <skill-id> --target claude --json\nnode scripts/install-apply.js --skills <skill-id> --target claude --dry-run\n```",
+        "replace": "### Install Guidance\n\nThis plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window. Do not run a separate setup program to select skills.",
+        "note": "install-plan.js and install-apply.js pull the excluded install-targets graph. The plugin updates through Customize or install-local."
+      }
+    ],
+    "unified-memory": [
+      {
+        "id": "um-ecc-cli",
+        "match": "`node scripts/ecc.js memory ...`",
+        "replace": "the memory CLI from a full ECC checkout",
+        "note": "scripts/ecc.js requires the installer graph, which is not part of this plugin."
+      }
+    ],
     "github-ops": [
       {
         "id": "release-sh-unshipped",

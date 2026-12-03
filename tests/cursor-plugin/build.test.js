@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -139,7 +140,15 @@ function runTests() {
       assert.ok(!/^(\.kiro|\.opencode|\.codex|\.hermes|\.kimi|\.gemini|\.qwen|\.zed|\.trae|\.adal|\.openclaw|\.codebuddy|\.grok-plugin|\.qoder-plugin|\.agents|pi)\//.test(rel), `platform path in build: ${rel}`);
       assert.ok(!/^scripts\/(codex|codex-git-hooks)\//.test(rel), `codex script in build: ${rel}`);
       assert.ok(!/^scripts\/(build-opencode|build-pi-core|grok-install|gemini-adapt-agents|qwen-adapt-agents)\.js$/.test(rel), `platform script in build: ${rel}`);
+      assert.ok(!/^scripts\/(install-apply|install-plan|install-guided)\.js$/.test(rel), `installer script in build: ${rel}`);
+      assert.ok(!rel.startsWith('scripts/lib/install-targets/'), `install-targets in build: ${rel}`);
     }
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'install-targets')), 'install-targets directory is in the build');
+  });
+
+  t('every bundled relative require resolves inside the build', () => {
+    const files = listRel(OUT_ROOT).map(rel => path.join(OUT_ROOT, rel));
+    assert.deepStrictEqual(relativeRequireGaps(files), []);
   });
 
   // 4. manifest validity (plugin checklist)

@@ -347,14 +347,28 @@ function insertArgvNote(content) {
   return content.replace(/^(# [^\n]+\n)/m, `$1\n${ARGV_NOTE}\n`);
 }
 
+function bashCommentEnd(source, i, quote) {
+  if (quote !== null || source[i] !== '#') return -1;
+  const prev = i > 0 ? source[i - 1] : '\n';
+  if (prev !== '\n' && !/\s/.test(prev)) return -1;
+  const nl = source.indexOf('\n', i);
+  return nl < 0 ? source.length : nl;
+}
+
 function hardenFenceText(text) {
   let quote = null;
   const substQuotes = [];
   let out = '';
-  const source = text.split('contents/$file?ref=<head-branch>').join('contents/FILE?ref=HEAD_BRANCH');
+  const source = text;
   for (let i = 0; i < source.length; i += 1) {
     const ch = source[i];
     const prev = i > 0 ? source[i - 1] : '';
+    const commentEnd = bashCommentEnd(source, i, quote);
+    if (commentEnd >= 0) {
+      out += source.slice(i, commentEnd);
+      i = commentEnd - 1;
+      continue;
+    }
     if (quote !== "'" && ch === '$' && source[i + 1] === '(' && source[i + 2] !== '(') {
       substQuotes.push(quote);
       quote = null;
@@ -492,13 +506,24 @@ function replaceArgumentTokens(text, pluginName) {
       return line;
     }
     if (!line.includes('$ARGUMENTS')) return line;
-    return line.replace(/\$ARGUMENTS/g, (match, offset, source) => {
+    if (fence && fence.shell) {
+      return line.replace(/\$ARGUMENTS/g, () => {
+        count += 1;
+        return '<arguments>';
+      });
+    }
+    let replaced = line.replace(/(?<!`)`([^`\n]*\$ARGUMENTS[^`\n]*)`(?!`)/g, () => {
       count += 1;
-      const before = source.slice(0, offset);
-      const inShellQuotes = /["']\s*$/.test(before);
-      if ((fence && fence.shell) || inShellQuotes) return '<arguments>';
       return prose;
     });
+    if (!replaced.includes('$ARGUMENTS')) return replaced;
+    replaced = replaced.replace(/\$ARGUMENTS/g, (match, offset, source) => {
+      count += 1;
+      const before = source.slice(0, offset);
+      if (/["']\s*$/.test(before)) return '<arguments>';
+      return prose;
+    });
+    return replaced;
   });
   return { text: next.join('\n'), count };
 }

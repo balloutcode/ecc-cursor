@@ -220,9 +220,11 @@ function collectSkills(skillSet, exclusions, skillTransform) {
     const skillDir = path.join(REPO_ROOT, 'skills', name);
     for (const rel of listFilesRecursive(skillDir)) {
       const isMarkdown = rel.endsWith('.md');
+      let rendered = null;
       const transform = isMarkdown
-        ? content => {
-            const r = skillTransform(content, { skillName: name, isSkillMd: rel === 'SKILL.md' });
+        ? () => {
+            if (rendered != null) return rendered;
+            const r = skillTransform(fs.readFileSync(path.join(skillDir, rel), 'utf8'), { skillName: name, isSkillMd: rel === 'SKILL.md' });
             stats.pathRewrites += r.meta.pathRewrites;
             stats.toolTokens += r.meta.toolTokens;
             stats.overridesApplied += r.meta.overridesApplied;
@@ -235,10 +237,13 @@ function collectSkills(skillSet, exclusions, skillTransform) {
             stats.argumentsRewritten += r.meta.argumentsRewritten;
             if (r.meta.changed) changedSkills.add(name);
             if (r.meta.pathsAdded > 0) pathSkills.add(name);
-            return r.content;
+            rendered = r.content;
+            return rendered;
           }
         : null;
-      ops.push(createOp(path.join(skillDir, rel), path.join('skills', name, rel), transform));
+      const op = createOp(path.join(skillDir, rel), path.join('skills', name, rel), transform);
+      if (isMarkdown) op.rendered = transform();
+      ops.push(op);
     }
   }
   return { ops, skipped, included, stats, changedSkills, pathSkills };
@@ -435,6 +440,36 @@ function blockedScriptReason(relRepo, matchesExclusion) {
   return excluded ? excluded.reason : null;
 }
 
+function requireIsCaught(content, index) {
+  const before = content.slice(Math.max(0, index - 500), index);
+  const tryAt = before.lastIndexOf('try');
+  if (tryAt < 0) return false;
+  const between = before.slice(tryAt);
+  if (!/try\s*\{/.test(between) || /catch\s*\(/.test(between)) return false;
+  return /catch\s*\(/.test(content.slice(index, index + 500));
+}
+
+/** Relative require() targets that are not in `files`. A require inside try/catch may miss. */
+function relativeRequireGaps(files) {
+  const present = new Set(files.map(file => path.resolve(file)));
+  const gaps = [];
+  for (const file of present) {
+    if (!/\.(?:js|cjs|mjs)$/.test(file)) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    let match;
+    REQUIRE_RE.lastIndex = 0;
+    while ((match = REQUIRE_RE.exec(content)) !== null) {
+      const spec = match[1];
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      if (requireIsCaught(content, match.index)) continue;
+      const resolved = resolveRequire(file, spec);
+      const key = resolved && path.resolve(resolved);
+      if (!key || !present.has(key)) gaps.push(`${T.toPosix(file)} -> ${spec}`);
+    }
+  }
+  return gaps.sort();
+}
+
 function commandClosureViolations(seeds, matchesExclusion) {
   const violations = [];
   for (const seed of seeds) {
@@ -534,7 +569,7 @@ function collectScripts(seedFiles, warnings, exclusions) {
   const ops = [...included.entries()]
     .map(([abs, rel]) => createOp(abs, rel === 'package.json' ? 'package.json' : path.join('scripts', rel)))
     .sort((a, b) => a.destRel.localeCompare(b.destRel));
-  return { ops, files: [...included.values()].sort(), externalDeps: [...externalDeps].sort(), skipped };
+  return { ops, files: [...included.values()].sort(), externalDeps: [...externalDeps].sort(), skipped, absPaths: [...included.keys()] };
 }
 
 // ---------------------------------------------------------------------------
@@ -616,6 +651,10 @@ function build() {
   }
   const scripts = collectScripts([...seedFiles], warnings, exclusions);
   skipped.push(...scripts.skipped);
+  const requireGaps = relativeRequireGaps(scripts.absPaths);
+  if (requireGaps.length) {
+    throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
+  }
 
   // mcp.json (allowlist only, zero secrets)
   const mcpSrc = readJson('.mcp.json');
@@ -781,4 +820,4 @@ if (require.main === module) {
   console.log(`  report -> ${path.relative(REPO_ROOT, REPORT_PATH)}`);
 }
 
-module.exports = { build, extractScriptRefs, OUT_ROOT, REPORT_PATH, REPO_ROOT };
+module.exports = { build, extractScriptRefs, relativeRequireGaps, OUT_ROOT, REPORT_PATH, REPO_ROOT };
