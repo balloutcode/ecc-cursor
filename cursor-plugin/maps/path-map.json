@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Phase-4 path map for the skill transform (scripts/lib/cursor-plugin/skills.js). Ordered rewrite rules for Claude paths in skill markdown: first match per scan position wins (earlier rules consume text before later ones see it). 'match' = literal, 'regex' = JS regex source (global). builtSkillsOnly: the $1 skill name must be in the build. examples: one fixture per rule, asserted by tests/cursor-plugin/skills.test.js. skillOverrides: per-skill literal rewrites applied BEFORE the global rules. claudeAllowlist: skills whose remaining .claude/ lines are intentional (Claude-side subject or shipped-script-verbatim paths); matching lines skip path/tool rules, and the test fails on any .claude/ line outside this list.",
+  "comment": "Path map for the skill and command transforms. Ordered rewrite rules for Claude paths in markdown: first match per scan position wins (earlier rules consume text before later ones see it). 'match' = literal, 'regex' = JS regex source (global). builtSkillsOnly: the $1 skill name must be in the build. examples: one fixture per rule, asserted by tests/cursor-plugin/skills.test.js. skillOverrides: per-skill literal rewrites applied BEFORE the global rules. claudeAllowlist: skills whose remaining .claude/ lines are intentional (Claude-side subject or shipped-script-verbatim paths); matching lines skip path/tool rules, and the test fails on any .claude/ line outside this list.",
   "rules": [
     {
       "id": "plugin-root-var",
@@ -137,11 +137,25 @@
       "example": { "in": "create `.claude/commands/bug-check.md`", "out": "create `.cursor/commands/bug-check.md`" }
     },
     {
+      "id": "homunculus-store",
+      "match": "~/.claude/homunculus",
+      "replace": "~/.local/share/ecc-homunculus",
+      "note": "instinct-cli.py _resolve_homunculus_dir default. Runtime still prefers absolute CLV2_HOMUNCULUS_DIR, then absolute $XDG_DATA_HOME/ecc-homunculus. Must run before home-catchall.",
+      "example": { "in": "`~/.claude/homunculus/instincts/`", "out": "`~/.local/share/ecc-homunculus/instincts/`" }
+    },
+    {
       "id": "home-catchall",
       "match": "~/.claude/",
       "replace": "<ECC_AGENT_DATA_HOME>/",
       "note": "Remaining home-dir ECC data paths default to the ECC agent data home (~/.cursor/ecc). Allowlisted lines and earlier rules never reach this rule.",
       "example": { "in": "log to `~/.claude/canary-watch.log`", "out": "log to `<ECC_AGENT_DATA_HOME>/canary-watch.log`" }
+    },
+    {
+      "id": "project-skills",
+      "match": ".claude/skills/",
+      "replace": ".cursor/skills/",
+      "note": "Project skills are discovered from .cursor/skills. Must run before project-catchall, which would rewrite the same path to .ecc/skills.",
+      "example": { "in": "project `.claude/skills/<name>/SKILL.md`", "out": "project `.cursor/skills/<name>/SKILL.md`" }
     },
     {
       "id": "project-catchall",
@@ -226,7 +240,7 @@
       {
         "id": "po-dmux",
         "match": "prefer `dmux-workflows` or the native `workflows/*.workflow.js` scripts instead",
-        "replace": "prefer native Cursor `/multitask` (each subagent in its own environment), worktrees, or the native `workflows/*.workflow.js` scripts instead",
+        "replace": "prefer native Cursor `/multitask` (each subagent in its own environment) or worktrees instead",
         "note": "dmux-workflows is excluded (PLAN.md section 2)."
       }
     ],
@@ -236,6 +250,140 @@
         "match": "- `hermes-imports` for sanitizing a local workflow before sharing it.",
         "replace": "- `opensource-pipeline` for sanitizing a local project before sharing it.",
         "note": "hermes-imports is excluded (Hermes-only); the sanitizing role is covered by the opensource-pipeline family."
+      }
+    ],
+    "tdd-workflow": [
+      {
+        "id": "tdd-artifact-sentence",
+        "match": "If the repository already uses Claude-specific local artifacts, the `.claude/tdd/` location is also acceptable.",
+        "replace": "Prefer `.ecc/tdd/` when the project has no documentation directory of its own.",
+        "note": "Phase-4 rewrote .claude/tdd/ to .ecc/tdd/, which made the Claude-specific sentence refer to the same path twice."
+      }
+    ],
+    "gan-style-harness": [
+      {
+        "id": "gan-shell-harness",
+        "match": "./scripts/gan-harness.sh",
+        "replace": "the ecc-gan-planner, ecc-gan-generator, and ecc-gan-evaluator subagents (the repo-root shell harness is not shipped in this plugin)",
+        "note": "scripts/gan-harness.sh is a repo-root shell script outside the plugin require-closure. check-links fail mode cannot keep a path the build does not ship."
+      }
+    ],
+    "module-regression": [
+      {
+        "id": "reconcile-missing",
+        "match": "python scripts/reconcile.py --module 03",
+        "replace": "python -m reconcile --module 03",
+        "note": "Upstream example points at scripts/reconcile.py, which is not in the repo. The example stays a project-local command and is not a plugin script."
+      }
+    ],
+    "ecc-guide": [
+      {
+        "id": "ecc-guide-catalog-installer",
+        "match": "node scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --list-components --json",
+        "replace": "# This plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window.",
+        "note": "The catalog fence must not seed scripts/install-plan.js. Cursor updates the plugin from Customize or install-local."
+      },
+      {
+        "id": "ecc-guide-install-commands",
+        "match": "### Install Guidance\n\nUse managed install paths:\n\n```bash\nnode scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --profile minimal --target claude --json\nnode scripts/install-apply.js --profile minimal --target claude --dry-run\n```\n\nFor specific skill installs:\n\n```bash\nnode scripts/install-plan.js --skills <skill-id> --target claude --json\nnode scripts/install-apply.js --skills <skill-id> --target claude --dry-run\n```",
+        "replace": "### Install Guidance\n\nThis plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window. Do not run a separate setup program to select skills.",
+        "note": "install-plan.js and install-apply.js pull the excluded install-targets graph. The plugin updates through Customize or install-local."
+      }
+    ],
+    "unified-memory": [
+      {
+        "id": "um-ecc-cli",
+        "match": "`node scripts/ecc.js memory ...`",
+        "replace": "the memory CLI from a full ECC checkout",
+        "note": "scripts/ecc.js requires the installer graph, which is not part of this plugin."
+      }
+    ],
+    "github-ops": [
+      {
+        "id": "release-sh-unshipped",
+        "match": "`scripts/release.sh`",
+        "replace": "the upstream release entrypoint (a repo-root shell script, not shipped in this plugin)",
+        "note": "scripts/release.sh is outside the plugin require-closure. The warning not to use it still applies."
+      }
+    ]
+  },
+  "commandOverrides": {
+    "plan": [
+      {
+        "id": "plan-multi-pointer",
+        "match": "for a dual-model (Codex/Antigravity) plan use /multi-plan",
+        "replace": "for a parallel subagent plan use /multi-plan",
+        "note": "multi-plan no longer calls external model CLIs; it delegates to plugin subagents."
+      }
+    ],
+    "code-review": [
+      {
+        "id": "code-review-agents",
+        "match": "# Code Review",
+        "replace": "# Code Review\n\nDelegated review uses the `ecc-code-reviewer` and `ecc-security-reviewer` subagents, each in its own environment when both run. The checklist below is what they apply.",
+        "note": "The upstream command is a checklist and never names an agent. The phase-5 chain requires /code-review to point at agents that exist in the plugin."
+      }
+    ],
+    "setup-pm": [
+      {
+        "id": "setup-pm-global-item",
+        "match": "5. **Global config**: `~/.claude/package-manager.json`",
+        "replace": "5. **Global config**: `package-manager.json` in the agent data home. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `~/.claude`. On Cursor the default file is `~/.cursor/ecc/package-manager.json`.",
+        "note": "getClaudeDir() is resolveAgentDataHome(). The example path is the Cursor default, not an angle-bracket placeholder."
+      },
+      {
+        "id": "setup-pm-global-example",
+        "match": "// ~/.claude/package-manager.json",
+        "replace": "// ~/.cursor/ecc/package-manager.json",
+        "note": "Global example matches the Cursor default of resolveAgentDataHome()."
+      }
+    ]
+  },
+  "commandAllowlist": {
+    "security-scan": {
+      "reason": "The command audits .claude/ directories; that path is the subject, same as the security-scan skill.",
+      "patterns": [".claude/"]
+    },
+    "hookify": {
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md verbatim; the command must name that path.",
+      "patterns": [".claude/hookify"]
+    },
+    "hookify-configure": {
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md verbatim; the command must name that path.",
+      "patterns": [".claude/hookify"]
+    },
+    "hookify-help": {
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md verbatim; the command must name that path.",
+      "patterns": [".claude/hookify"]
+    },
+    "hookify-list": {
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md verbatim; the command must name that path.",
+      "patterns": [".claude/hookify"]
+    },
+    "instinct-status": {
+      "reason": "Lines that name the legacy Claude skill directory must stay legacy. The installed plugin copy is a different path.",
+      "patterns": ["~/.claude/skills/continuous-learning-v2/"]
+    },
+    "setup-pm": {
+      "reason": "scripts/lib/package-manager.js reads and writes .claude/package-manager.json in the project. The text must match the script.",
+      "patterns": [".claude/package-manager.json"]
+    },
+    "project-init": {
+      "reason": ".claude/settings.local.json is a real Claude local-settings file the command must still recognize. .cursor/ on the same line stays.",
+      "patterns": [".claude/settings.local.json"]
+    },
+    "loop-status": {
+      "reason": "scripts/loop-status.js reads path.join(homeDir, '.claude', 'projects') and writes watch snapshots under ~/.claude/loops. Those lines must keep the paths the script opens.",
+      "patterns": ["~/.claude/projects", "~/.claude/loops"]
+    }
+  },
+  "agentOverrides": {
+    "agent-evaluator": [
+      {
+        "id": "evaluate-py",
+        "match": "`scripts/evaluate.py`",
+        "replace": "`skills/agent-self-evaluation/scripts/evaluate.py`",
+        "note": "The evaluator script ships inside the skill. An agent body cannot use the intra-skill scripts/ resolution that check-links gives skill files."
       }
     ]
   },

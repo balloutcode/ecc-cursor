@@ -2,21 +2,21 @@
 'use strict';
 
 /**
- * Link integrity checker for the ecc-cursor build (phase 4: warn mode).
+ * Link integrity checker for the ecc-cursor build (phase 5: fail mode).
  *
  * Scans every markdown component of the built plugin and reports references
  * to agents / skills / commands / rules / scripts that exist in the upstream
- * repo but are MISSING from the build (broken by exclusion or not yet
- * transformed). Prints a baseline summary by link type; exit code is always
- * 0 unless --fail is passed (fail mode arrives with phase 5).
+ * repo but are MISSING from the build. Exit code is 1 when any target is
+ * broken. Pass --warn to keep the phase-1..4 exit-0 behaviour.
  *
- * Agent references resolve through cursor-plugin/maps/agent-names.json
- * (phase 3): built agents are `ecc-<id>`. Phase 4 removed the temporary
- * bare-name resolution for files under skills/ (the skill transform now
- * renames references to ecc-*, so a bare token in a built skill is prose,
- * not a link); commands keep the bare resolution until phase 5. An
- * `ecc-<id>` token resolves iff that exact agent is built (catches typos
- * in renamed references).
+ * Agent references are ecc-<id> only. Bare names are prose: the skill and
+ * command transforms rename real references, so a bare token is not a link.
+ * An ecc-<id> token resolves iff that exact agent is built.
+ *
+ * A command stem that collides with a skill is shipped as ecc-<stem>. A
+ * remaining /<stem> or bare <stem> token is the skill, which still exists,
+ * and is not reported. A slash or token that matches neither the built
+ * command, the renamed command, nor a built skill is broken.
  */
 
 const fs = require('fs');
@@ -51,6 +51,11 @@ function tokenize(content) {
 }
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/gm;
+const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const SHELL_VAR_SCRIPT_RE = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const CONCAT_LIB_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
+const WORKFLOW_REF_RE = /(?<![\w.-])workflows\/([\w.-]+\.workflow\.js)\b/g;
+const WORKFLOW_GLOB_RE = /(?<![\w.-])workflows\/\*\.workflow\.js\b/g;
 const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 // Rule references: upstream form rules/<ns>/<file>.md (resolves to the
 // flattened <ns>-<file> name) and built form rules/<ns>-<file>.mdc.
@@ -58,26 +63,63 @@ const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 const RULE_NS_REF_RE = /(?<![\w-])rules\/([\w-]+)\/([\w-]+)\.md\b/gm;
 const RULE_FLAT_REF_RE = /(?<![\w-])rules\/([\w-]+)\.mdc\b/gm;
 
-function scanTokenRefs(tokens, file, ctx) {
-  // phase 4: bare agent names in built skills are prose (the skill transform
-  // renamed real references to ecc-*); only commands keep the temporary
-  // bare-name resolution until phase 5.
-  const inSkillsDir = T.toPosix(path.relative(PLUGIN_ROOT, file)).startsWith('skills/');
-  if (!inSkillsDir) {
-    for (const name of ctx.repoAgents) {
-      // bare reference (pre-rename form): resolves iff the mapped ecc-* agent is built
-      if (tokens.has(name) && !ctx.builtAgents.has(ctx.agentNameMap[name])) ctx.add('agents', name, file);
-    }
+function builtScriptExists(rel, builtScripts) {
+  const candidates = [rel];
+  if (!/\.(?:js|cjs|mjs|py|sh)$/.test(rel)) {
+    candidates.push(`${rel}.js`, `${rel}.cjs`, `${rel}.mjs`, `${rel}/index.js`);
   }
+  return candidates.some(candidate => builtScripts.has(candidate));
+}
+
+function missingWorkflowTargets(content, builtWorkflows) {
+  const missing = [];
+  const seen = new Set();
+  WORKFLOW_REF_RE.lastIndex = 0;
+  let match;
+  while ((match = WORKFLOW_REF_RE.exec(content)) !== null) {
+    const ref = `workflows/${match[1]}`;
+    if (builtWorkflows.has(ref) || seen.has(ref)) continue;
+    seen.add(ref);
+    missing.push(ref);
+  }
+  WORKFLOW_GLOB_RE.lastIndex = 0;
+  if (WORKFLOW_GLOB_RE.test(content) && builtWorkflows.size === 0 && !seen.has('workflows/*.workflow.js')) {
+    missing.push('workflows/*.workflow.js');
+  }
+  return missing;
+}
+
+function collectBuiltWorkflows(root) {
+  const found = new Set();
+  const walk = dir => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.workflow.js')) {
+        found.add(T.toPosix(path.relative(root, full)));
+      }
+    }
+  };
+  walk(path.join(root, 'workflows'));
+  return found;
+}
+
+function commandRenamedToSkill(name, ctx) {
+  return ctx.builtSkills.has(name) && ctx.builtCommands.has(`ecc-${name}`);
+}
+
+function scanTokenRefs(tokens, file, ctx) {
   for (const eccName of ctx.eccAgentNames) {
-    // renamed reference: resolves iff that exact agent is built
     if (tokens.has(eccName) && !ctx.builtAgents.has(eccName)) ctx.add('agents', eccName, file);
   }
   for (const name of ctx.repoSkills) {
     if (tokens.has(name) && !ctx.builtSkills.has(name)) ctx.add('skills', name, file);
   }
   for (const name of ctx.repoCommands) {
-    if (tokens.has(name) && !ctx.builtCommands.has(name)) ctx.add('commands', name, file);
+    if (!tokens.has(name) || ctx.builtCommands.has(name)) continue;
+    if (commandRenamedToSkill(name, ctx)) continue;
+    ctx.add('commands', name, file);
   }
 }
 
@@ -100,10 +142,46 @@ function scanPathRefs(content, file, ctx) {
     ctx.add('scripts', ref, file);
   }
 
+  const relFile = T.toPosix(path.relative(PLUGIN_ROOT, file));
+  const inCommands = relFile.startsWith('commands/');
   SLASH_REF_RE.lastIndex = 0;
   while ((m = SLASH_REF_RE.exec(content)) !== null) {
     const name = m[1];
-    if (ctx.repoCommands.has(name) && !ctx.builtCommands.has(name)) ctx.add('commands', `/${name}`, file);
+    if (!ctx.repoCommands.has(name) || ctx.builtCommands.has(name)) continue;
+    // Inside commands, a collision slash (/plan-canvas, /ecc-guide) must
+    // already have been rewritten to the plugin command name.
+    if (inCommands && ctx.builtCommands.has(`ecc-${name}`)) {
+      ctx.add('commands', `/${name}`, file);
+      continue;
+    }
+    if (commandRenamedToSkill(name, ctx)) continue;
+    ctx.add('commands', `/${name}`, file);
+  }
+
+  PLUGIN_SKILL_SCRIPT_RE.lastIndex = 0;
+  while ((m = PLUGIN_SKILL_SCRIPT_RE.exec(content)) !== null) {
+    const skill = m[1];
+    const relScript = m[2];
+    if (!ctx.builtSkills.has(skill)) {
+      ctx.add('skills', skill, file);
+      continue;
+    }
+    if (!fs.existsSync(path.join(PLUGIN_ROOT, 'skills', skill, relScript))) {
+      ctx.add('scripts', `$ECC_PLUGIN_ROOT/skills/${skill}/${relScript}`, file);
+    }
+  }
+
+  SHELL_VAR_SCRIPT_RE.lastIndex = 0;
+  while ((m = SHELL_VAR_SCRIPT_RE.exec(content)) !== null) {
+    const variable = m[1];
+    const ref = m[2];
+    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `$${variable}/${ref}`, file);
+  }
+
+  CONCAT_LIB_REQUIRE_RE.lastIndex = 0;
+  while ((m = CONCAT_LIB_REQUIRE_RE.exec(content)) !== null) {
+    const ref = m[1];
+    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `require(_r + '/${ref}')`, file);
   }
 
   RULE_NS_REF_RE.lastIndex = 0;
@@ -115,6 +193,10 @@ function scanPathRefs(content, file, ctx) {
   while ((m = RULE_FLAT_REF_RE.exec(content)) !== null) {
     if (!ctx.builtRules.has(m[1])) ctx.add('rules', `rules/${m[1]}.mdc`, file);
   }
+
+  for (const ref of missingWorkflowTargets(content, ctx.builtWorkflows)) {
+    ctx.add('workflows', ref, file);
+  }
 }
 
 function scanMarkdownFile(file, ctx) {
@@ -125,7 +207,6 @@ function scanMarkdownFile(file, ctx) {
 
 function checkLinks() {
   // Name spaces from the UPSTREAM repo (what a reference could mean)...
-  const repoAgents = namesOf(path.join(REPO_ROOT, 'agents'), f => f.endsWith('.md') && f.slice(0, -3));
   const repoSkills = new Set(fs.readdirSync(path.join(REPO_ROOT, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name));
   const repoCommands = namesOf(path.join(REPO_ROOT, 'commands'), f => f.endsWith('.md') && f.slice(0, -3));
 
@@ -146,7 +227,7 @@ function checkLinks() {
   };
   walkScripts(scriptsRoot);
 
-  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map() };
+  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map() };
   const add = (type, name, from) => {
     const rel = T.toPosix(path.relative(PLUGIN_ROOT, from));
     if (!broken[type].has(name)) broken[type].set(name, new Set());
@@ -155,7 +236,8 @@ function checkLinks() {
 
   const agentNameMap = loadAgentNameMap(REPO_ROOT);
   const eccAgentNames = new Set(Object.values(agentNameMap));
-  const scanCtx = { repoAgents, repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, agentNameMap, eccAgentNames, add };
+  const builtWorkflows = collectBuiltWorkflows(PLUGIN_ROOT);
+  const scanCtx = { repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, builtWorkflows, eccAgentNames, add };
   for (const file of collectMarkdown(PLUGIN_ROOT)) {
     scanMarkdownFile(file, scanCtx);
   }
@@ -170,9 +252,9 @@ function checkLinks() {
 }
 
 if (require.main === module) {
-  const failMode = process.argv.includes('--fail');
+  const warnMode = process.argv.includes('--warn');
   const { broken, summary, total } = checkLinks();
-  console.log('ecc-cursor check-links (warn mode' + (failMode ? ', --fail' : '') + ')');
+  console.log(`ecc-cursor check-links (${warnMode ? 'warn' : 'fail'} mode)`);
   for (const [type, s] of Object.entries(summary)) {
     console.log(`  ${type.padEnd(9)} broken targets: ${String(s.targets).padStart(4)}, reference sites: ${s.references}`);
   }
@@ -183,9 +265,9 @@ if (require.main === module) {
       console.log(`    ${type}: ${name}  <- ${files.size} file(s): ${sample}${files.size > 2 ? ', ...' : ''}`);
     }
   };
-  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts']) show(type, 8);
+  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows']) show(type, 8);
   console.log(`  total broken targets: ${total}`);
-  if (failMode && total > 0) process.exit(1);
+  if (!warnMode && total > 0) process.exit(1);
 }
 
-module.exports = { checkLinks };
+module.exports = { checkLinks, missingWorkflowTargets };

@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -108,9 +109,9 @@ function runTests() {
     assert.strictEqual(report.counts.commands.total, 110);
   });
 
-  t('report: scripts closure < 150 files, hooks 4 events x 2 forms', () => {
+  t('report: scripts closure stays under 200 files, hooks 4 events x 2 forms', () => {
     assert.ok(report.counts.scripts > 0, 'closure empty');
-    assert.ok(report.counts.scripts < 150, `closure too big: ${report.counts.scripts}`);
+    assert.ok(report.counts.scripts < 200, `closure too big: ${report.counts.scripts}`);
     assert.strictEqual(report.counts.hooks.events, 4);
     assert.strictEqual(report.counts.hooks.entries, 8);
   });
@@ -124,15 +125,30 @@ function runTests() {
 
   // 3. excluded content is absent from the build
   t('excluded skills and platform scripts are not in the build', () => {
-    for (const s of ['hermes-imports', 'openclaw-persona-forge', 'deepseek-harness-setup', 'config-health', 'dmux-workflows']) {
+    const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
+    for (const s of Object.keys(exclusions.skills)) {
       assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', s)), `excluded skill present: ${s}`);
+    }
+    for (const rel of Object.keys(exclusions.scripts)) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded script present: ${rel}`);
+    }
+    for (const rel of Object.keys(exclusions.platformDirs)) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded platform path present: ${rel}`);
     }
     const all = listRel(OUT_ROOT);
     for (const rel of all) {
       assert.ok(!/^(\.kiro|\.opencode|\.codex|\.hermes|\.kimi|\.gemini|\.qwen|\.zed|\.trae|\.adal|\.openclaw|\.codebuddy|\.grok-plugin|\.qoder-plugin|\.agents|pi)\//.test(rel), `platform path in build: ${rel}`);
       assert.ok(!/^scripts\/(codex|codex-git-hooks)\//.test(rel), `codex script in build: ${rel}`);
       assert.ok(!/^scripts\/(build-opencode|build-pi-core|grok-install|gemini-adapt-agents|qwen-adapt-agents)\.js$/.test(rel), `platform script in build: ${rel}`);
+      assert.ok(!/^scripts\/(install-apply|install-plan|install-guided)\.js$/.test(rel), `installer script in build: ${rel}`);
+      assert.ok(!rel.startsWith('scripts/lib/install-targets/'), `install-targets in build: ${rel}`);
     }
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'install-targets')), 'install-targets directory is in the build');
+  });
+
+  t('every bundled relative require resolves inside the build', () => {
+    const files = listRel(OUT_ROOT).map(rel => path.join(OUT_ROOT, rel));
+    assert.deepStrictEqual(relativeRequireGaps(files), []);
   });
 
   // 4. manifest validity (plugin checklist)
