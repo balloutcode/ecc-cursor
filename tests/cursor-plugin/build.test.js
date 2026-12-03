@@ -124,8 +124,15 @@ function runTests() {
 
   // 3. excluded content is absent from the build
   t('excluded skills and platform scripts are not in the build', () => {
-    for (const s of ['hermes-imports', 'openclaw-persona-forge', 'deepseek-harness-setup', 'config-health', 'dmux-workflows']) {
+    const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
+    for (const s of Object.keys(exclusions.skills)) {
       assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', s)), `excluded skill present: ${s}`);
+    }
+    for (const rel of Object.keys(exclusions.scripts)) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded script present: ${rel}`);
+    }
+    for (const rel of Object.keys(exclusions.platformDirs)) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded platform path present: ${rel}`);
     }
     const all = listRel(OUT_ROOT);
     for (const rel of all) {

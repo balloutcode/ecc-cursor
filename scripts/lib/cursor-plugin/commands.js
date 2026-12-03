@@ -127,7 +127,7 @@ function rewriteAstraReview(content) {
   const pairs = [
     [
       'This command runs on **Opus** (`model: opus`). Opus orchestrates, verifies findings, checks every diff, and runs the tests. Fixes are delegated to a **Fable** subagent; when Fable has hit its usage limit, Astra applies the fixes instead (see Step 4).',
-      'This command runs with `model: inherit`. The parent agent orchestrates, verifies findings, checks every diff, and runs the tests. Fixes are applied by one Agent subagent (subagent type `general-purpose`, `model: inherit`). If that Agent call itself fails with `rate_limit`, `rate_limit_error`, or HTTP 429, fall back to `node astra-review.js --fix-findings` (see Step 4).',
+      'This command runs with `model: inherit`. The parent agent orchestrates, verifies findings, checks every diff, and runs the tests. Fixes are applied by one Agent subagent (subagent type `general-purpose`, `model: inherit`). If that Agent call itself fails with `rate_limit`, `rate_limit_error`, or HTTP 429, the parent agent applies the fixes (see Step 4).',
     ],
     [
       'The single exception is the Fable-limit fallback in Step 4, where Astra edits the working tree and Opus verifies the result.',
@@ -167,12 +167,34 @@ function rewriteAstraReview(content) {
     '                 "$HOME/.claude/scripts/astra-review.js" \\',
     '                 "./scripts/astra-review.js"; do   # plugin, project-local, global, the ECC repo itself',
   ].join('\n');
-  const loopTo = [
-    bashCaptureNode('PLUGIN_ROOT', printPluginPath('')),
-    'for candidate in "$PLUGIN_ROOT/scripts/astra-review.js" \\',
-    '                 "./scripts/astra-review.js"; do   # installed plugin, then the ECC repo when cwd is that repo',
-  ].join('\n');
-  return next.split(loop).join(loopTo);
+  const loopTo = 'Review the selected diff with `ecc-code-reviewer` and `ecc-security-reviewer`, each in its own environment. The Codex adapter is not part of this plugin, so do not search for a review script.';
+  next = next.split(loop).join(loopTo);
+  next = next.split([
+    '```bash',
+    'ASTRA=""',
+    loopTo,
+    '  [ -f "$candidate" ] && ASTRA="$candidate" && break',
+    'done',
+    '[ -n "$ASTRA" ] || { echo "astra-review.js not found; install ECC commands-core"; exit 2; }',
+    'node "$ASTRA" --dry-run [scope flags] | head -40',
+    '```',
+  ].join('\n')).join(loopTo);
+  next = next.split([
+    '```bash',
+    'node "$ASTRA" --consent-to-openai [scope flags] \\',
+    '  --instructions "<extra text, if any>" \\',
+    '  --output "$(mktemp -d)/astra-review.json"   # private dir, never a shared predictable path',
+    '```',
+  ].join('\n')).join('Run `ecc-code-reviewer` and `ecc-security-reviewer` on that diff, each in its own environment. Treat their reports as the verdict.');
+  next = next.split([
+    '```bash',
+    'node <astra-review.js path> --consent-to-openai --fix-findings <dir>/confirmed.json \\',
+    '  --instructions "<extra text, if any>"',
+    '```',
+  ].join('\n')).join('The parent agent applies the confirmed findings. Do not invoke an external review program.');
+  next = next.split('The script is `scripts/astra-review.js` under the plugin root; the library lives in `scripts/lib/astra-review/`. Always run it from the reviewed project\'s directory so git sees that project.')
+    .join('Run the review from the project directory so git sees that project. Use `ecc-code-reviewer` and `ecc-security-reviewer`.');
+  return next;
 }
 
 function sessionDirJs() {
@@ -242,11 +264,120 @@ function rewriteSessionsCommand(content) {
   );
 }
 
+function replaceFenceContaining(content, needle, replacement) {
+  return content.replace(/```(?:bash|sh|shell|zsh)\n[\s\S]*?```/g, block => (
+    block.includes(needle) ? replacement : block
+  ));
+}
+
+function rewriteUnshippedCommandScripts(content) {
+  let next = content;
+  if (next.includes('scripts/auto-update.js')) {
+    next = replaceFenceContaining(
+      next,
+      'scripts/auto-update.js',
+      'This plugin does not run the multi-platform installer. Refresh the Cursor plugin from Customize, or reinstall the local copy, then reload the window.'
+    );
+    next = next.split('`install-apply.js`').join('the platform installer');
+  }
+  if (next.includes('scripts/github-coordination.js')) {
+    next = replaceFenceContaining(
+      next,
+      'scripts/github-coordination.js',
+      'The multi-platform coordination program is not part of this plugin. Use `gh` to read and update the issue directly.'
+    );
+  }
+  if (next.includes('scripts/install-plan.js') || next.includes('scripts/install-apply.js')) {
+    next = replaceFenceContaining(
+      next,
+      'scripts/install-apply.js',
+      'Do not run the platform installer. Summarize the detected stacks and the files that would change, then wait for approval.'
+    );
+    next = next.split('`node scripts/install-plan.js --config ecc-install.json --json`')
+      .join('read `ecc-install.json` and describe the plan');
+    next = next.split('`node scripts/install-plan.js --profile <profile> --target <target> --json`')
+      .join('describe the named profile for the chosen target');
+    next = next.split('`node scripts/install-plan.js --skills <skill-ids> --target <target> --json`')
+      .join('describe the named skills for the chosen target');
+    next = next.split('- `scripts/install-plan.js` for deterministic plan resolution\n')
+      .join('');
+    next = next.split('- `scripts/install-apply.js` for dry-run and apply operations\n')
+      .join('');
+  }
+  return next;
+}
+
+function rewriteCostReportProse(content) {
+  if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
+  return content
+    .split('to\n`~/.claude/metrics/costs.jsonl`.')
+    .join('to costs.jsonl inside the agent data home. On Cursor the default is `~/.cursor/ecc/metrics/costs.jsonl`.')
+    .split('Check that `~/.claude/metrics/costs.jsonl` exists.')
+    .join('Check that costs.jsonl exists in the agent data home. On Cursor the default is `~/.cursor/ecc/metrics/costs.jsonl`.');
+}
+
+const ARGV_NOTE = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
+
+function insertArgvNote(content) {
+  if (content.includes(ARGV_NOTE)) return content;
+  if (!content.includes('# Sessions Command') && !content.includes('# PRP Implement')) return content;
+  return content.replace(/^(# [^\n]+\n)/m, `$1\n${ARGV_NOTE}\n`);
+}
+
+function quoteUnquotedAnglePlaceholders(line) {
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote && line[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    const placeholder = line.slice(i).match(/^<[^<>\s]+>/);
+    if (placeholder) {
+      out += `"${placeholder[0]}"`;
+      i += placeholder[0].length - 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function hardenShellFences(content) {
+  const lines = content.split('\n');
+  let fence = null;
+  const next = lines.map(line => {
+    const opened = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
+    if (!fence && opened) {
+      const lang = opened[3].trim().split(/\s+/)[0] || '';
+      fence = { marker: opened[2], shell: /^(?:bash|sh|shell|zsh)\b/i.test(lang) };
+      return line;
+    }
+    if (fence && line.trim() === fence.marker) {
+      fence = null;
+      return line;
+    }
+    if (!fence || !fence.shell) return line;
+    return quoteUnquotedAnglePlaceholders(line.split('contents/$file?ref=<head-branch>').join('contents/FILE?ref=HEAD_BRANCH'));
+  });
+  return next.join('\n');
+}
+
 function rewriteCommandSnippets(content) {
-  let next = rewriteInstinctCliBlocks(content);
+  let next = rewriteUnshippedCommandScripts(content);
+  next = rewriteInstinctCliBlocks(next);
   next = rewriteAstraReview(next);
   next = rewriteSessionStore(next);
   next = rewriteSessionsCommand(next);
+  next = rewriteCostReportProse(next);
+  next = insertArgvNote(next);
   let count = next === content ? 0 : 1;
   const lines = next.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
@@ -487,6 +618,7 @@ function createCommandTransform(opts) {
       meta.argumentsRewritten += leftover.count;
       out = leftover.text;
     }
+    out = hardenShellFences(out);
     out = T.stripClaudeModelPins(out);
     meta.changed = out !== content;
     return { content: out, meta };

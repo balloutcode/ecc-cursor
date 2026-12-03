@@ -55,6 +55,7 @@ const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(script
 const SHELL_VAR_SCRIPT_RE = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
 const CONCAT_LIB_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
 const WORKFLOW_REF_RE = /(?<![\w.-])workflows\/([\w.-]+\.workflow\.js)\b/g;
+const WORKFLOW_GLOB_RE = /(?<![\w.-])workflows\/\*\.workflow\.js\b/g;
 const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 // Rule references: upstream form rules/<ns>/<file>.md (resolves to the
 // flattened <ns>-<file> name) and built form rules/<ns>-<file>.mdc.
@@ -80,6 +81,10 @@ function missingWorkflowTargets(content, builtWorkflows) {
     if (builtWorkflows.has(ref) || seen.has(ref)) continue;
     seen.add(ref);
     missing.push(ref);
+  }
+  WORKFLOW_GLOB_RE.lastIndex = 0;
+  if (WORKFLOW_GLOB_RE.test(content) && builtWorkflows.size === 0 && !seen.has('workflows/*.workflow.js')) {
+    missing.push('workflows/*.workflow.js');
   }
   return missing;
 }

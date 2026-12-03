@@ -10,6 +10,8 @@ Review a diff by delegating to plugin subagents. Each reviewer runs in its own e
 
 $ARGUMENTS
 
+The user text after this command is one argv argument. Do not nest it inside shell quotes.
+
 ## Gather
 
 Local mode (no argument): run `git diff --name-only HEAD` and `git diff HEAD`. If the diff is empty, stop and say there is nothing to review.
@@ -24,7 +26,7 @@ Launch these in one turn, each in its own environment. They are read-only. The d
 
 1. `ecc-code-reviewer` — correctness and quality. Always.
 2. One language reviewer when the diff is mostly one language: `ecc-typescript-reviewer`, `ecc-python-reviewer`, `ecc-go-reviewer`, `ecc-rust-reviewer`, `ecc-java-reviewer`, `ecc-kotlin-reviewer`, `ecc-swift-reviewer`, `ecc-php-reviewer`, `ecc-ruby-reviewer`, `ecc-csharp-reviewer`, `ecc-fsharp-reviewer`, `ecc-react-reviewer`, `ecc-vue-reviewer`, `ecc-flutter-reviewer`, `ecc-django-reviewer`, `ecc-fastapi-reviewer`, or `ecc-cpp-reviewer`.
-3. `ecc-security-reviewer` when the diff or the changed paths mention auth, secrets, SQL, the filesystem, network calls, or crypto.
+3. `ecc-security-reviewer` on every non-empty diff, not only when the diff mentions auth, secrets, SQL, the filesystem, network calls, or crypto.
 
 Tell every reviewer to report only issues they are sure are real. A CRITICAL or HIGH finding needs the offending snippet and a proof of impact. Returning no findings is a valid result.
 
@@ -34,4 +36,4 @@ Wait until every reviewer has finished. Deduplicate by file plus the evidence sn
 
 ## Report
 
-The verdict is APPROVE only when every requested reviewer finished and no blocking finding remains. Otherwise the verdict is CHANGES_REQUESTED. Name any reviewer that failed; a missing reviewer is not an approval. List blocking findings with file and evidence, then advisory findings (MEDIUM, LOW, and findings the skeptic refuted).
+The verdict is APPROVE only when every requested reviewer finished and no blocking finding remains. If any requested reviewer does not finish, the verdict is CHANGES_REQUESTED, never APPROVE. Name the reviewer that failed. List blocking findings with file and evidence, then advisory findings (MEDIUM, LOW, and findings the skeptic refuted).

@@ -274,7 +274,6 @@ function runTests() {
       'scripts/lib/session-manager.js',
       'scripts/lib/session-aliases.js',
       'scripts/skills-health.js',
-      'scripts/auto-update.js',
     ]) {
       assert.ok(fs.existsSync(path.join(OUT_ROOT, rel)), `command module missing from build: ${rel}`);
     }
@@ -406,14 +405,28 @@ function runTests() {
     const astra = read('astra-review');
     assert.ok(astra.includes('This command runs with `model: inherit`.'), 'astra intro still pins a Claude model');
     assert.ok(astra.includes('Launch one Agent with `model: inherit` (subagent type `general-purpose`).'), 'astra step 4 writer is not model inherit');
-    assert.ok(astra.includes('rate_limit') && astra.includes('--fix-findings'), 'astra rate-limit fallback missing');
-    assert.ok(astra.includes('"$PLUGIN_ROOT/scripts/astra-review.js"'), 'astra plugin candidate missing');
-    assert.ok(astra.includes('"./scripts/astra-review.js"'), 'astra repo candidate missing');
+    assert.ok(astra.includes('rate_limit'), 'astra rate-limit fallback missing');
+    assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
+    assert.ok(!astra.includes('scripts/astra-review.js'), 'astra still points at the excluded Codex script');
     assert.ok(!astra.includes('.ecc/scripts/astra-review.js'), 'astra still points at .ecc/scripts');
     assert.ok(!astra.includes('Fable'), 'astra still names Fable');
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
     assert.ok(!astra.includes(')")""'), 'astra resolver has a doubled quote');
     const init = read('project-init');
+    const loop = read('loop-status');
+    assert.ok(loop.includes('`~/.claude/projects/**`'), 'loop-status lost the projects path the script reads');
+    assert.ok(loop.includes('~/.claude/loops'), 'loop-status lost the loops path the script reads');
+    assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status rewrote a path the script does not read');
+    const cost = read('cost-report');
+    assert.ok(cost.includes('costs.jsonl inside the agent data home'), 'cost-report prose does not name the agent data home');
+    assert.ok(cost.includes('~/.cursor/ecc/metrics/costs.jsonl'), 'cost-report prose default path missing');
+    assert.ok(cost.includes('process.env.ECC_AGENT_DATA_HOME'), 'cost-report snippet does not read ECC_AGENT_DATA_HOME');
+    assert.ok(!cost.includes('<ECC_AGENT_DATA_HOME>'), 'cost-report prose still uses an angle-bracket path');
+    for (const file of walkMd(commandsDir)) {
+      const text = fs.readFileSync(file, 'utf8');
+      if (!text.includes('<ECC_AGENT_DATA_HOME>')) continue;
+      assert.ok(text.includes('process.env.ECC_AGENT_DATA_HOME') && text.includes('~/.cursor/ecc'), `${path.basename(file)} has an unexplained agent-data placeholder`);
+    }
     assert.ok(init.includes('.claude/settings.local.json'), 'project-init lost the Claude local settings file');
     assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
@@ -445,7 +458,7 @@ function runTests() {
   });
 
   t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
-    const names = ['instinct-status', 'skill-health', 'auto-update', 'ecc-skill-host-compat'];
+    const names = ['instinct-status', 'skill-health', 'ecc-skill-host-compat'];
     for (const name of names) {
       const text = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
       assert.ok(!text.includes(')")""'), `${name} still has a doubled closing quote`);
@@ -472,7 +485,7 @@ function runTests() {
         const opened = line.match(shellFence);
         if (!fence && opened) {
           const lang = opened[3].trim().split(/\s+/)[0] || '';
-          fence = { marker: opened[2], shell: shellLang.test(lang) };
+          fence = { marker: opened[2], shell: shellLang.test(lang), lang };
           return;
         }
         if (fence && line.trim() === fence.marker) {
@@ -481,6 +494,20 @@ function runTests() {
         }
         if (fence && fence.shell) {
           assert.ok(!line.includes('the text after'), `${path.basename(file)}:${index + 1} prose placeholder inside a shell fence`);
+          if (!/^(?:bash|sh|shell|zsh)$/i.test(fence.lang)) return;
+          let quote = null;
+          for (let i = 0; i < line.length; i += 1) {
+            const ch = line[i];
+            if (quote) {
+              if (ch === quote && line[i - 1] !== '\\') quote = null;
+              continue;
+            }
+            if (ch === '"' || ch === "'") {
+              quote = ch;
+              continue;
+            }
+            assert.ok(!/^<[^<>\s]+>/.test(line.slice(i)), `${path.basename(file)}:${index + 1} unquoted angle placeholder: ${line.trim()}`);
+          }
         }
       });
     }
@@ -500,7 +527,15 @@ function runTests() {
     const sample = 'scriptPath: "workflows/orch-review.workflow.js"';
     assert.deepStrictEqual(missingWorkflowTargets(sample, new Set()), ['workflows/orch-review.workflow.js']);
     assert.deepStrictEqual(missingWorkflowTargets(sample, new Set(['workflows/orch-review.workflow.js'])), []);
-    const ownRef = /(?<![\w.-])workflows\/[\w.-]+\.workflow\.js\b/g;
+    assert.deepStrictEqual(missingWorkflowTargets('prefer workflows/*.workflow.js', new Set()), ['workflows/*.workflow.js']);
+    assert.deepStrictEqual(missingWorkflowTargets('prefer workflows/*.workflow.js', new Set(['workflows/orch-review.workflow.js'])), []);
+    assert.ok(review.includes('every non-empty diff'), 'orch-review gates security review on keywords');
+    assert.ok(review.includes('never APPROVE'), 'orch-review can approve a review that did not finish');
+    assert.ok(review.includes('one argv argument'), 'orch-review does not say how user text is passed');
+    const argvNote = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
+    assert.ok(sessions.includes(argvNote), 'sessions does not warn against nesting arguments in shell quotes');
+    assert.ok(fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8').includes(argvNote), 'prp-implement does not warn against nesting arguments in shell quotes');
+    const ownRef = /(?<![\w.-])workflows\/(?:[\w.-]+\.workflow\.js|\*\.workflow\.js)\b/g;
     for (const file of walkMd(path.join(OUT_ROOT))) {
       const text = fs.readFileSync(file, 'utf8');
       for (const match of text.matchAll(ownRef)) {

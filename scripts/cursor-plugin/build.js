@@ -408,26 +408,6 @@ function extractScriptRefs(content) {
   return refs;
 }
 
-function filesReachableFrom(starts) {
-  const seen = new Set();
-  const queue = [...starts];
-  while (queue.length) {
-    const file = queue.shift();
-    if (seen.has(file) || !fs.existsSync(file) || !/\.(?:js|cjs|mjs)$/.test(file)) continue;
-    seen.add(file);
-    const content = fs.readFileSync(file, 'utf8');
-    let m;
-    REQUIRE_RE.lastIndex = 0;
-    while ((m = REQUIRE_RE.exec(content)) !== null) {
-      const spec = m[1];
-      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
-      const resolved = resolveRequire(file, spec);
-      if (resolved) queue.push(resolved);
-    }
-  }
-  return seen;
-}
-
 function resolveRequire(fromFile, spec) {
   if (!spec.startsWith('./') && !spec.startsWith('../')) return null; // package or builtin
   const base = path.resolve(path.dirname(fromFile), spec);
@@ -447,13 +427,49 @@ function exclusionMatcher(scriptPatterns) {
   return rel => regexes.find(r => r.re.test(rel)) || null;
 }
 
-function collectScripts(seedFiles, warnings, exclusions, options = {}) {
+const KEPT_OUT_RE = /^(?:scripts\/(?:build-opencode|build-pi-core|grok-install|gemini-adapt-agents|qwen-adapt-agents)\.js|scripts\/codex(?:-git-hooks)?\/)/;
+
+function blockedScriptReason(relRepo, matchesExclusion) {
+  if (KEPT_OUT_RE.test(relRepo)) return 'platform script stays out of the Cursor plugin';
+  const excluded = matchesExclusion(relRepo);
+  return excluded ? excluded.reason : null;
+}
+
+function commandClosureViolations(seeds, matchesExclusion) {
+  const violations = [];
+  for (const seed of seeds) {
+    const seen = new Set();
+    const queue = [path.resolve(seed)];
+    while (queue.length) {
+      const file = queue.shift();
+      if (seen.has(file) || !fs.existsSync(file) || !/\.(?:js|cjs|mjs)$/.test(file)) continue;
+      seen.add(file);
+      const relRepo = T.toPosix(path.relative(REPO_ROOT, file));
+      const reason = relRepo.startsWith('scripts/') ? blockedScriptReason(relRepo, matchesExclusion) : null;
+      if (reason && file !== path.resolve(seed)) {
+        violations.push({ seed: T.toPosix(path.relative(REPO_ROOT, seed)), blocked: relRepo, reason });
+        continue;
+      }
+      const content = fs.readFileSync(file, 'utf8');
+      let match;
+      REQUIRE_RE.lastIndex = 0;
+      while ((match = REQUIRE_RE.exec(content)) !== null) {
+        const spec = match[1];
+        if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+        const resolved = resolveRequire(file, spec);
+        if (resolved) queue.push(path.resolve(resolved));
+      }
+    }
+  }
+  return violations;
+}
+
+function collectScripts(seedFiles, warnings, exclusions) {
   const scriptsRoot = path.join(REPO_ROOT, 'scripts');
   const included = new Map(); // absPath -> rel posix under scripts/
   const externalDeps = new Set();
   const skipped = [];
   const matchesExclusion = exclusionMatcher(exclusions.scripts || {});
-  const forced = options.forcedIncluded || new Set();
   const queue = [];
   const walked = new Set();
 
@@ -479,12 +495,8 @@ function collectScripts(seedFiles, warnings, exclusions, options = {}) {
       warnings.push(`script outside scripts/ is not bundled: ${relRepo}`);
       return;
     }
-    const keptOut = /^(?:scripts\/(?:build-opencode|build-pi-core|grok-install|gemini-adapt-agents|qwen-adapt-agents)\.js|scripts\/codex(?:-git-hooks)?\/)/.test(relRepo);
-    const excluded = matchesExclusion(relRepo);
-    if (keptOut || (excluded && !forced.has(path.resolve(abs)))) {
-      const reason = keptOut
-        ? 'platform script stays out of the Cursor plugin'
-        : `excluded: ${excluded.reason}`;
+    const reason = blockedScriptReason(relRepo, matchesExclusion);
+    if (reason) {
       skipped.push({ path: relRepo, reason });
       return;
     }
@@ -597,9 +609,12 @@ function build() {
     .map(f => T.toPosix(path.relative(REPO_ROOT, f)))
     .sort();
 
-  const scripts = collectScripts([...seedFiles], warnings, exclusions, {
-    forcedIncluded: filesReachableFrom(commandScriptSeeds),
-  });
+  const closureViolations = commandClosureViolations([...commandScriptSeeds], exclusionMatcher(exclusions.scripts || {}));
+  if (closureViolations.length) {
+    const lines = closureViolations.map(item => `  ${item.seed} -> ${item.blocked} (${item.reason})`);
+    throw new Error(`Command scripts require excluded modules:\n${lines.join('\n')}`);
+  }
+  const scripts = collectScripts([...seedFiles], warnings, exclusions);
   skipped.push(...scripts.skipped);
 
   // mcp.json (allowlist only, zero secrets)

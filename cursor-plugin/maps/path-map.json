@@ -240,7 +240,7 @@
       {
         "id": "po-dmux",
         "match": "prefer `dmux-workflows` or the native `workflows/*.workflow.js` scripts instead",
-        "replace": "prefer native Cursor `/multitask` (each subagent in its own environment), worktrees, or the native `workflows/*.workflow.js` scripts instead",
+        "replace": "prefer native Cursor `/multitask` (each subagent in its own environment) or worktrees instead",
         "note": "dmux-workflows is excluded (PLAN.md section 2)."
       }
     ],
@@ -349,6 +349,10 @@
     "project-init": {
       "reason": ".claude/settings.local.json is a real Claude local-settings file the command must still recognize. .cursor/ on the same line stays.",
       "patterns": [".claude/settings.local.json"]
+    },
+    "loop-status": {
+      "reason": "scripts/loop-status.js reads path.join(homeDir, '.claude', 'projects') and writes watch snapshots under ~/.claude/loops. Those lines must keep the paths the script opens.",
+      "patterns": ["~/.claude/projects", "~/.claude/loops"]
     }
   },
   "agentOverrides": {
