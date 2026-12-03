@@ -186,19 +186,23 @@ function rewriteAstraReview(content) {
     '  --output "$(mktemp -d)/astra-review.json"   # private dir, never a shared predictable path',
     '```',
   ].join('\n')).join('Run `ecc-code-reviewer` and `ecc-security-reviewer` on that diff, each in its own environment. Treat their reports as the verdict.');
-  next = next.split([
-    '```bash',
-    'node <astra-review.js path> --consent-to-openai --fix-findings <dir>/confirmed.json \\',
-    '  --instructions "<extra text, if any>"',
-    '```',
-  ].join('\n')).join('The parent agent applies the confirmed findings. Do not invoke an external review program.');
+  next = next.replace(
+    /[ \t]*```bash\r?\n[ \t]*node <astra-review\.js path> --consent-to-openai --fix-findings[\s\S]*?\r?\n[ \t]*```/g,
+    'The parent agent applies the confirmed findings. Do not invoke an external review program.'
+  );
   next = next.split('The script is `scripts/astra-review.js` under the plugin root; the library lives in `scripts/lib/astra-review/`. Always run it from the reviewed project\'s directory so git sees that project.')
     .join('Run the review from the project directory so git sees that project. Use `ecc-code-reviewer` and `ecc-security-reviewer`.');
+  next = next.split('every MCP server Codex reports via `codex mcp list` is disabled by name (an empty `mcp_servers` table would not clear them). Only PATH/HOME-style variables reach the Codex process.')
+    .join('tool servers reported by the review runtime stay disabled. Only PATH/HOME-style variables reach that process.');
+  next = next.split('- `--fix-findings` cannot be combined with a scope flag. `--dry-run` prints the fix prompt without calling Codex.')
+    .join('- The parent agent applies confirmed findings. Do not shell out for fixes.');
+  next = next.split('--consent-to-openai').join('');
+  next = next.split('astra-review.js').join('the review program');
   return next;
 }
 
 function sessionDirJs() {
-  return "var p=require('path'),o=require('os');var e=(process.env.ECC_AGENT_DATA_HOME||'').trim();if(!e)e=p.join(o.homedir(),'.cursor','ecc');console.log(p.join(e,'session-data'))";
+  return "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','ecc-cursor');}console.log(p.join(require(e+'/scripts/lib/agent-data-home').resolveAgentDataHome(),'session-data'))";
 }
 
 function rewriteSessionStore(content) {
@@ -239,7 +243,7 @@ function rewriteSessionStore(content) {
   return next;
 }
 
-const SESSION_HOME_DEFAULT = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require('path').join(require('os').homedir(),'.cursor','ecc');";
+const SESSION_HOME_DEFAULT = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
 
 function rewriteSessionsCommand(content) {
   if (!content.includes('# Sessions Command')) return content;
@@ -276,9 +280,19 @@ function rewriteUnshippedCommandScripts(content) {
     next = replaceFenceContaining(
       next,
       'scripts/auto-update.js',
-      'This plugin does not run the multi-platform installer. Refresh the Cursor plugin from Customize, or reinstall the local copy, then reload the window.'
+      'This plugin does not run the multi-platform installer. The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.'
     );
     next = next.split('`install-apply.js`').join('the platform installer');
+    next = next.split('Pull the latest ECC repo changes and reinstall the current managed targets.')
+      .join('The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.');
+    next = next.split([
+      '- This command uses the recorded install-state request and reruns the platform installer after pulling the latest repo changes.',
+      '- Reinstall is intentional: it handles upstream renames and deletions that `repair.js` cannot safely reconstruct from stale operations alone.',
+      '- Use `--dry-run` first if you want to see the reconstructed reinstall plan before mutating anything.',
+    ].join('\n')).join([
+      '- The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.',
+      '- This plugin does not reinstall other harness targets and does not run an installer dry-run.',
+    ].join('\n'));
   }
   if (next.includes('scripts/github-coordination.js')) {
     next = replaceFenceContaining(
@@ -303,17 +317,26 @@ function rewriteUnshippedCommandScripts(content) {
       .join('');
     next = next.split('- `scripts/install-apply.js` for dry-run and apply operations\n')
       .join('');
+    next = next.split('4. Run a dry-run apply command before writing:')
+      .join('4. Describe what would change, without running an installer:');
+    next = next.split('6. Ask for approval before applying the non-dry-run command.')
+      .join('6. Ask for approval before changing any project files. Do not run an installer.');
+    next = next.split('3. exact dry-run command used\n4. exact apply command to run after approval\n')
+      .join('3. what would change if the user approves\n4. that no installer command will be run\n');
+    next = next.split('only language stacks are detected: use the legacy language install dry-run with those language names')
+      .join('only language stacks are detected: summarize those languages without running an installer');
   }
   return next;
 }
 
 function rewriteCostReportProse(content) {
   if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
+  const explained = 'costs.jsonl inside the agent data home from resolveAgentDataHome() (`ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `CLAUDE_CONFIG_DIR` or `~/.claude`)';
   return content
     .split('to\n`~/.claude/metrics/costs.jsonl`.')
-    .join('to costs.jsonl inside the agent data home. On Cursor the default is `~/.cursor/ecc/metrics/costs.jsonl`.')
+    .join(`to ${explained}.`)
     .split('Check that `~/.claude/metrics/costs.jsonl` exists.')
-    .join('Check that costs.jsonl exists in the agent data home. On Cursor the default is `~/.cursor/ecc/metrics/costs.jsonl`.');
+    .join(`Check that ${explained} exists.`);
 }
 
 const ARGV_NOTE = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
@@ -324,49 +347,74 @@ function insertArgvNote(content) {
   return content.replace(/^(# [^\n]+\n)/m, `$1\n${ARGV_NOTE}\n`);
 }
 
-function quoteUnquotedAnglePlaceholders(line) {
-  let out = '';
+function hardenFenceText(text) {
   let quote = null;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quote) {
-      out += ch;
-      if (ch === quote && line[i - 1] !== '\\') quote = null;
+  const substQuotes = [];
+  let out = '';
+  const source = text.split('contents/$file?ref=<head-branch>').join('contents/FILE?ref=HEAD_BRANCH');
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    const prev = i > 0 ? source[i - 1] : '';
+    if (quote !== "'" && ch === '$' && source[i + 1] === '(' && source[i + 2] !== '(') {
+      substQuotes.push(quote);
+      quote = null;
+      out += '$(';
+      i += 1;
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
+    if (quote === null && ch === ')' && substQuotes.length > 0) {
+      quote = substQuotes.pop();
+      out += ')';
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && prev !== '\\') {
+      if (quote === ch) quote = null;
+      else if (quote === null) quote = ch;
       out += ch;
       continue;
     }
-    const placeholder = line.slice(i).match(/^<[^<>\s]+>/);
-    if (placeholder) {
-      out += `"${placeholder[0]}"`;
-      i += placeholder[0].length - 1;
-      continue;
+    if (quote === null) {
+      const placeholder = source.slice(i).match(/^<[^<>\s]+>/);
+      if (placeholder) {
+        out += `"${placeholder[0]}"`;
+        i += placeholder[0].length - 1;
+        continue;
+      }
     }
     out += ch;
   }
   return out;
 }
 
+function fenceCloser(line, marker) {
+  const trimmed = line.trim();
+  return trimmed.length >= marker.length && new RegExp(`^\\${marker[0]}{${marker.length},}$`).test(trimmed);
+}
+
 function hardenShellFences(content) {
   const lines = content.split('\n');
+  const next = [];
   let fence = null;
-  const next = lines.map(line => {
-    const opened = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
-    if (!fence && opened) {
+  let body = [];
+  for (const line of lines) {
+    const opened = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/);
+    if (!fence && opened && /^[ \t]*$/.test(opened[1])) {
       const lang = opened[3].trim().split(/\s+/)[0] || '';
-      fence = { marker: opened[2], shell: /^(?:bash|sh|shell|zsh)\b/i.test(lang) };
-      return line;
+      fence = { opener: line, marker: opened[2], shell: /^(?:bash|sh|shell|zsh)\b/i.test(lang) };
+      body = [];
+      continue;
     }
-    if (fence && line.trim() === fence.marker) {
+    if (fence && fenceCloser(line, fence.marker)) {
+      const text = fence.shell ? hardenFenceText(body.join('\n')) : body.join('\n');
+      next.push(fence.opener, ...text.split('\n'), line);
       fence = null;
-      return line;
+      body = [];
+      continue;
     }
-    if (!fence || !fence.shell) return line;
-    return quoteUnquotedAnglePlaceholders(line.split('contents/$file?ref=<head-branch>').join('contents/FILE?ref=HEAD_BRANCH'));
-  });
+    if (fence) body.push(line);
+    else next.push(line);
+  }
+  if (fence) next.push(fence.opener, ...body);
   return next.join('\n');
 }
 
@@ -399,7 +447,7 @@ function rewriteCommandSnippets(content) {
     line = line.replace(/`CLAUDE_PLUGIN_ROOT`/g, '`ECC_PLUGIN_ROOT`');
     line = line.replace(
       'path.join(os.homedir(),".claude","metrics","costs.jsonl")',
-      'path.join((process.env.ECC_AGENT_DATA_HOME||"").trim()||path.join(os.homedir(),".cursor","ecc"),"metrics","costs.jsonl")'
+      'path.join(require((function(){var p=require("path"),o=require("os");var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||"").trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,".cursor","plugins","local","ecc-cursor");}return e;})()+"/scripts/lib/agent-data-home").resolveAgentDataHome(),"metrics","costs.jsonl")'
     );
     if (line !== original) count += 1;
     lines[i] = line;

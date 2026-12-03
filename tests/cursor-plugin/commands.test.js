@@ -44,6 +44,67 @@ function test(name, fn) {
   }
 }
 
+function shellBodies(content, langRe) {
+  const lines = content.split('\n');
+  const bodies = [];
+  let fence = null;
+  let body = [];
+  for (const line of lines) {
+    const opened = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/);
+    if (!fence && opened) {
+      const lang = opened[3].trim().split(/\s+/)[0] || '';
+      fence = { marker: opened[2], lang };
+      body = [];
+      continue;
+    }
+    if (fence && line.trim().length >= fence.marker.length && new RegExp(`^\\${fence.marker[0]}{${fence.marker.length},}$`).test(line.trim())) {
+      if (langRe.test(fence.lang)) bodies.push(body.join('\n'));
+      fence = null;
+      body = [];
+      continue;
+    }
+    if (fence) body.push(line);
+  }
+  return bodies;
+}
+
+/** True when every `<placeholder>` sits inside exactly one quote pair, including inside `$(...)`. */
+function argumentQuotedOnce(fenceText, only) {
+  let quote = null;
+  const subst = [];
+  for (let i = 0; i < fenceText.length; i += 1) {
+    const ch = fenceText[i];
+    const prev = i > 0 ? fenceText[i - 1] : '';
+    if (quote !== "'" && ch === '$' && fenceText[i + 1] === '(' && fenceText[i + 2] !== '(') {
+      subst.push(quote);
+      quote = null;
+      i += 1;
+      continue;
+    }
+    if (quote === null && ch === ')' && subst.length > 0) {
+      quote = subst.pop();
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && prev !== '\\') {
+      if (quote === ch) quote = null;
+      else if (quote === null) quote = ch;
+      continue;
+    }
+    const placeholder = fenceText.slice(i).match(/^<[^<>\s]+>/);
+    if (!placeholder) continue;
+    if (only && placeholder[0] !== only) {
+      i += placeholder[0].length - 1;
+      continue;
+    }
+    if (quote !== '"' && quote !== "'") return false;
+    const closer = fenceText.indexOf(quote, i + placeholder[0].length);
+    const opener = fenceText.lastIndexOf(quote, i);
+    if (opener < 0 || closer < 0) return false;
+    i += placeholder[0].length - 1;
+  }
+  return true;
+}
+
 function walkMd(root) {
   const out = [];
   const walk = dir => {
@@ -129,7 +190,7 @@ function runTests() {
     ].join('\n'), { commandName: 'sessions', pluginName: 'sessions' });
     const fenced = shell.content.split('```bash\n')[1].split('\n```')[0];
     assert.ok(!fenced.includes('the text after'), 'shell fence kept the prose placeholder');
-    assert.ok(fenced.includes('"<arguments>"'), 'quoted shell argument was not a bare placeholder');
+    assert.ok(argumentQuotedOnce(fenced, '<arguments>'), 'quoted shell argument was not inside one pair of quotes');
     assert.ok(shell.content.includes('the text after `/sessions`'), 'prose argument mention lost the slash form');
   });
 
@@ -376,8 +437,9 @@ function runTests() {
     assert.ok(created.includes('`.cursor/skills/`'), 'skill-create project root');
     assert.ok(!learn.includes('.ecc/skills/') && !created.includes('.ecc/skills/'), 'project skills became .ecc/skills');
     const cost = read('cost-report');
-    assert.ok(cost.includes('process.env.ECC_AGENT_DATA_HOME'), 'cost-report snippet ignores ECC_AGENT_DATA_HOME');
-    assert.ok(cost.includes('".cursor","ecc"'), 'cost-report snippet misses the Cursor agent-data default');
+    assert.ok(cost.includes('resolveAgentDataHome'), 'cost-report snippet does not call resolveAgentDataHome');
+    assert.ok(cost.includes('/scripts/lib/agent-data-home'), 'cost-report snippet does not load the bundled resolver');
+    assert.ok(!cost.includes('".cursor","ecc"'), 'cost-report snippet still hardcodes the Cursor data directory');
     assert.ok(!cost.includes('".claude"'), 'cost-report snippet still joins .claude');
     const quoted = /['"]\.claude['"]/;
     const slashCollision = /(?:^|[\s`"(])\/(?:plan-canvas|ecc-guide)(?![\w-])/m;
@@ -391,7 +453,7 @@ function runTests() {
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
   });
 
-  const SESSION_HOME_LINE = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require('path').join(require('os').homedir(),'.cursor','ecc');";
+  const SESSION_HOME_LINE = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
 
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
@@ -407,7 +469,8 @@ function runTests() {
     assert.ok(astra.includes('Launch one Agent with `model: inherit` (subagent type `general-purpose`).'), 'astra step 4 writer is not model inherit');
     assert.ok(astra.includes('rate_limit'), 'astra rate-limit fallback missing');
     assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
-    assert.ok(!astra.includes('scripts/astra-review.js'), 'astra still points at the excluded Codex script');
+    assert.ok(!astra.includes('astra-review.js'), 'astra still names astra-review.js');
+    assert.ok(!astra.includes('--consent-to-openai') && !astra.includes('--fix-findings') && !astra.includes('codex mcp'), 'astra still invokes the Codex review program');
     assert.ok(!astra.includes('.ecc/scripts/astra-review.js'), 'astra still points at .ecc/scripts');
     assert.ok(!astra.includes('Fable'), 'astra still names Fable');
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
@@ -418,10 +481,11 @@ function runTests() {
     assert.ok(loop.includes('~/.claude/loops'), 'loop-status lost the loops path the script reads');
     assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status rewrote a path the script does not read');
     const cost = read('cost-report');
-    assert.ok(cost.includes('costs.jsonl inside the agent data home'), 'cost-report prose does not name the agent data home');
-    assert.ok(cost.includes('~/.cursor/ecc/metrics/costs.jsonl'), 'cost-report prose default path missing');
-    assert.ok(cost.includes('process.env.ECC_AGENT_DATA_HOME'), 'cost-report snippet does not read ECC_AGENT_DATA_HOME');
+    assert.ok(cost.includes('costs.jsonl inside the agent data home from resolveAgentDataHome()'), 'cost-report prose does not name the resolver');
+    assert.ok(cost.includes('CURSOR_VERSION') && cost.includes('~/.cursor/ecc') && cost.includes('~/.claude'), 'cost-report prose does not describe resolveAgentDataHome');
+    assert.ok(cost.includes('resolveAgentDataHome()'), 'cost-report snippet does not call the bundled resolver');
     assert.ok(!cost.includes('<ECC_AGENT_DATA_HOME>'), 'cost-report prose still uses an angle-bracket path');
+    assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');
       if (!text.includes('<ECC_AGENT_DATA_HOME>')) continue;
@@ -430,9 +494,14 @@ function runTests() {
     assert.ok(init.includes('.claude/settings.local.json'), 'project-init lost the Claude local settings file');
     assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
+    assert.ok(!init.includes('exact dry-run command') && !init.includes('exact apply command'), 'project-init still asks for an installer command');
+    assert.ok(!init.includes('install-apply.js') && !init.includes('install-plan.js'), 'project-init still names the installer scripts');
+    const auto = read('auto-update');
+    assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Reload Window'), 'auto-update does not describe the Cursor update path');
+    assert.ok(!auto.includes('--dry-run') && !auto.includes('install-apply') && !auto.includes('scripts/auto-update.js'), 'auto-update still runs the installer');
     const save = read('save-session');
     assert.ok(save.includes('mkdir -p "$SESSION_DIR"'), 'save-session mkdir is not the resolved directory');
-    assert.ok(save.includes("console.log(p.join(e,'session-data'))"), 'save-session resolver missing');
+    assert.ok(save.includes("resolveAgentDataHome(),'session-data'"), 'save-session resolver missing');
     assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
     assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
     assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
@@ -443,12 +512,10 @@ function runTests() {
     assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/session-aliases.json'), 'sessions alias path missing');
     assert.ok(!sessions.includes('<ECC_AGENT_DATA_HOME>'), 'sessions still has an angle-bracket agent data path');
-    const saveDir = save.includes("p.join(o.homedir(),'.cursor','ecc')");
-    const sessionsDir = sessions.includes("require('os').homedir(),'.cursor','ecc'");
-    assert.ok(saveDir && sessionsDir, 'save-session and sessions do not share the Cursor agent data home');
+    assert.ok(save.includes('resolveAgentDataHome') && sessions.includes("require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome()"), 'save-session and sessions do not share resolveAgentDataHome');
     const resume = read('resume-session');
     assert.ok(resume.includes('Check `$SESSION_DIR`'), 'resume-session does not open the resolved directory');
-    assert.ok(resume.includes("console.log(p.join(e,'session-data'))"), 'resume-session resolver missing');
+    assert.ok(resume.includes("resolveAgentDataHome(),'session-data'"), 'resume-session resolver missing');
     assert.ok(!resume.includes('<ECC_AGENT_DATA_HOME>'), 'resume-session still has an angle-bracket path');
     const observer = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'agents', 'observer.md'), 'utf8');
     assert.strictEqual(T.getFrontmatterField(T.splitFrontmatter(observer).frontmatter, 'model'), 'inherit');
@@ -494,26 +561,21 @@ function runTests() {
         }
         if (fence && fence.shell) {
           assert.ok(!line.includes('the text after'), `${path.basename(file)}:${index + 1} prose placeholder inside a shell fence`);
-          if (!/^(?:bash|sh|shell|zsh)$/i.test(fence.lang)) return;
-          let quote = null;
-          for (let i = 0; i < line.length; i += 1) {
-            const ch = line[i];
-            if (quote) {
-              if (ch === quote && line[i - 1] !== '\\') quote = null;
-              continue;
-            }
-            if (ch === '"' || ch === "'") {
-              quote = ch;
-              continue;
-            }
-            assert.ok(!/^<[^<>\s]+>/.test(line.slice(i)), `${path.basename(file)}:${index + 1} unquoted angle placeholder: ${line.trim()}`);
-          }
         }
       });
     }
+    for (const file of walkMd(commandsDir)) {
+      const text = fs.readFileSync(file, 'utf8');
+      for (const body of shellBodies(text, /^(?:bash|sh|shell|zsh)$/i)) {
+        assert.ok(argumentQuotedOnce(body), `${path.basename(file)} has an angle placeholder outside one pair of quotes`);
+      }
+    }
     const sessions = fs.readFileSync(path.join(commandsDir, 'sessions.md'), 'utf8');
-    assert.ok(sessions.includes('"<arguments>"'), 'sessions node terminator is not a bare placeholder');
-    assert.ok(!sessions.includes('"$ARGUMENTS"') && !sessions.includes('the text after `/sessions`"'), 'sessions still quotes a prose placeholder');
+    const sessionsFences = shellBodies(sessions, /^(?:bash|sh|shell|zsh)$/i);
+    assert.ok(sessionsFences.some(body => body.includes('node -e "') && argumentQuotedOnce(body, '<arguments>')), 'sessions node -e argument is not inside one pair of quotes');
+    assert.ok(!sessions.includes('""<arguments>""'), 'sessions argument was quoted twice');
+    const reviewCmd = fs.readFileSync(path.join(commandsDir, 'code-review.md'), 'utf8');
+    assert.ok(reviewCmd.includes('$(gh pr view "<NUMBER>" --json headRefOid --jq .headRefOid)'), 'code-review NUMBER inside $(...) is not quoted');
     const prp = fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8');
     assert.ok(prp.includes('cat "<arguments>"'), 'prp-implement cat still quotes prose');
     assert.ok(prp.includes('mv "<arguments>"'), 'prp-implement mv still quotes prose');
