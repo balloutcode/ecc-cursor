@@ -25,7 +25,7 @@ const COLLISIONS = [
   'orch-change-feature', 'orch-fix-defect', 'orch-refine-code', 'plan-canvas', 'security-scan',
   'skill-host-compat', 'token-card',
 ];
-const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'santa-loop'];
+const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'orch-review', 'santa-loop'];
 const SHIMS = ['api', 'backend', 'docs', 'e2e', 'eval', 'frontend', 'memory', 'mle', 'research', 'security-audit', 'tdd', 'verify'];
 
 function runNode(args) {
@@ -113,6 +113,24 @@ function runTests() {
     assert.ok(once.content.includes('the text after `/code-review`'), 'inline wording missing');
     assert.strictEqual(once.meta.argumentHintsFolded, 1);
     assert.strictEqual(once.meta.argumentsRewritten, 1);
+    const shell = tr([
+      '---',
+      'description: Run a command',
+      '---',
+      '# Run',
+      '',
+      '```bash',
+      'node -e "code" "$ARGUMENTS"',
+      'cat "$ARGUMENTS"',
+      '```',
+      '',
+      'Input: $ARGUMENTS',
+      '',
+    ].join('\n'), { commandName: 'sessions', pluginName: 'sessions' });
+    const fenced = shell.content.split('```bash\n')[1].split('\n```')[0];
+    assert.ok(!fenced.includes('the text after'), 'shell fence kept the prose placeholder');
+    assert.ok(fenced.includes('"<arguments>"'), 'quoted shell argument was not a bare placeholder');
+    assert.ok(shell.content.includes('the text after `/sessions`'), 'prose argument mention lost the slash form');
   });
 
   t('slash collisions inside commands are renamed; prose planner is not', () => {
@@ -139,7 +157,7 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 110 commands, 12 collisions, 12 shims, 6 wrapper bodies, 15 argument hints', () => {
+  t('report: 110 commands, 12 collisions, 12 shims, 7 wrapper bodies, 15 argument hints', () => {
     assert.strictEqual(report.phase, 5);
     assert.strictEqual(report.counts.commands.total, 110);
     assert.strictEqual(report.counts.commands.upstream, 98);
@@ -442,6 +460,53 @@ function runTests() {
     assert.ok(sessions.includes("const _r = (function(){var p=require('path'),o=require('os');"), 'sessions.md lost the _r resolver');
     assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','ecc-cursor');})();"), 'sessions.md _r resolver is incomplete');
     assert.ok(!sessions.includes('ECC_ROOT="$(node -e "'), 'sessions.md was rewritten into the ECC_ROOT form');
+  });
+
+  t('shell fences use <arguments>; orch-review delegates to ecc-* reviewers', () => {
+    const shellFence = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+    const shellLang = /^(?:bash|sh|shell|zsh|powershell|pwsh|ps1)\b/i;
+    for (const file of walkMd(commandsDir)) {
+      const lines = fs.readFileSync(file, 'utf8').split('\n');
+      let fence = null;
+      lines.forEach((line, index) => {
+        const opened = line.match(shellFence);
+        if (!fence && opened) {
+          const lang = opened[3].trim().split(/\s+/)[0] || '';
+          fence = { marker: opened[2], shell: shellLang.test(lang) };
+          return;
+        }
+        if (fence && line.trim() === fence.marker) {
+          fence = null;
+          return;
+        }
+        if (fence && fence.shell) {
+          assert.ok(!line.includes('the text after'), `${path.basename(file)}:${index + 1} prose placeholder inside a shell fence`);
+        }
+      });
+    }
+    const sessions = fs.readFileSync(path.join(commandsDir, 'sessions.md'), 'utf8');
+    assert.ok(sessions.includes('"<arguments>"'), 'sessions node terminator is not a bare placeholder');
+    assert.ok(!sessions.includes('"$ARGUMENTS"') && !sessions.includes('the text after `/sessions`"'), 'sessions still quotes a prose placeholder');
+    const prp = fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8');
+    assert.ok(prp.includes('cat "<arguments>"'), 'prp-implement cat still quotes prose');
+    assert.ok(prp.includes('mv "<arguments>"'), 'prp-implement mv still quotes prose');
+    const review = fs.readFileSync(path.join(commandsDir, 'orch-review.md'), 'utf8');
+    assert.ok(review.includes('`ecc-code-reviewer`'), 'orch-review does not delegate to ecc-code-reviewer');
+    assert.ok(review.includes('`ecc-security-reviewer`'), 'orch-review does not delegate to ecc-security-reviewer');
+    assert.ok(review.includes('own environment'), 'orch-review reviewers do not get their own environment');
+    assert.ok(!review.includes('workflows/'), 'orch-review still points at a workflow file');
+    assert.ok(!review.includes('scriptPath'), 'orch-review still calls a Workflow scriptPath');
+    const { missingWorkflowTargets } = require('../../scripts/cursor-plugin/check-links');
+    const sample = 'scriptPath: "workflows/orch-review.workflow.js"';
+    assert.deepStrictEqual(missingWorkflowTargets(sample, new Set()), ['workflows/orch-review.workflow.js']);
+    assert.deepStrictEqual(missingWorkflowTargets(sample, new Set(['workflows/orch-review.workflow.js'])), []);
+    const ownRef = /(?<![\w.-])workflows\/[\w.-]+\.workflow\.js\b/g;
+    for (const file of walkMd(path.join(OUT_ROOT))) {
+      const text = fs.readFileSync(file, 'utf8');
+      for (const match of text.matchAll(ownRef)) {
+        assert.ok(fs.existsSync(path.join(OUT_ROOT, match[0])), `${match[0]} missing from the build`);
+      }
+    }
   });
 
   t('check-links fail mode exits 0 with no broken targets', () => {

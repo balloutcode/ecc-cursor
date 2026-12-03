@@ -293,11 +293,41 @@ function applyOverrides(body, list) {
   return { content: out, count };
 }
 
+const SHELL_FENCE_LANG = /^(?:bash|sh|shell|zsh|powershell|pwsh|ps1)\b/i;
+
+/** `$ARGUMENTS` inside a shell fence or shell quotes stays a bare placeholder. */
+function replaceArgumentTokens(text, pluginName) {
+  const prose = `the text after \`/${pluginName}\``;
+  const lines = text.split('\n');
+  let fence = null;
+  let count = 0;
+  const next = lines.map(line => {
+    const opened = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
+    if (!fence && opened) {
+      const lang = opened[3].trim().split(/\s+/)[0] || '';
+      fence = { marker: opened[2], shell: SHELL_FENCE_LANG.test(lang) };
+      return line;
+    }
+    if (fence && line.trim() === fence.marker) {
+      fence = null;
+      return line;
+    }
+    if (!line.includes('$ARGUMENTS')) return line;
+    return line.replace(/\$ARGUMENTS/g, (match, offset, source) => {
+      count += 1;
+      const before = source.slice(0, offset);
+      const inShellQuotes = /["']\s*$/.test(before);
+      if ((fence && fence.shell) || inShellQuotes) return '<arguments>';
+      return prose;
+    });
+  });
+  return { text: next.join('\n'), count };
+}
+
 function applyArguments(body, pluginName) {
   if (!body.includes('$ARGUMENTS')) return { body, count: 0 };
-  const count = body.split('$ARGUMENTS').length - 1;
-  const inline = `the text after \`/${pluginName}\``;
-  let next = body.split('$ARGUMENTS').join(inline);
+  const replaced = replaceArgumentTokens(body, pluginName);
+  let next = replaced.text;
   if (!next.includes('## Arguments')) {
     const block = [
       '## Arguments',
@@ -313,7 +343,7 @@ function applyArguments(body, pluginName) {
       next = `${block}${next}`;
     }
   }
-  return { body: next, count };
+  return { body: next, count: replaced.count };
 }
 
 /**
@@ -453,9 +483,9 @@ function createCommandTransform(opts) {
     out = slashed.content;
     meta.slashRewrites += slashed.count;
     if (out.includes('$ARGUMENTS')) {
-      const leftover = out.split('$ARGUMENTS').length - 1;
-      meta.argumentsRewritten += leftover;
-      out = out.split('$ARGUMENTS').join(`the text after \`/${ctx.pluginName}\``);
+      const leftover = replaceArgumentTokens(out, ctx.pluginName);
+      meta.argumentsRewritten += leftover.count;
+      out = leftover.text;
     }
     out = T.stripClaudeModelPins(out);
     meta.changed = out !== content;

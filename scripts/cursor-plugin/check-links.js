@@ -54,6 +54,7 @@ const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:j
 const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
 const SHELL_VAR_SCRIPT_RE = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
 const CONCAT_LIB_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
+const WORKFLOW_REF_RE = /(?<![\w.-])workflows\/([\w.-]+\.workflow\.js)\b/g;
 const SLASH_REF_RE = /(?:^|[\s`"(])\/([a-z][a-z0-9-]{1,40})\b/gm;
 // Rule references: upstream form rules/<ns>/<file>.md (resolves to the
 // flattened <ns>-<file> name) and built form rules/<ns>-<file>.mdc.
@@ -67,6 +68,36 @@ function builtScriptExists(rel, builtScripts) {
     candidates.push(`${rel}.js`, `${rel}.cjs`, `${rel}.mjs`, `${rel}/index.js`);
   }
   return candidates.some(candidate => builtScripts.has(candidate));
+}
+
+function missingWorkflowTargets(content, builtWorkflows) {
+  const missing = [];
+  const seen = new Set();
+  WORKFLOW_REF_RE.lastIndex = 0;
+  let match;
+  while ((match = WORKFLOW_REF_RE.exec(content)) !== null) {
+    const ref = `workflows/${match[1]}`;
+    if (builtWorkflows.has(ref) || seen.has(ref)) continue;
+    seen.add(ref);
+    missing.push(ref);
+  }
+  return missing;
+}
+
+function collectBuiltWorkflows(root) {
+  const found = new Set();
+  const walk = dir => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.workflow.js')) {
+        found.add(T.toPosix(path.relative(root, full)));
+      }
+    }
+  };
+  walk(path.join(root, 'workflows'));
+  return found;
 }
 
 function commandRenamedToSkill(name, ctx) {
@@ -157,6 +188,10 @@ function scanPathRefs(content, file, ctx) {
   while ((m = RULE_FLAT_REF_RE.exec(content)) !== null) {
     if (!ctx.builtRules.has(m[1])) ctx.add('rules', `rules/${m[1]}.mdc`, file);
   }
+
+  for (const ref of missingWorkflowTargets(content, ctx.builtWorkflows)) {
+    ctx.add('workflows', ref, file);
+  }
 }
 
 function scanMarkdownFile(file, ctx) {
@@ -187,7 +222,7 @@ function checkLinks() {
   };
   walkScripts(scriptsRoot);
 
-  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map() };
+  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map() };
   const add = (type, name, from) => {
     const rel = T.toPosix(path.relative(PLUGIN_ROOT, from));
     if (!broken[type].has(name)) broken[type].set(name, new Set());
@@ -196,7 +231,8 @@ function checkLinks() {
 
   const agentNameMap = loadAgentNameMap(REPO_ROOT);
   const eccAgentNames = new Set(Object.values(agentNameMap));
-  const scanCtx = { repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, eccAgentNames, add };
+  const builtWorkflows = collectBuiltWorkflows(PLUGIN_ROOT);
+  const scanCtx = { repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, builtWorkflows, eccAgentNames, add };
   for (const file of collectMarkdown(PLUGIN_ROOT)) {
     scanMarkdownFile(file, scanCtx);
   }
@@ -224,9 +260,9 @@ if (require.main === module) {
       console.log(`    ${type}: ${name}  <- ${files.size} file(s): ${sample}${files.size > 2 ? ', ...' : ''}`);
     }
   };
-  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts']) show(type, 8);
+  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows']) show(type, 8);
   console.log(`  total broken targets: ${total}`);
   if (!warnMode && total > 0) process.exit(1);
 }
 
-module.exports = { checkLinks };
+module.exports = { checkLinks, missingWorkflowTargets };
