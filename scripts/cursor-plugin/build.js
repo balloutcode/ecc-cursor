@@ -43,6 +43,7 @@ const N = require('../lib/cursor-plugin/agent-names');
 const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
+const { MCP_ALLOWLIST, loadPluginMcpCatalog, renderPluginMcp } = require('../lib/cursor-plugin/mcp');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -51,7 +52,6 @@ const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 
-const MCP_ALLOWLIST = ['chrome-devtools'];
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map(m => `node:${m}`)]);
 
 // ---------------------------------------------------------------------------
@@ -656,13 +656,8 @@ function build() {
     throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
   }
 
-  // mcp.json (allowlist only, zero secrets)
-  const mcpSrc = readJson('.mcp.json');
-  const mcpServers = {};
-  for (const name of MCP_ALLOWLIST) {
-    if (mcpSrc.mcpServers && mcpSrc.mcpServers[name]) mcpServers[name] = mcpSrc.mcpServers[name];
-  }
-  const mcpJson = `${JSON.stringify({ mcpServers }, null, 2)}\n`;
+  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Keyless, pinned specs only.
+  const mcpJson = renderPluginMcp(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
 
   // static files
   const staticOps = [

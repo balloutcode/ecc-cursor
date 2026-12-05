@@ -194,20 +194,37 @@ function validateRules() {
   return count;
 }
 
+/** Names from Cursor's variables JSON Schema (`properties`), or top-level keys of a flat map. */
+function declaredVariableNames(manifest) {
+  const variables = manifest && manifest.variables;
+  if (!variables || typeof variables !== 'object' || Array.isArray(variables)) return new Set();
+  const properties = variables.properties;
+  if (properties && typeof properties === 'object' && !Array.isArray(properties)) {
+    return new Set(Object.keys(properties));
+  }
+  return new Set(Object.keys(variables));
+}
+
+function undeclaredMcpVariables(mcp, manifest) {
+  const declared = declaredVariableNames(manifest);
+  const varRe = /\$\{([A-Z_][A-Z0-9_]*)\}/g;
+  const text = JSON.stringify(mcp);
+  const missing = [];
+  let match;
+  while ((match = varRe.exec(text)) !== null) {
+    const name = match[1];
+    if (name === 'CURSOR_PLUGIN_ROOT' || name === 'CLAUDE_PLUGIN_ROOT') continue;
+    if (!declared.has(name)) missing.push(name);
+  }
+  return missing;
+}
+
 function validateMcp(manifest) {
   const mcpPath = path.join(PLUGIN_ROOT, 'mcp.json');
   if (!fs.existsSync(mcpPath)) return;
   const mcp = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
-  const declared = new Set(Object.keys((manifest && manifest.variables) || {}));
-  const varRe = /\$\{([A-Z_][A-Z0-9_]*)\}/g;
-  const text = JSON.stringify(mcp);
-  let m;
-  while ((m = varRe.exec(text)) !== null) {
-    const name = m[1];
-    if (name === 'CURSOR_PLUGIN_ROOT' || name === 'CLAUDE_PLUGIN_ROOT') continue;
-    if (!declared.has(name)) {
-      fail(`mcp.json uses \${${name}} but plugin.json declares no such variable`);
-    }
+  for (const name of undeclaredMcpVariables(mcp, manifest)) {
+    fail(`mcp.json uses \${${name}} but plugin.json declares no such variable`);
   }
 }
 
@@ -233,4 +250,4 @@ if (require.main === module) {
   console.log(`validate OK (${warnings.length} warning(s))`);
 }
 
-module.exports = { validateManifest };
+module.exports = { validateManifest, validateMcp, undeclaredMcpVariables };

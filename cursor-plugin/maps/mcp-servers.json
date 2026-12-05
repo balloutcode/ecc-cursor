@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "win32",
+  "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries (command, args, env) from this file. Floating version tags and placeholder tokens are rejected. The cmd /c launch form is Windows-only; see docs/cursor-plugin/MCP.md.",
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "chrome-devtools-mcp@1.15.0", "--no-usage-statistics", "--no-performance-crux"],
+      "env": {
+        "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1"
+      }
+    },
+    "context7": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@upstash/context7-mcp@4.9.4"]
+    }
+  }
+}

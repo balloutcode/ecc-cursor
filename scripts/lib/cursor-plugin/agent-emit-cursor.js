@@ -23,10 +23,10 @@
  *     subagents inherit parent tools). The source list is rendered in the
  *     body as a "Recommended tools" paragraph with Cursor-equivalent names
  *     (tool-map.js). `mcp__*` tools are pulled out of the list and restated
- *     as an MCP-server requirement (PLAN.md section 8: context7/playwright
- *     belong in the project's .cursor/mcp.json; reference doc lands with the
- *     docs phase). Unknown tools are never silently dropped: they surface in
- *     `warnings` and are kept by name.
+ *     as an MCP-server requirement. Servers that are not already in the
+ *     plugin bundle belong in the project's .cursor/mcp.json. Reference:
+ *     docs/cursor-plugin/MCP.md. Unknown tools are never silently dropped:
+ *     they surface in `warnings` and are kept by name.
  *   - readonly: true exactly when every source tool is read-only
  *     (Read/Grep/Glob and equivalents - the 11 strict agents of PLAN.md).
  *   - is_background: not emitted (default false; no ECC agent needs it).
@@ -111,7 +111,7 @@ function renderToolsSection(ir, warnings) {
     lines.push('');
     for (const server of [...mcp.keys()].sort()) {
       const tools = [...mcp.get(server)].sort().map(t => `\`${t}\``).join(', ');
-      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. Add it to the project's \`.cursor/mcp.json\` (catalog: \`mcp-configs/mcp-servers.json\` in the ECC repo; reference doc ships with the plugin docs phase).`);
+      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. If it is not already bundled, add it to the project's \`.cursor/mcp.json\`. See \`docs/cursor-plugin/MCP.md\`.`);
     }
   }
   return lines.join('\n');

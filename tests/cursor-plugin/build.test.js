@@ -12,6 +12,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
+const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
+const { undeclaredMcpVariables } = require('../../scripts/cursor-plugin/validate');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -172,6 +174,29 @@ function runTests() {
   t('validate.js exits 0', () => {
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
     assert.strictEqual(r.status, 0, `validate failed:\n${r.stderr}\n${r.stdout}`);
+  });
+
+  t('bundle mcp.json is chrome-devtools and context7, pinned, keyless, validateMcp clean', () => {
+    const mcp = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'mcp.json'), 'utf8'));
+    const selected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+    assert.deepStrictEqual(Object.keys(mcp.mcpServers), [...MCP_ALLOWLIST]);
+    assert.deepStrictEqual(mcp, selected);
+    const text = JSON.stringify(mcp);
+    assert.ok(!text.includes('@latest'), 'bundle still uses @latest');
+    assert.ok(!text.includes('YOUR_'), 'bundle contains a YOUR_* placeholder');
+    assert.ok(!/ghp_|github_pat_|npm_|sk-|xox[baprs]-|AKIA|Bearer\s/.test(text), 'bundle contains a token');
+    for (const server of Object.values(mcp.mcpServers)) {
+      assert.strictEqual(server.command, 'cmd');
+      assert.deepStrictEqual(server.args.slice(0, 3), ['/c', 'npx', '-y']);
+      const spec = server.args.find(arg => arg.includes('@'));
+      const version = spec.slice(spec.lastIndexOf('@') + 1);
+      assert.match(version, /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/);
+      for (const key of Object.keys(server.env || {})) {
+        assert.ok(!/(^|_)(api[_-]?key|token|secret|password|credential|pat)($|_)/i.test(key), key);
+      }
+    }
+    const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
+    assert.deepStrictEqual(undeclaredMcpVariables(mcp, manifest), []);
   });
 
   // 5. determinism
