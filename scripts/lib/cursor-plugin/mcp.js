@@ -8,7 +8,7 @@
  * Allowlisted entries must be free of YOUR_* placeholders and literal
  * secrets. A secret-shaped env value may be a single ${VAR} reference;
  * validate.js then requires that name in the manifest variables schema.
- * Package specs are exact versions. The cmd /c launch form is Windows-only;
+ * Package specs are exact versions. Launch command is npx (cross-platform);
  * see docs/cursor-plugin/MCP.md.
  */
 

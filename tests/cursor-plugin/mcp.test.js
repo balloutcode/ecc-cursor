@@ -39,8 +39,8 @@ function test(name, fn) {
 
 function chromeEntry(extra = {}) {
   return {
-    command: 'cmd',
-    args: ['/c', 'npx', '-y', `chrome-devtools-mcp@${CHROME_VERSION}`, '--no-usage-statistics', '--no-performance-crux'],
+    command: 'npx',
+    args: ['-y', `chrome-devtools-mcp@${CHROME_VERSION}`, '--no-usage-statistics', '--no-performance-crux'],
     env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1' },
     ...extra
   };
@@ -48,8 +48,8 @@ function chromeEntry(extra = {}) {
 
 function context7Entry(extra = {}) {
   return {
-    command: 'cmd',
-    args: ['/c', 'npx', '-y', `@upstash/context7-mcp@${CONTEXT7_VERSION}`],
+    command: 'npx',
+    args: ['-y', `@upstash/context7-mcp@${CONTEXT7_VERSION}`],
     ...extra
   };
 }
@@ -77,13 +77,14 @@ function runTests() {
     assert.ok(buildSrc.includes('loadPluginMcpCatalog'), 'build.js does not load the plugin MCP catalog');
   });
 
-  t('shipped catalog is windows cmd /c, pinned, keyless', () => {
+  t('shipped catalog is npx, pinned, keyless, no cmd wrapper', () => {
     const raw = fs.readFileSync(pluginMcpCatalogPath(REPO_ROOT), 'utf8');
     assert.ok(!raw.includes('@latest'), 'catalog contains @latest');
     assert.ok(!raw.includes('YOUR_'), 'catalog contains a YOUR_* placeholder');
     assert.ok(!SECRET_TEXT.test(raw), 'catalog contains a secret-like value');
+    assert.ok(!/"command"\s*:\s*"cmd"/.test(raw), 'catalog wraps npx in cmd');
+    assert.ok(!raw.includes('"/c"'), 'catalog passes /c to cmd');
     const catalog = loadPluginMcpCatalog(REPO_ROOT);
-    assert.strictEqual(catalog.platform, 'win32');
     const selected = selectPluginMcpServers(catalog);
     assert.deepStrictEqual(Object.keys(selected.mcpServers), ['chrome-devtools', 'context7']);
     assert.deepStrictEqual(selected.mcpServers['chrome-devtools'], chromeEntry());

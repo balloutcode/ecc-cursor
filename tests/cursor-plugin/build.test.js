@@ -184,10 +184,12 @@ function runTests() {
     const text = JSON.stringify(mcp);
     assert.ok(!text.includes('@latest'), 'bundle still uses @latest');
     assert.ok(!text.includes('YOUR_'), 'bundle contains a YOUR_* placeholder');
+    assert.ok(!/"cmd"/.test(text), 'bundle wraps npx in cmd');
+    assert.ok(!text.includes('"/c"'), 'bundle passes /c to cmd');
     assert.ok(!/ghp_|github_pat_|npm_|sk-|xox[baprs]-|AKIA|Bearer\s/.test(text), 'bundle contains a token');
     for (const server of Object.values(mcp.mcpServers)) {
-      assert.strictEqual(server.command, 'cmd');
-      assert.deepStrictEqual(server.args.slice(0, 3), ['/c', 'npx', '-y']);
+      assert.strictEqual(server.command, 'npx');
+      assert.strictEqual(server.args[0], '-y');
       const spec = server.args.find(arg => arg.includes('@'));
       const version = spec.slice(spec.lastIndexOf('@') + 1);
       assert.match(version, /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/);

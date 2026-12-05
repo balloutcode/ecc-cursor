@@ -30,22 +30,18 @@
 
 Первый запуск всё равно скачает пакет, если его нет в кэше npm. Следующие старты идут из кэша.
 
-## Windows: `cmd /c` — осознанное ограничение
+## Запуск
 
-Оба сервера в бандле запускаются так:
+Запись кроссплатформенная. Оба сервера стартуют так на Windows, macOS и Linux:
 
 ```json
 {
-  "command": "cmd",
-  "args": ["/c", "npx", "-y", "<package>@<version>"]
+  "command": "npx",
+  "args": ["-y", "<package>@<version>"]
 }
 ```
 
-Это форма только для Windows. Cursor стартует stdio-сервер через CreateProcess. Команда `npx` на Windows — это `npx.cmd`, и CreateProcess не раскрывает её через `PATHEXT`. Оболочка `cmd /c` находит `npx.cmd` и передаёт ей аргументы.
-
-На macOS и Linux бинарника `cmd` нет, эти две записи плагина не стартуют. Там тот же пакет задаётся в проектном `.cursor/mcp.json` с `"command": "npx"` и теми же аргументами без `"/c"`. Запись проекта — отдельный сервер, она не подменяет `plugin-ecc-cursor-*`.
-
-Плавающий тег и ключи в эту форму не добавляются: версия закреплена, секретов в бандле нет.
+Так же устроены официальные плагины (например Playwright). Grok Build сам находит `npx`, в том числе `npx.cmd` на Windows. Версия закреплена, ключей в записи нет.
 
 ## Опциональные серверы
 
@@ -53,31 +49,35 @@
 
 Держите включёнными меньше 10 серверов. Схемы инструментов каждого сервера попадают в контекст, даже если сервер простаивает. Два сервера плагина уже считаются. Лишние выключаются переключателем в Customize, без удаления конфигурации.
 
+### GitHub
+
+Встроенная интеграция GitHub и Origin работает для облачных агентов и Bugbot. Локальному агенту она не даёт инструментов для issues и pull request. Если эти инструменты нужны в локальной сессии, поставьте официальный плагин [GitHub](https://cursor.com/marketplace/cursor/github). Отдельный MCP-сервер с personal access token не рекомендуем и в бандл ecc-cursor не кладём.
+
+### Exa и Firecrawl
+
+Оба опциональны. В бандле их нет: каждому нужен свой ключ (`EXA_API_KEY`, `FIRECRAWL_API_KEY`). Подключайте точечно в `.cursor/mcp.json` проекта, значение ключа — через `${env:ИМЯ}`, не литералом в файле. Context7 уже входит в бандл по умолчанию, второй раз его добавлять не нужно.
+
 ### Через `.cursor/mcp.json` проекта
 
-Файл проекта — основной путь. Секрет остаётся в окружении, в репозиторий пишется только ссылка `${env:ИМЯ}`. Cursor подставляет `${env:NAME}`, `${userHome}`, `${workspaceFolder}` в `command`, `args`, `env`, `url` и `headers`.
-
-Пример для Windows, GitHub из апстрим-каталога. Значение `GITHUB_PERSONAL_ACCESS_TOKEN` задаётся в окружении пользователя, не в файле:
+Файл проекта — путь для опциональных серверов. Секрет остаётся в окружении, в репозиторий пишется только ссылка `${env:ИМЯ}`. Cursor подставляет `${env:NAME}`, `${userHome}`, `${workspaceFolder}` в `command`, `args`, `env`, `url` и `headers`.
 
 ```json
 {
   "mcpServers": {
-    "github": {
-      "command": "cmd",
-      "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-github"],
+    "exa-web-search": {
+      "command": "npx",
+      "args": ["-y", "exa-mcp-server"],
       "env": {
-        "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_PERSONAL_ACCESS_TOKEN}"
+        "EXA_API_KEY": "${env:EXA_API_KEY}"
       }
     }
   }
 }
 ```
 
-На macOS и Linux уберите `cmd` и `"/c"`: `"command": "npx"`, `"args": ["-y", "@modelcontextprotocol/server-github"]`.
+Тот же приём для остальных записей каталога: `"command": "npx"`, аргументы с `-y`, каждый `YOUR_*` замените на `${env:ИМЯ}`. Литерал ключа в файл не кладите.
 
-Тот же приём для остальных записей каталога: скопируйте `command` / `args` / `env`, замените каждый `YOUR_*` на `${env:ИМЯ}` или уберите запись, если сервер вам не нужен. Литерал ключа в файл не кладите.
-
-Политика ECC по части этих серверов (см. `docs/MCP-CONNECTOR-POLICY.md`): `github` чаще закрывается CLI `gh` и скиллом `github-ops`; `playwright` — CLI `@playwright/cli`, а интерактивная отладка браузера уже есть у `chrome-devtools`; `memory` перекрывается памятью Cursor; `sequential-thinking` перекрывается обычным рассуждением модели. Это не запрет, а причина не включать их заранее.
+Политика ECC по части этих серверов (см. `docs/MCP-CONNECTOR-POLICY.md`): `playwright` чаще закрывается CLI `@playwright/cli`, а интерактивная отладка браузера уже есть у `chrome-devtools`; `memory` перекрывается памятью Cursor; `sequential-thinking` перекрывается обычным рассуждением модели. Это причина не включать их заранее.
 
 ### Через variables манифеста
 
@@ -88,19 +88,19 @@
   "variables": {
     "type": "object",
     "properties": {
-      "GITHUB_PERSONAL_ACCESS_TOKEN": {
+      "EXA_API_KEY": {
         "type": "string",
-        "description": "GitHub personal access token for the github MCP server"
+        "description": "Exa API key for the optional exa-web-search server"
       }
     },
-    "required": ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+    "required": ["EXA_API_KEY"]
   }
 }
 ```
 
 ```json
 "env": {
-  "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+  "EXA_API_KEY": "${EXA_API_KEY}"
 }
 ```
 
@@ -114,9 +114,9 @@
 
 | Сервер | Секрет | Что делает |
 | --- | --- | --- |
-| `github` | `GITHUB_PERSONAL_ACCESS_TOKEN` (`YOUR_GITHUB_PAT_HERE`) | PR, issues, репозитории |
-| `exa-web-search` | `EXA_API_KEY` (`YOUR_EXA_API_KEY_HERE`) | Веб-поиск через Exa |
-| `firecrawl` | `FIRECRAWL_API_KEY` (`YOUR_FIRECRAWL_KEY_HERE`) | Скрапинг и обход сайтов |
+| `github` | Не используем сервер с PAT | Локальные issues/PR — официальный плагин [GitHub](https://cursor.com/marketplace/cursor/github). Облако и Bugbot закрывает встроенная интеграция GitHub/Origin |
+| `exa-web-search` | `EXA_API_KEY` (`YOUR_EXA_API_KEY_HERE`) | Опциональный веб-поиск через Exa |
+| `firecrawl` | `FIRECRAWL_API_KEY` (`YOUR_FIRECRAWL_KEY_HERE`) | Опциональный скрапинг и обход сайтов |
 | `supabase` | В аргументах `--project-ref=YOUR_PROJECT_REF`. Пакет `@supabase/mcp-server-supabase` дополнительно требует personal access token (`--access-token`) | Операции с проектом Supabase |
 | `playwright` | Нет в каталоге | Браузер через Playwright. Схемы тяжёлые; отладку страницы уже закрывает `chrome-devtools` |
 | `memory` | Нет в каталоге | Граф памяти между сеансами. У Cursor есть своя память |
