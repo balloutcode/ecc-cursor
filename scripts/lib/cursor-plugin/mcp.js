@@ -5,10 +5,11 @@
  *
  * Source: cursor-plugin/maps/mcp-servers.json.
  * build.js copies only MCP_ALLOWLIST names.
- * The bundle accepts remote servers only: type "http" (or no type) and an
- * https url. The raw url must not contain userinfo (including "https://@host"),
- * a query (including "?"), or a fragment (including "#"). No command, args,
- * env, or headers. Stdio belongs in %USERPROFILE%\.cursor\mcp.json.
+ * The bundle accepts remote servers only: type "http" (or no type) and a
+ * canonical https url. The raw string must equal new URL(url).href, start
+ * with "https://", and contain no "@", "\", "?", "#", space, control, or
+ * non-ASCII character. No command, args, env, or headers. Stdio belongs in
+ * %USERPROFILE%\.cursor\mcp.json.
  * YOUR_* placeholders and secret-like values cannot ship.
  * MCP_ALLOWLIST is empty: the bundle ships no MCP servers while Grok Build's
  * plugin host listing deadline is 1.5s. See docs/cursor-plugin/MCP.md.
@@ -88,28 +89,42 @@ function assertRemoteShape(name, entry) {
 }
 
 function assertHttpsUrl(name, url) {
-  if (typeof url !== 'string' || !url.startsWith('https://') || url.includes('${')) {
-    throw new Error(`MCP server '${name}' url must be https`);
+  if (typeof url !== 'string') {
+    throw new Error(`MCP server '${name}' url must be a string`);
   }
-  const authority = url.slice('https://'.length).split(/[/?#]/)[0];
-  if (authority.includes('@')) {
-    throw new Error(`MCP server '${name}' url must not include userinfo`);
+  if (url.includes('${')) {
+    throw new Error(`MCP server '${name}' url must not include \${`);
   }
-  if (url.includes('?')) {
-    throw new Error(`MCP server '${name}' url must not include a query`);
+  const forbidden = forbiddenUrlCharacter(url);
+  if (forbidden) {
+    throw new Error(`MCP server '${name}' url contains a forbidden character (${forbidden})`);
   }
-  if (url.includes('#')) {
-    throw new Error(`MCP server '${name}' url must not include a fragment`);
+  if (!url.startsWith('https://') || url.length === 'https://'.length || url.charAt('https://'.length) === '/') {
+    throw new Error(`MCP server '${name}' url must start with https:// followed by a host`);
   }
   let parsed;
   try {
     parsed = new URL(url);
   } catch {
-    throw new Error(`MCP server '${name}' url must be https`);
+    throw new Error(`MCP server '${name}' url must be a parseable https URL`);
   }
-  if (parsed.protocol !== 'https:' || !parsed.hostname) {
-    throw new Error(`MCP server '${name}' url must be https`);
+  if (parsed.protocol !== 'https:' || parsed.hostname === '' || parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error(`MCP server '${name}' url must be https without userinfo, query, or fragment`);
   }
+  if (url !== parsed.href) {
+    throw new Error(`MCP server '${name}' url must be canonical (got ${url}, expected ${parsed.href})`);
+  }
+}
+
+function forbiddenUrlCharacter(url) {
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    const ch = url[i];
+    if (ch === '@' || ch === '\\' || ch === '?' || ch === '#' || ch === ' ') return JSON.stringify(ch);
+    if (code < 0x20 || code === 0x7f) return `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+    if (code > 0x7e) return 'non-ASCII';
+  }
+  return '';
 }
 
 function assertServerShippable(name, server, sourceText) {

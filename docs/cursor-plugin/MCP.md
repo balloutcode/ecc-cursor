@@ -8,7 +8,7 @@
 
 Решение совпадает с `docs/MCP-CONNECTOR-POLICY.md`. Там context7 исключён из дефолтных коннекторов: аудит июня 2026 заменяет его навыком `documentation-lookup`. Политика не включает MCP в поставку автоматически. Дефолт — короткий список, остальное подключает сам пользователь. Единственный дефолтный коннектор upstream — `chrome-devtools`. Этот плагин осознанно поставляет 0 серверов: плагинный хост Grok Build ждёт список 1,5 с, и холодный старт в этот срок не укладывается. Поэтому в бандл не копируется даже единственный дефолт upstream.
 
-Навык `documentation-lookup` из бандла (`skills/documentation-lookup/SKILL.md`) требует Context7: `resolve-library-id`, затем `query-docs` у сервера, который пользователь подключил в `~/.cursor/mcp.json` (на этом ПК это `%USERPROFILE%\.cursor\mcp.json`). После трёх неясных вызовов навык берёт лучшую уже имеющуюся информацию и не угадывает. Агент `agents/docs-lookup.md:53` при недоступном Context7 отвечает из знаний модели и помечает, что документация может быть устаревшей.
+Навык `documentation-lookup` (`skills/documentation-lookup/SKILL.md:56`) требует Context7 (`resolve-library-id`, затем `query-docs` у сервера из `~/.cursor/mcp.json`, на этом ПК `%USERPROFILE%\.cursor\mcp.json`). После трёх вызовов, если ответ неясен, навык говорит о неопределённости и берёт лучшее из уже имеющегося, не угадывая. Агент `agents/docs-lookup.md:53`: если Context7 недоступен или ничего полезного не вернул, сказать об этом и ответить из знаний модели с пометкой, что документация может быть устаревшей.
 
 ## Почему не из плагина
 
@@ -82,7 +82,7 @@ Grok Build поднимает плагинные MCP-серверы в `startPlu
 2. Добавьте его имя в `MCP_ALLOWLIST` в `scripts/lib/cursor-plugin/mcp.js`.
 3. Запустите `node scripts/cursor-plugin/build.js`.
 
-Пока список пуст, сборщик не пишет `mcp.json` и убирает `mcpServers` из манифеста. Шаблон `cursor-plugin/plugin.template.json` по-прежнему содержит `"mcpServers": "./mcp.json"`: при непустом allowlist сборщик оставляет это поле и пишет файл. В бандл принимается только удалённый сервер: `type` равен `http` или поля `type` нет, url — строка `https://...` без userinfo (в том числе `https://@host`), без query (в том числе голого `?`) и без фрагмента (в том числе голого `#`). `command`, `args`, `env` и `headers` отклоняются. Stdio в бандл не входит: npx для локального context7, chrome-devtools и exa остаётся в `%USERPROFILE%\.cursor\mcp.json`, с точными версиями пакетов.
+Пока список пуст, сборщик не пишет `mcp.json` и убирает `mcpServers` из манифеста. Шаблон `cursor-plugin/plugin.template.json` по-прежнему содержит `"mcpServers": "./mcp.json"`: при непустом allowlist сборщик оставляет это поле и пишет файл. В бандл принимается только каноничный url: сырая строка равна `new URL(url).href`, начинается ровно с `https://`, следующий символ не `/`, в ней нет `@`, `\`, `?`, `#`, пробела, управляющих и не-ASCII символов. `type` равен `http` или отсутствует. `command`, `args`, `env` и `headers` отклоняются. Stdio и серверы с ключами остаются в `%USERPROFILE%\.cursor\mcp.json`.
 
 ## Опциональные серверы
 
@@ -152,34 +152,13 @@ README `chrome-devtools-mcp@1.15.0` требует текущий стабиль
 
 Политика ECC по части этих серверов (см. `docs/MCP-CONNECTOR-POLICY.md`): `playwright` чаще закрывается CLI `@playwright/cli`, а базовое управление страницей уже есть во встроенном браузере Grok Build; `memory` перекрывается памятью Cursor; `sequential-thinking` перекрывается обычным рассуждением модели. Это причина не включать их заранее. Интерактивная сессия DevTools — опциональный `chrome-devtools` выше, не сервер бандла.
 
-### Через variables манифеста
+### Серверы с ключами
 
-Так сервер едет внутри плагина, а значение задаёт администратор в Dashboard → Plugins → Configure. В репозитории остаётся плейсхолдер `${ИМЯ}` (это не `${env:ИМЯ}`). Имя объявляется JSON Schema в `variables.properties` файла `.cursor-plugin/plugin.json`. `validate.js` (`validateMcp`) падает, если `mcp.json` ссылается на имя вне этой схемы. `${CURSOR_PLUGIN_ROOT}` и `${CLAUDE_PLUGIN_ROOT}` встроенные, их объявлять не нужно.
+В бандле поддерживаются только каноничные `https`-url без секретов и без `${}`. Запись с `env`, заголовком или плейсхолдером в плагин не входит. Сервер с ключом подключают в `%USERPROFILE%\.cursor\mcp.json`. Пример exa — в блоке выше, пакет закреплён как `exa-mcp-server@3.5.1`. `validateMcp` при сборке проверяет только необъявленные `${VAR}` в уже записанном `mcp.json`. Каноничность url и запрет stdio проверяет `selectPluginMcpServers` в `scripts/lib/cursor-plugin/mcp.js`.
 
-```json
-{
-  "variables": {
-    "type": "object",
-    "properties": {
-      "EXA_API_KEY": {
-        "type": "string",
-        "description": "Exa API key for the optional exa-web-search server"
-      }
-    },
-    "required": ["EXA_API_KEY"]
-  }
-}
-```
+Пока `MCP_ALLOWLIST` пуст, сборщик не пишет `mcp.json` и не оставляет поле `mcpServers` в манифесте. Ручная правка уже собранного файла не сохраняется. Чтобы удалённый сервер снова поехал в плагине, его кладут в карту и в `MCP_ALLOWLIST` (раздел «Как вернуть сервер в плагин»): только каноничный `https`-url, без `${}`, секретов, query, фрагмента и userinfo.
 
-```json
-"env": {
-  "EXA_API_KEY": "${EXA_API_KEY}"
-}
-```
-
-Пока `MCP_ALLOWLIST` пуст, сборщик не пишет `mcp.json` и не оставляет поле `mcpServers` в манифесте. Ручная правка уже собранного файла не сохраняется. Чтобы удалённый сервер снова поехал в плагине, его кладут в карту и в `MCP_ALLOWLIST` (раздел «Как вернуть сервер в плагин»). Сборщик принимает только `https`-url без userinfo, query и фрагмента. Запись с `command`, `args` или `env` — это stdio, её отклоняют: такой сервер настраивают в `%USERPROFILE%\.cursor\mcp.json`. `headers`, `YOUR_*` и похожие на секрет значения тоже не проходят. Сейчас allowlist пуст: бандл без серверов и без секретов.
-
-Для одного проекта этот путь не нужен. Хватает `.cursor/mcp.json`.
+Для одного пользователя хватает `%USERPROFILE%\.cursor\mcp.json`. В бандл такой сервер не кладут.
 
 ## Кому из каталога нужен ключ
 
@@ -195,7 +174,7 @@ README `chrome-devtools-mcp@1.15.0` требует текущий стабиль
 | `memory` | Нет в каталоге | Граф памяти между сеансами. У Cursor есть своя память |
 | `sequential-thinking` | Нет в каталоге | Пошаговое рассуждение отдельным сервером |
 
-У остальных записей каталога (jira, cloudflare, vercel, fal-ai, confluence и другие) то же правило: смотрите, есть ли в блоке `YOUR_*`, `env` с ключом или заголовок `Authorization`. Такой сервер подключается точечно, в проектном файле, и не добавляется в allowlist плагина.
+У остальных записей каталога (jira, cloudflare, vercel, fal-ai, confluence и другие) то же правило: смотрите, есть ли в блоке `YOUR_*`, `env` с ключом или заголовок `Authorization`. Такой сервер подключается в `%USERPROFILE%\.cursor\mcp.json` и не добавляется в allowlist плагина.
 
 ## Как сменить закреплённую версию
 

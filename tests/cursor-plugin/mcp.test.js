@@ -22,7 +22,6 @@ const { emitCursorAgent } = require('../../scripts/lib/cursor-plugin/agent-emit-
 
 const CONTEXT7_URL = 'https://mcp.context7.com/mcp';
 const SECRET_TEXT = /YOUR_|@latest|ghp_[A-Za-z0-9]|github_pat_[A-Za-z0-9]|npm_[A-Za-z0-9]|sk-[A-Za-z0-9]|xox[baprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9]/;
-const STDIO_RE = /stdio MCP servers are not allowed/;
 
 function test(name, fn) {
   try {
@@ -122,46 +121,63 @@ function runTests() {
     const entries = [
       { command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.15.0'] },
       { command: 'npx', args: ['npm@10.9.8', 'exec', '-yc', 'pkg@1.2.3'] },
-      { command: 'node', args: ['server.js'] }
+      { command: 'node', args: ['server.js'] },
+      { args: ['-y', 'pkg@1.2.3'] },
+      { env: { FOO: '1' } }
     ];
     for (const entry of entries) {
       assert.throws(
         () => selectPluginMcpServers(catalogWith({ local: entry }), ['local']),
-        STDIO_RE
+        (err) => {
+          assert.match(err.message, /stdio MCP servers are not allowed/);
+          assert.match(err.message, /%USERPROFILE%\\\.cursor\\mcp\.json/);
+          return true;
+        }
       );
     }
   });
 
-  t('url rejects non-https, userinfo, query, fragment, headers, and command', () => {
-    const urls = [
-      ['http://mcp.context7.com/mcp', /https/],
-      ['https://@host/mcp', /userinfo/],
-      ['https://user:pass@host/mcp', /userinfo/],
-      ['https://host/mcp?', /query/],
-      ['https://host/mcp?password=x', /query/],
-      ['https://host/mcp#', /fragment/],
-      ['https://host/mcp#token=abc', /fragment/]
+  t('url must be a canonical https string', () => {
+    const reject = (entry, re) => assert.throws(
+      () => selectPluginMcpServers(catalogWith({ context7: entry }), ['context7']),
+      re
+    );
+    const badUrls = [
+      ['https:///user:pass@evil.example/mcp', /forbidden character \("@"\)/],
+      ['https:////user:pass@evil.example/mcp', /forbidden character \("@"\)/],
+      ['https://\\/user:pass@evil.example/mcp', /forbidden character \("\\\\"\)/],
+      [`https://\t/user:pass@evil.example/mcp`, /forbidden character \(U\+0009\)/],
+      [`https://\r/user:pass@evil.example/mcp`, /forbidden character \(U\+000D\)/],
+      [`https://\n/user:pass@evil.example/mcp`, /forbidden character \(U\+000A\)/],
+      ['https://user:pass@[::1]/mcp', /forbidden character \("@"\)/],
+      ['https:///token:secret@localhost/mcp', /forbidden character \("@"\)/],
+      ['https:///@evil.example/mcp', /forbidden character \("@"\)/],
+      ['HTTPS://mcp.context7.com/mcp', /must start with https:\/\/ followed by a host/],
+      ['https://MCP.context7.com/mcp', /url must be canonical \(got https:\/\/MCP\.context7\.com\/mcp, expected https:\/\/mcp\.context7\.com\/mcp\)/],
+      ['https://host/mcp?', /forbidden character \("\?"\)/],
+      ['https://host/mcp?password=x', /forbidden character \("\?"\)/],
+      ['https://host/mcp#', /forbidden character \("#"\)/],
+      ['https://host/mcp#token=abc', /forbidden character \("#"\)/],
+      ['http://mcp.context7.com/mcp', /must start with https:\/\/ followed by a host/],
+      ['https://host/${TOKEN}/mcp', /must not include \$\{/],
+      ['https://', /must start with https:\/\/ followed by a host/],
+      ['https:///', /must start with https:\/\/ followed by a host/],
+      ['https://[', /parseable https URL/]
     ];
-    for (const [url, re] of urls) {
-      assert.throws(
-        () => selectPluginMcpServers(catalogWith({
-          context7: { type: 'http', url }
-        }), ['context7']),
-        re
-      );
-    }
-    assert.throws(
-      () => selectPluginMcpServers(catalogWith({
-        context7: { type: 'http', url: CONTEXT7_URL, headers: { Authorization: 'Bearer example' } }
-      }), ['context7']),
-      /headers/
-    );
-    assert.throws(
-      () => selectPluginMcpServers(catalogWith({
-        context7: { type: 'http', url: CONTEXT7_URL, command: 'npx' }
-      }), ['context7']),
-      STDIO_RE
-    );
+    for (const [url, re] of badUrls) reject({ type: 'http', url }, re);
+    reject({ url: 12 }, /url must be a string/);
+    reject({ url: CONTEXT7_URL, placement: 'user' }, /field 'placement' cannot ship/);
+    reject({ type: 'sse', url: CONTEXT7_URL }, /remote type must be http/);
+    reject(null, /must be an object/);
+    reject(['https://mcp.context7.com/mcp'], /must be an object/);
+  });
+
+  t('percent-encoded @ in the path is canonical and ships', () => {
+    const url = 'https://host/mcp%40x';
+    const selected = selectPluginMcpServers(catalogWith({
+      encoded: { url }
+    }), ['encoded']);
+    assert.deepStrictEqual(selected.mcpServers.encoded, { url });
   });
 
   t('https context7 url ships with or without type', () => {

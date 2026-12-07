@@ -859,7 +859,7 @@ Done-when: e2e-тест «сессия 1 → stop пишет сводку → с
 
 Сделай:
 1. MCP. В плагине MCP-серверы видны как plugin-<plugin>-<server>, ${VAR} — переменные плагина, ${CURSOR_PLUGIN_ROOT}
-   раскрывается. Ядро плагина MCP-серверов не поставляет: лимит startPluginMcpHost 1,5 с. Бандл принимает только https-url без query, фрагмента и userinfo; stdio — в пользовательский mcp.json (docs/cursor-plugin/MCP.md). context7 и chrome-devtools — туда же. Каталог
+   раскрывается. Ядро плагина MCP-серверов не поставляет: лимит startPluginMcpHost 1,5 с. Бандл принимает только каноничный https-url (сырая строка равна new URL(url).href); stdio и ключи — в пользовательский mcp.json (docs/cursor-plugin/MCP.md). context7 и chrome-devtools — туда же. Каталог
    @mcp-configs/mcp-servers.json (37 серверов) — справочник docs/reference/mcp.md. Отдельный плагин ecc-cursor-mcp не делаем
    (PLAN.md:49). Никаких секретов в репо.
 2. Проектная настройка, которую плагин сам не делает: скилл /ecc-project-setup (disable-model-invocation: true) по просьбе

@@ -657,8 +657,10 @@ function build() {
   }
 
   // mcp.json: MCP_ALLOWLIST only. An empty allowlist omits mcp.json and the
-  // manifest mcpServers path. A shipped entry is https with no userinfo, query,
-  // or fragment, and no command, args, env, or headers. Stdio is not allowed.
+  // manifest mcpServers path. selectPluginMcpServers accepts only a canonical
+  // https url (raw string === new URL(url).href; no userinfo, query, fragment,
+  // command, args, env, or headers). Stdio is not allowed. validateMcp checks
+  // undeclared ${VAR} names only.
   const mcpSelected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
   const mcpJson = Object.keys(mcpSelected.mcpServers).length === 0
     ? null
