@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const MCP_ALLOWLIST = Object.freeze(['chrome-devtools', 'context7']);
+const MCP_ALLOWLIST = Object.freeze(['context7']);
 const SHIPPED_FIELDS = new Set(['command', 'args', 'env']);
 const IGNORED_FIELDS = new Set(['description']);
 const SECRET_ENV_KEY = /(^|[_\-])(api[_-]?key|access[_-]?key|private[_-]?key|token|secret|password|credentials?|pat|authorization|key)($|[_\-\d])/i;

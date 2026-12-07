@@ -2,13 +2,6 @@
   "version": 1,
   "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries (command, args, env) from this file. Floating version tags and placeholder tokens are rejected. Launch with command npx; see docs/cursor-plugin/MCP.md.",
   "mcpServers": {
-    "chrome-devtools": {
-      "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@1.15.0", "--no-usage-statistics", "--no-performance-crux"],
-      "env": {
-        "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1"
-      }
-    },
     "context7": {
       "command": "npx",
       "args": ["-y", "@upstash/context7-mcp@4.9.4"]

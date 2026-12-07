@@ -176,12 +176,15 @@ function runTests() {
     assert.strictEqual(r.status, 0, `validate failed:\n${r.stderr}\n${r.stdout}`);
   });
 
-  t('bundle mcp.json is chrome-devtools and context7, pinned, keyless, validateMcp clean', () => {
+  t('bundle mcp.json is context7 only, pinned, keyless, validateMcp clean', () => {
     const mcp = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'mcp.json'), 'utf8'));
     const selected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+    assert.deepStrictEqual(Object.keys(mcp.mcpServers), ['context7']);
     assert.deepStrictEqual(Object.keys(mcp.mcpServers), [...MCP_ALLOWLIST]);
+    assert.strictEqual(mcp.mcpServers['chrome-devtools'], undefined);
     assert.deepStrictEqual(mcp, selected);
     const text = JSON.stringify(mcp);
+    assert.ok(!text.includes('chrome-devtools'), 'bundle still contains chrome-devtools');
     assert.ok(!text.includes('@latest'), 'bundle still uses @latest');
     assert.ok(!text.includes('YOUR_'), 'bundle contains a YOUR_* placeholder');
     assert.ok(!/"cmd"/.test(text), 'bundle wraps npx in cmd');

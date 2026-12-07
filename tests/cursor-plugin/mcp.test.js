@@ -64,8 +64,8 @@ function runTests() {
   let failed = 0;
   const t = (name, fn) => (test(name, fn) ? passed++ : failed++);
 
-  t('allowlist is chrome-devtools then context7', () => {
-    assert.deepStrictEqual([...MCP_ALLOWLIST], ['chrome-devtools', 'context7']);
+  t('allowlist is context7 only', () => {
+    assert.deepStrictEqual([...MCP_ALLOWLIST], ['context7']);
   });
 
   t('catalog file is the plugin map, not the root config or upstream catalog', () => {
@@ -84,10 +84,11 @@ function runTests() {
     assert.ok(!SECRET_TEXT.test(raw), 'catalog contains a secret-like value');
     assert.ok(!/"command"\s*:\s*"cmd"/.test(raw), 'catalog wraps npx in cmd');
     assert.ok(!raw.includes('"/c"'), 'catalog passes /c to cmd');
+    assert.ok(!raw.includes('chrome-devtools'), 'catalog still contains chrome-devtools');
     const catalog = loadPluginMcpCatalog(REPO_ROOT);
     const selected = selectPluginMcpServers(catalog);
-    assert.deepStrictEqual(Object.keys(selected.mcpServers), ['chrome-devtools', 'context7']);
-    assert.deepStrictEqual(selected.mcpServers['chrome-devtools'], chromeEntry());
+    assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
+    assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
     assert.deepStrictEqual(selected.mcpServers.context7, context7Entry());
     assert.strictEqual(renderPluginMcp(catalog).endsWith('\n'), true);
     assert.deepStrictEqual(JSON.parse(renderPluginMcp(catalog)), selected);
@@ -104,8 +105,9 @@ function runTests() {
       context7: context7Entry({ description: 'docs lookup' }),
       'chrome-devtools': chromeEntry()
     });
-    const selected = selectPluginMcpServers(catalog, ['chrome-devtools', 'context7']);
-    assert.deepStrictEqual(Object.keys(selected.mcpServers), ['chrome-devtools', 'context7']);
+    const selected = selectPluginMcpServers(catalog);
+    assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
+    assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
     assert.ok(!selected.mcpServers.context7.description, 'description must not ship');
     selected.mcpServers.context7.args.push('--mutated');
     assert.strictEqual(catalog.mcpServers.context7.args.includes('--mutated'), false);
