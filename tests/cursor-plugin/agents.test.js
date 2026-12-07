@@ -173,9 +173,11 @@ function runTests() {
     const docsLookup = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-docs-lookup.md'), 'utf8');
     assert.ok(docsLookup.includes('MCP tools required:'), 'docs-lookup: no MCP requirement');
     assert.ok(docsLookup.includes('`context7` MCP server'), 'docs-lookup: context7 not named');
+    assert.ok(docsLookup.includes('docs/cursor-plugin/MCP.md'), 'docs-lookup: MCP doc path missing');
     assert.ok(!/mcp__context7/.test(docsLookup), 'docs-lookup: raw mcp__ tool leaked');
     const ganEval = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-gan-evaluator.md'), 'utf8');
     assert.ok(ganEval.includes('`playwright` MCP server'), 'gan-evaluator: playwright not named');
+    assert.ok(ganEval.includes('docs/cursor-plugin/MCP.md'), 'gan-evaluator: MCP doc path missing');
     assert.ok(!/mcp__playwright/.test(ganEval), 'gan-evaluator: raw mcp__ tool leaked');
     // Bash is rendered under its Cursor name
     const codeReviewer = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-code-reviewer.md'), 'utf8');

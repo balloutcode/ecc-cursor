@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
+const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -155,7 +156,7 @@ function runTests() {
   t('plugin.json: kebab name, relative existing paths, agents model inherit', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
     assert.ok(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name), `bad name ${manifest.name}`);
-    for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks', 'mcpServers']) {
+    for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
       assert.ok(!path.isAbsolute(v) && !v.split(/[\\/]/).includes('..'), `${key} not relative: ${v}`);
@@ -172,6 +173,17 @@ function runTests() {
   t('validate.js exits 0', () => {
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
     assert.strictEqual(r.status, 0, `validate failed:\n${r.stderr}\n${r.stdout}`);
+  });
+
+  t('empty MCP catalog omits mcp.json and the manifest path', () => {
+    assert.deepStrictEqual([...MCP_ALLOWLIST], []);
+    const selected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+    assert.deepStrictEqual(selected.mcpServers, {});
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'mcp.json')), 'bundle still contains mcp.json');
+    const manifestPath = path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest, 'mcpServers'), false);
+    assert.ok(!fs.readFileSync(manifestPath, 'utf8').includes('mcp.json'), 'manifest still points at mcp.json');
   });
 
   // 5. determinism

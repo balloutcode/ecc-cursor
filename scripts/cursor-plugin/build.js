@@ -43,6 +43,7 @@ const N = require('../lib/cursor-plugin/agent-names');
 const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
+const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -51,7 +52,6 @@ const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 
-const MCP_ALLOWLIST = ['chrome-devtools'];
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map(m => `node:${m}`)]);
 
 // ---------------------------------------------------------------------------
@@ -656,13 +656,17 @@ function build() {
     throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
   }
 
-  // mcp.json (allowlist only, zero secrets)
-  const mcpSrc = readJson('.mcp.json');
-  const mcpServers = {};
-  for (const name of MCP_ALLOWLIST) {
-    if (mcpSrc.mcpServers && mcpSrc.mcpServers[name]) mcpServers[name] = mcpSrc.mcpServers[name];
-  }
-  const mcpJson = `${JSON.stringify({ mcpServers }, null, 2)}\n`;
+  // mcp.json: MCP_ALLOWLIST only. An empty allowlist omits mcp.json and the
+  // manifest mcpServers path. selectPluginMcpServers accepts only a canonical
+  // https url (raw string === new URL(url).href; no userinfo, query, fragment,
+  // command, args, env, or headers). Stdio is not allowed. validateMcp checks
+  // undeclared ${VAR} names only.
+  const mcpSelected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+  const mcpJson = Object.keys(mcpSelected.mcpServers).length === 0
+    ? null
+    : `${JSON.stringify(mcpSelected, null, 2)}\n`;
+  const manifest = { ...template };
+  if (!mcpJson) delete manifest.mcpServers;
 
   // static files
   const staticOps = [
@@ -692,11 +696,11 @@ function build() {
     fs.writeFileSync(dest, content);
     bytes += Buffer.byteLength(content);
   };
-  writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(template, null, 2)}\n`);
+  writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
-  writeRaw('mcp.json', mcpJson);
+  if (mcpJson) writeRaw('mcp.json', mcpJson);
 
-  const totalFiles = allOps.length + 3;
+  const totalFiles = allOps.length + (mcpJson ? 3 : 2);
   const hookEvents = new Set((hookMap.probes || []).map(p => p.event)).size;
   const hookEntries = (hookMap.probes || []).length * 2 + (hookMap.entries || []).length;
 

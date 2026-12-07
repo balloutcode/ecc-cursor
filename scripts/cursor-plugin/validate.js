@@ -10,7 +10,9 @@
  *     fail; rules must carry description + alwaysApply, no `paths:`, no
  *     `.claude/` references - phase 2 transform guarantees this)
  *   - no Claude model ids in agents (hard rule)
- *   - README.md present; all ${VAR}s used in mcp.json declared in variables
+ *   - README.md present. validateMcp checks only that every ${VAR} in mcp.json
+ *     is declared. Canonical https and the stdio ban are enforced by
+ *     selectPluginMcpServers while the bundle is built, not here.
  * Exit 0 when there are no failures (warnings are reported but tolerated).
  */
 
@@ -41,6 +43,21 @@ function listMd(dir, ext) {
   return out;
 }
 
+function assertManifestPath(manifest, key) {
+  const value = manifest[key];
+  if (typeof value !== 'string' || !value) {
+    fail(`plugin.json path '${key}' must be a non-empty relative path string`);
+    return;
+  }
+  if (path.isAbsolute(value) || value.split(/[\\/]/).includes('..')) {
+    fail(`plugin.json path '${key}' must be relative without '..': ${value}`);
+    return;
+  }
+  if (!fs.existsSync(path.join(PLUGIN_ROOT, value))) {
+    fail(`plugin.json path '${key}' does not exist in the build: ${value}`);
+  }
+}
+
 function validateManifest() {
   const manifestPath = path.join(PLUGIN_ROOT, '.cursor-plugin', 'plugin.json');
   if (!fs.existsSync(manifestPath)) {
@@ -57,19 +74,11 @@ function validateManifest() {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name || '')) {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
   }
-  for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks', 'mcpServers']) {
-    const value = manifest[key];
-    if (typeof value !== 'string' || !value) {
-      fail(`plugin.json path '${key}' must be a non-empty relative path string`);
-      continue;
-    }
-    if (path.isAbsolute(value) || value.split(/[\\/]/).includes('..')) {
-      fail(`plugin.json path '${key}' must be relative without '..': ${value}`);
-      continue;
-    }
-    if (!fs.existsSync(path.join(PLUGIN_ROOT, value))) {
-      fail(`plugin.json path '${key}' does not exist in the build: ${value}`);
-    }
+  for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
+    assertManifestPath(manifest, key);
+  }
+  if (Object.prototype.hasOwnProperty.call(manifest, 'mcpServers')) {
+    assertManifestPath(manifest, 'mcpServers');
   }
   return manifest;
 }
@@ -194,20 +203,37 @@ function validateRules() {
   return count;
 }
 
+/** Names from Cursor's variables JSON Schema (`properties`), or top-level keys of a flat map. */
+function declaredVariableNames(manifest) {
+  const variables = manifest && manifest.variables;
+  if (!variables || typeof variables !== 'object' || Array.isArray(variables)) return new Set();
+  const properties = variables.properties;
+  if (properties && typeof properties === 'object' && !Array.isArray(properties)) {
+    return new Set(Object.keys(properties));
+  }
+  return new Set(Object.keys(variables));
+}
+
+function undeclaredMcpVariables(mcp, manifest) {
+  const declared = declaredVariableNames(manifest);
+  const varRe = /\$\{([A-Z_][A-Z0-9_]*)\}/g;
+  const text = JSON.stringify(mcp);
+  const missing = [];
+  let match;
+  while ((match = varRe.exec(text)) !== null) {
+    const name = match[1];
+    if (name === 'CURSOR_PLUGIN_ROOT' || name === 'CLAUDE_PLUGIN_ROOT') continue;
+    if (!declared.has(name)) missing.push(name);
+  }
+  return missing;
+}
+
 function validateMcp(manifest) {
   const mcpPath = path.join(PLUGIN_ROOT, 'mcp.json');
   if (!fs.existsSync(mcpPath)) return;
   const mcp = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
-  const declared = new Set(Object.keys((manifest && manifest.variables) || {}));
-  const varRe = /\$\{([A-Z_][A-Z0-9_]*)\}/g;
-  const text = JSON.stringify(mcp);
-  let m;
-  while ((m = varRe.exec(text)) !== null) {
-    const name = m[1];
-    if (name === 'CURSOR_PLUGIN_ROOT' || name === 'CLAUDE_PLUGIN_ROOT') continue;
-    if (!declared.has(name)) {
-      fail(`mcp.json uses \${${name}} but plugin.json declares no such variable`);
-    }
+  for (const name of undeclaredMcpVariables(mcp, manifest)) {
+    fail(`mcp.json uses \${${name}} but plugin.json declares no such variable`);
   }
 }
 
@@ -233,4 +259,4 @@ if (require.main === module) {
   console.log(`validate OK (${warnings.length} warning(s))`);
 }
 
-module.exports = { validateManifest };
+module.exports = { validateManifest, validateMcp, undeclaredMcpVariables };

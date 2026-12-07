@@ -1,5 +1,7 @@
 # VERIFY — ручные проверки плагина ecc-cursor на Windows
 
+Текущий бандл MCP-серверов не поставляет: нет `mcp.json` и нет поля `mcpServers` в манифесте. Правило бандла — только каноничный https-url (строка равна `new URL(url).href`); stdio и ключи только в `%USERPROFILE%\.cursor\mcp.json`. context7 и `chrome-devtools` ставят туда, не в плагин. См. `docs/cursor-plugin/MCP.md`. Отметки «MCP chrome-devtools» ниже — проверки ноября 2026, когда сервер ещё входил в бандл.
+
 Каждая TODO(verify) из PLAN.md получает запись здесь после ручной проверки.
 Формат: дата, версия Cursor, что сделано, наблюдение, вывод.
 
