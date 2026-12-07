@@ -4,19 +4,22 @@
  * Plugin-owned MCP catalog for the ecc-cursor bundle.
  *
  * Source: cursor-plugin/maps/mcp-servers.json.
- * build.js copies only MCP_ALLOWLIST names (command, args, env).
- * Allowlisted entries must be free of YOUR_* placeholders and literal
- * secrets. A secret-shaped env value may be a single ${VAR} reference;
- * validate.js then requires that name in the manifest variables schema.
- * Package specs are exact versions. Launch command is npx (cross-platform);
- * see docs/cursor-plugin/MCP.md.
+ * build.js copies only MCP_ALLOWLIST names.
+ * Remote servers ship type "http" and an https url. They cannot include
+ * command, args, headers, YOUR_* placeholders, or secrets.
+ * Stdio servers ship command, args, and env. command must be exactly npx
+ * (no cmd, no /c). Package specs are exact versions, never @latest.
+ * A secret-shaped env value may be a single ${VAR} reference; validate.js
+ * then requires that name in the manifest variables schema.
+ * See docs/cursor-plugin/MCP.md.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const MCP_ALLOWLIST = Object.freeze(['context7']);
-const SHIPPED_FIELDS = new Set(['command', 'args', 'env']);
+const STDIO_FIELDS = new Set(['command', 'args', 'env']);
+const REMOTE_FIELDS = new Set(['type', 'url']);
 const IGNORED_FIELDS = new Set(['description']);
 const SECRET_ENV_KEY = /(^|[_\-])(api[_-]?key|access[_-]?key|private[_-]?key|token|secret|password|credentials?|pat|authorization|key)($|[_\-\d])/i;
 const SECRET_FLAG = /^--?(?:api[-_]?key|access[-_]?token|token|secret|password|pat|key)(?:=|$)/i;
@@ -62,27 +65,82 @@ function selectPluginMcpServers(catalog, allowlist = MCP_ALLOWLIST) {
   return { mcpServers: selected };
 }
 
+function isRemoteEntry(entry) {
+  return Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry) && (
+    Object.prototype.hasOwnProperty.call(entry, 'url') || entry.type === 'http'
+  );
+}
+
 function copyServer(name, entry) {
-  assertServerShape(name, entry);
+  if (isRemoteEntry(entry)) return copyRemoteServer(name, entry);
+  return copyStdioServer(name, entry);
+}
+
+function copyRemoteServer(name, entry) {
+  assertRemoteShape(name, entry);
+  return { type: 'http', url: entry.url };
+}
+
+function copyStdioServer(name, entry) {
+  assertStdioShape(name, entry);
   const copy = { command: entry.command, args: entry.args.slice() };
   if (entry.env !== undefined) copy.env = copyEnv(name, entry.env);
   return copy;
 }
 
-function assertServerShape(name, entry) {
+function assertRemoteShape(name, entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    throw new Error(`MCP server '${name}' must be an object`);
+  }
+  if (entry.command !== undefined || entry.args !== undefined) {
+    throw new Error(`MCP server '${name}' url server cannot include command or args`);
+  }
+  if (Object.prototype.hasOwnProperty.call(entry, 'headers')) {
+    throw new Error(`MCP server '${name}' Authorization header or token cannot ship in the plugin bundle`);
+  }
+  for (const key of Object.keys(entry)) {
+    if (!REMOTE_FIELDS.has(key) && !IGNORED_FIELDS.has(key)) {
+      throw new Error(`MCP server '${name}' field '${key}' cannot ship in the plugin bundle`);
+    }
+  }
+  if (entry.type !== 'http') {
+    throw new Error(`MCP server '${name}' remote type must be http`);
+  }
+  assertHttpsUrl(name, entry.url);
+}
+
+function assertHttpsUrl(name, url) {
+  if (typeof url !== 'string' || url.includes('${')) {
+    throw new Error(`MCP server '${name}' url must be https`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`MCP server '${name}' url must be https`);
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error(`MCP server '${name}' url must be https`);
+  }
+}
+
+function assertStdioShape(name, entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
     throw new Error(`MCP server '${name}' must be an object`);
   }
   for (const key of Object.keys(entry)) {
-    if (!SHIPPED_FIELDS.has(key) && !IGNORED_FIELDS.has(key)) {
+    if (!STDIO_FIELDS.has(key) && !IGNORED_FIELDS.has(key)) {
       throw new Error(`MCP server '${name}' field '${key}' cannot ship in the plugin bundle`);
     }
   }
-  if (typeof entry.command !== 'string' || entry.command.length === 0) {
-    throw new Error(`MCP server '${name}' needs a command string`);
+  if (entry.command !== 'npx') {
+    throw new Error(`MCP server '${name}' command must be npx, not cmd`);
   }
   if (!Array.isArray(entry.args) || entry.args.some(arg => typeof arg !== 'string')) {
     throw new Error(`MCP server '${name}' args must be an array of strings`);
+  }
+  if (entry.args.includes('/c')) {
+    throw new Error(`MCP server '${name}' args must not include /c`);
   }
 }
 
@@ -108,6 +166,10 @@ function assertServerShippable(name, server, sourceText) {
   }
   if (SECRET_VALUE.test(text)) {
     throw new Error(`MCP server '${name}' contains a secret-like value and cannot ship in the plugin bundle`);
+  }
+  if (server.url) return;
+  if (server.command !== 'npx') {
+    throw new Error(`MCP server '${name}' command must be npx, not cmd`);
   }
   assertArgsSafe(name, server.args);
   if (server.env) assertEnvShippable(name, server.env);

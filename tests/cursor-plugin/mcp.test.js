@@ -22,6 +22,7 @@ const { emitCursorAgent } = require('../../scripts/lib/cursor-plugin/agent-emit-
 
 const CHROME_VERSION = '1.15.0';
 const CONTEXT7_VERSION = '4.9.4';
+const CONTEXT7_URL = 'https://mcp.context7.com/mcp';
 const SECRET_TEXT = /YOUR_|@latest|ghp_[A-Za-z0-9]|github_pat_[A-Za-z0-9]|npm_[A-Za-z0-9]|sk-[A-Za-z0-9]|xox[baprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9]/;
 const SECRET_ENV_KEY = /(^|_)(api[_-]?key|token|secret|password|credential|pat)($|_)/i;
 
@@ -47,6 +48,14 @@ function chromeEntry(extra = {}) {
 }
 
 function context7Entry(extra = {}) {
+  return {
+    type: 'http',
+    url: CONTEXT7_URL,
+    ...extra
+  };
+}
+
+function stdioEntry(extra = {}) {
   return {
     command: 'npx',
     args: ['-y', `@upstash/context7-mcp@${CONTEXT7_VERSION}`],
@@ -77,7 +86,7 @@ function runTests() {
     assert.ok(buildSrc.includes('loadPluginMcpCatalog'), 'build.js does not load the plugin MCP catalog');
   });
 
-  t('shipped catalog is npx, pinned, keyless, no cmd wrapper', () => {
+  t('shipped catalog is remote https context7, keyless, no stdio wrapper', () => {
     const raw = fs.readFileSync(pluginMcpCatalogPath(REPO_ROOT), 'utf8');
     assert.ok(!raw.includes('@latest'), 'catalog contains @latest');
     assert.ok(!raw.includes('YOUR_'), 'catalog contains a YOUR_* placeholder');
@@ -85,11 +94,13 @@ function runTests() {
     assert.ok(!/"command"\s*:\s*"cmd"/.test(raw), 'catalog wraps npx in cmd');
     assert.ok(!raw.includes('"/c"'), 'catalog passes /c to cmd');
     assert.ok(!raw.includes('chrome-devtools'), 'catalog still contains chrome-devtools');
+    assert.ok(!raw.includes('"command"'), 'catalog still ships a command');
     const catalog = loadPluginMcpCatalog(REPO_ROOT);
     const selected = selectPluginMcpServers(catalog);
     assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
     assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
     assert.deepStrictEqual(selected.mcpServers.context7, context7Entry());
+    assert.strictEqual(selected.mcpServers.context7.command, undefined);
     assert.strictEqual(renderPluginMcp(catalog).endsWith('\n'), true);
     assert.deepStrictEqual(JSON.parse(renderPluginMcp(catalog)), selected);
     assert.deepStrictEqual(undeclaredMcpVariables(selected, {}), []);
@@ -109,8 +120,8 @@ function runTests() {
     assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
     assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
     assert.ok(!selected.mcpServers.context7.description, 'description must not ship');
-    selected.mcpServers.context7.args.push('--mutated');
-    assert.strictEqual(catalog.mcpServers.context7.args.includes('--mutated'), false);
+    selected.mcpServers.context7.url = `${CONTEXT7_URL}/mutated`;
+    assert.strictEqual(catalog.mcpServers.context7.url, CONTEXT7_URL);
     assert.strictEqual(catalog.mcpServers.github.env.GITHUB_PERSONAL_ACCESS_TOKEN, 'YOUR_GITHUB_PAT_HERE');
   });
 
@@ -120,11 +131,11 @@ function runTests() {
       /YOUR_/
     );
     assert.throws(
-      () => selectPluginMcpServers(catalogWith({ context7: context7Entry({ args: ['/c', 'npx', '-y', '@upstash/context7-mcp@latest'] }) }), ['context7']),
+      () => selectPluginMcpServers(catalogWith({ context7: { command: 'npx', args: ['-y', '@upstash/context7-mcp@latest'] } }), ['context7']),
       /@latest|exact version/
     );
     assert.throws(
-      () => selectPluginMcpServers(catalogWith({ context7: { command: 'cmd', args: ['/c', 'npx', '-y', '@upstash/context7-mcp@4.9.4'], env: { CONTEXT7_API_KEY: 'not-a-real-key' } } }), ['context7']),
+      () => selectPluginMcpServers(catalogWith({ context7: { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.9.4'], env: { CONTEXT7_API_KEY: 'not-a-real-key' } } }), ['context7']),
       /API_KEY|secret/
     );
     assert.throws(
@@ -137,27 +148,27 @@ function runTests() {
     );
     assert.throws(
       () => selectPluginMcpServers(catalogWith({
-        'chrome-devtools': { command: 'cmd', args: ['/c', 'npx', '-y', 'chrome-devtools-mcp'] }
+        'chrome-devtools': { command: 'npx', args: ['-y', 'chrome-devtools-mcp'] }
       }), ['chrome-devtools']),
       /exact version/
     );
     assert.throws(
       () => selectPluginMcpServers(catalogWith({
-        'chrome-devtools': { command: 'cmd', args: ['/c', 'npx', '-y', 'chrome-devtools-mcp@1.15.0', 'x@1.2.3'] }
+        'chrome-devtools': { command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.15.0', 'x@1.2.3'] }
       }), ['chrome-devtools']),
       /pinned package/
     );
     assert.throws(
       () => selectPluginMcpServers(catalogWith({
-        context7: { command: 'cmd', args: ['/c', 'npx', '-y', '@upstash/context7-mcp@4.9.4', '--api-key=hunter2'] }
+        context7: { command: 'npx', args: ['-y', '@upstash/context7-mcp@4.9.4', '--api-key=hunter2'] }
       }), ['context7']),
       /api-key|secret/
     );
     assert.throws(
       () => selectPluginMcpServers(catalogWith({
         context7: {
-          command: 'cmd',
-          args: ['/c', 'npx', '-y', '@upstash/context7-mcp@4.9.4'],
+          command: 'npx',
+          args: ['-y', '@upstash/context7-mcp@4.9.4'],
           env: { FAL_KEY: 'not-a-real-key' }
         }
       }), ['context7']),
@@ -176,8 +187,8 @@ function runTests() {
   t('${VAR} is kept for a declared manifest variable and a literal secret still fails', () => {
     const selected = selectPluginMcpServers(catalogWith({
       github: {
-        command: 'cmd',
-        args: ['/c', 'npx', '-y', '@modelcontextprotocol/server-github@1.2.3'],
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-github@1.2.3'],
         env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_PERSONAL_ACCESS_TOKEN}' }
       }
     }), ['github']);
@@ -190,6 +201,39 @@ function runTests() {
       }
     };
     assert.deepStrictEqual(undeclaredMcpVariables(selected, declared), []);
+  });
+
+  t('remote url rejects http, command, and a token header; stdio rejects @latest and cmd', () => {
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { type: 'http', url: 'http://mcp.context7.com/mcp' }
+      }), ['context7']),
+      /https/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { type: 'http', url: CONTEXT7_URL, command: 'npx', args: ['-y', `@upstash/context7-mcp@${CONTEXT7_VERSION}`] }
+      }), ['context7']),
+      /command/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { type: 'http', url: CONTEXT7_URL, headers: { Authorization: 'Bearer example' } }
+      }), ['context7']),
+      /Authorization|token/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: stdioEntry({ args: ['-y', '@upstash/context7-mcp@latest'] })
+      }), ['context7']),
+      /@latest/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { command: 'cmd', args: ['/c', 'npx', '-y', `@upstash/context7-mcp@${CONTEXT7_VERSION}`] }
+      }), ['context7']),
+      /npx|cmd/
+    );
   });
 
   t('validateMcp accepts JSON Schema variables and rejects undeclared names', () => {

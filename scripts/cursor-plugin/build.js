@@ -656,7 +656,7 @@ function build() {
     throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
   }
 
-  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Keyless, pinned specs only.
+  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Keyless. Remote https or pinned npx.
   const mcpJson = renderPluginMcp(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
 
   // static files

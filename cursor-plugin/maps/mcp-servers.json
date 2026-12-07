@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries (command, args, env) from this file. Floating version tags and placeholder tokens are rejected. Launch with command npx; see docs/cursor-plugin/MCP.md.",
+  "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries into mcp.json. A remote server ships type and an https url, with no command, args, headers, or secrets. A stdio server ships command, args, and env; command must be npx and the package version must be exact. See docs/cursor-plugin/MCP.md.",
   "mcpServers": {
     "context7": {
-      "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp@4.9.4"]
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
     }
   }
 }

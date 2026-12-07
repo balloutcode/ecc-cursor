@@ -1,35 +1,57 @@
 # MCP в плагине ecc-cursor
 
-По умолчанию бандл запускает один MCP-сервер: `context7`. Без ключа. Источник сборки — `cursor-plugin/maps/mcp-servers.json`. `scripts/cursor-plugin/build.js` копирует в `mcp.json` только имена из `MCP_ALLOWLIST` (`scripts/lib/cursor-plugin/mcp.js`): поля `command`, `args`, `env`. В allowlist одно имя — `context7`. Корневой `.mcp.json` и каталог `mcp-configs/` сборщик не читает.
+По умолчанию бандл подключает один удалённый MCP-сервер: `context7` по `https://mcp.context7.com/mcp` (`type: http`). Без ключей, заголовков и плейсхолдеров. Источник сборки — `cursor-plugin/maps/mcp-servers.json`. `scripts/cursor-plugin/build.js` копирует в `mcp.json` только имена из `MCP_ALLOWLIST` (`scripts/lib/cursor-plugin/mcp.js`). Удалённая запись копируется как `type` и `url`. Запись stdio, если она снова попадёт в allowlist, копируется как `command`, `args`, `env`. Сейчас в allowlist одно имя — `context7`, и это удалённый сервер. Корневой `.mcp.json` и каталог `mcp-configs/` сборщик не читает.
 
-В Cursor сервер плагина виден с префиксом плагина: `plugin-ecc-cursor-context7`.
+В Cursor сервер плагина виден с префиксом плагина: `plugin-ecc-cursor-context7`. Транспорт Grok Build определяется по `command` или `url`.
 
 ## Что включено и почему
 
-| Сервер | Пакет | Зачем в бандле |
+| Сервер | Куда ходит | Зачем в бандле |
 | --- | --- | --- |
-| `context7` | `@upstash/context7-mcp@4.9.4` | Агент `ecc-docs-lookup` вызывает инструменты `resolve-library-id` и `query-docs` сервера context7. Публичный пакет стартует без ключа. |
+| `context7` | `https://mcp.context7.com/mcp` | Агент `ecc-docs-lookup` вызывает инструменты `resolve-library-id` и `query-docs`. Удалённый сервер отвечает без ключа. Анонимный доступ работает с меньшими лимитами: без токена Context7 относит вызов к anonymous, а текст для пользователя говорит «Continue anonymously with smaller limits». |
 
-`chrome-devtools` в бандл не входит. Его добавляют вручную в `.cursor/mcp.json` проекта. Что он даёт и почему его нет по умолчанию — в разделе опциональных серверов.
+`chrome-devtools` в бандл не входит. Его добавляют только в свой `mcp.json`. Что он даёт и почему плагинным его делать бессмысленно — в разделе опциональных серверов.
 
-Версия context7 снята 5 декабря 2026 с dist-tag `latest` (`npm view @upstash/context7-mcp version` → `4.9.4`). В бандле нет плавающего тега `@latest`: `npx` не ходит в registry за метаданными «какой пакет сейчас latest», если точная версия уже есть в кэше.
+### Почему не npx
 
-У context7 ключ Upstash повышает лимит запросов. В бандл он не кладётся. Нужен больший лимит — добавьте свой сервер в проектный `.cursor/mcp.json` и передайте ключ через `${env:CONTEXT7_API_KEY}`. Второй раз сам context7 добавлять не нужно: он уже в бандле.
+В Grok Build 3.33.23 на этом ПК плагинные MCP-серверы поднимает процесс приложения (`plugin-mcp-host`) со сроком готовности около 1,5 с (`setListingDeadline(1500)`). Локальный context7 через `npx` стартует примерно за 3 с, попадает в список с 0 tools, список не перечитывается (`tools.listChanged: false`), и в сессию агента сервер не передаётся (`MCP server does not exist`). Удалённый `https://mcp.context7.com/mcp` с этого ПК отвечает примерно за 0,8 с. Это наблюдение на 3.33.23 и может измениться.
+
+### Свои лимиты
+
+Анонимного адреса в бандле хватает для меньших лимитов. Два способа поднять лимит, оба вне бандла. Документация Context7:
+
+- OAuth: сменить url на `https://mcp.context7.com/mcp/oauth`. Так объявлен официальный плагин Context7 для Cursor (`plugins/cursor/context7/mcp.json` в репозитории upstash/context7: `type: http` и этот url). Вход — Customize → Configure. OAuth только для удалённого HTTP, не для stdio.
+- Ключ в своём `.cursor/mcp.json`. Для Cursor документация даёт url `https://mcp.context7.com/mcp` и заголовок `Authorization: Bearer <ключ>`. Для Cursor Cloud проверен заголовок `Context7-API-Key`: имя с подчёркиваниями, такое как `CONTEXT7_API_KEY`, прокси Cursor Cloud отбрасывает. Если плагин уже регистрирует сервер `context7`, вторую запись с тем же именем не добавляйте. Документация Context7 для этого случая называет сервер `context7-api-key`.
+
+```json
+{
+  "mcpServers": {
+    "context7-api-key": {
+      "url": "https://mcp.context7.com/mcp",
+      "headers": {
+        "Context7-API-Key": "${env:CONTEXT7_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Значение ключа — через `${env:CONTEXT7_API_KEY}`, не литералом в файле. Литерал `YOUR_API_KEY` в документации Context7 в репозиторий не копируем.
 
 В апстрим-политике ECC (`docs/MCP-CONNECTOR-POLICY.md`) context7 не входит в набор по умолчанию для установки Claude: там его заменяет скилл `documentation-lookup`. В плагине Cursor сервер оставлен, потому что текст агента `ecc-docs-lookup` ссылается на MCP-инструменты context7. В той же политике `chrome-devtools` — единственный коннектор по умолчанию для Claude. В бандл этого плагина он не копируется.
 
 ## Запуск
 
-Запись кроссплатформенная. Сервер стартует так на Windows, macOS и Linux:
+Бандл отдаёт удалённый сервер. На Windows, macOS и Linux запись одна:
 
 ```json
 {
-  "command": "npx",
-  "args": ["-y", "<package>@<version>"]
+  "type": "http",
+  "url": "https://mcp.context7.com/mcp"
 }
 ```
 
-Так же устроены официальные плагины (например Playwright). Grok Build сам находит `npx`, в том числе `npx.cmd` на Windows. Версия закреплена, ключей в записи нет.
+Если в allowlist снова появится stdio-сервер, у него `command` ровно `npx`, пакет с точной версией, без `cmd`, без `/c` и без `@latest`. Сейчас таких серверов в каталоге нет. Ключей в бандле нет.
 
 ## Опциональные серверы
 
@@ -43,7 +65,7 @@
 
 Он даёт живую сессию Chrome DevTools: консоль, сеть, Lighthouse, трассировку производительности, CSS, память и управление страницей. Базовое управление страницей уже есть во встроенном браузере Grok Build: навигация, снимок страницы, клики и ввод. `chrome-devtools` нужен, когда этого мало.
 
-В окне агентов Grok Build плагинный `chrome-devtools` сначала регистрируется как «Connected, 0 tools». Список из 33 tools приходит примерно через 20 секунд. При каждом открытии Customize или новом чате сервер переподключается и снова показывает 0. Сессия агента держит пустой список и получает `MCP server does not exist: chrome-devtools`. Это поведение окна агентов Grok Build. Правка `mcp.json` плагина его не убирает.
+В окне агентов Grok Build плагинный `chrome-devtools` сначала регистрируется как «Connected, 0 tools». Список из 33 tools приходит примерно через 20 секунд. При каждом открытии Customize или новом чате сервер переподключается и снова показывает 0. Сессия агента держит пустой список и получает `MCP server does not exist: chrome-devtools`. Плагинным его делать бессмысленно из-за того же срока готовности около 1,5 с: stdio не успевает отдать список инструментов. Подключайте его только через свой `mcp.json`.
 
 README `chrome-devtools-mcp@1.15.0` требует текущий стабильный Google Chrome или Chrome for Testing. Другие браузеры на Chromium пакет официально не поддерживает: они могут заработать, гарантии нет. Если Google Chrome в стандартных путях нет, сервер можно направить на уже запущенный Chromium-браузер (например Arc). Браузер запускают с `--remote-debugging-port=<порт>`. В аргументы сервера добавляют флаг пакета `--browser-url=http://127.0.0.1:<порт>`. В пакете 1.15.0 опция называется `browserUrl`. Скилл `skills/troubleshooting/SKILL.md` этой версии пишет её как `--browser-url=http://127.0.0.1:9222`. Примеры CLI той же версии пишут `--browserUrl http://127.0.0.1:9222`.
 
@@ -69,13 +91,35 @@ README `chrome-devtools-mcp@1.15.0` требует текущий стабиль
 
 Для Arc (или другого уже запущенного Chromium) в `args` после пакета добавьте `--browser-url=http://127.0.0.1:<порт>`, где порт совпадает с `--remote-debugging-port`.
 
+### context7 локально (stdio)
+
+Удалённый сервер уже есть в бандле. Локальный пакет — запасной вариант в пользовательском `~/.cursor/mcp.json`, не в плагине. Версия закреплена той, что раньше стояла в бандле: `@upstash/context7-mcp@4.9.4`. Документация Context7 для локального Cursor пишет `npx -y @upstash/context7-mcp` и `--api-key`. Ключ для stdio — переменная `CONTEXT7_API_KEY`, не заголовок. Флаг `--api-key` в файл не кладём.
+
+```json
+{
+  "mcpServers": {
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp@4.9.4"],
+      "env": {
+        "CONTEXT7_API_KEY": "${env:CONTEXT7_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+На Windows такой stdio-сервер открывает видимое окно консоли. Это известный баг Cursor: [forum.cursor.com/t/179678](https://forum.cursor.com/t/179678).
+
+Вторую запись с именем `context7` не добавляйте, пока сервер плагина включён: бандл уже регистрирует это имя. Либо выключите сервер плагина в Customize, либо для ключа используйте имя `context7-api-key` из раздела выше.
+
 ### GitHub
 
 Встроенная интеграция GitHub и Origin работает для облачных агентов и Bugbot. Локальному агенту она не даёт инструментов для issues и pull request. Если эти инструменты нужны в локальной сессии, поставьте официальный плагин [GitHub](https://cursor.com/marketplace/cursor/github). Отдельный MCP-сервер с personal access token не рекомендуем и в бандл ecc-cursor не кладём.
 
 ### Exa и Firecrawl
 
-Оба опциональны. В бандле их нет: каждому нужен свой ключ (`EXA_API_KEY`, `FIRECRAWL_API_KEY`). Подключайте точечно в `.cursor/mcp.json` проекта, значение ключа — через `${env:ИМЯ}`, не литералом в файле. Context7 уже входит в бандл по умолчанию, второй раз его добавлять не нужно.
+Оба опциональны. В бандле их нет: каждому нужен свой ключ (`EXA_API_KEY`, `FIRECRAWL_API_KEY`). Подключайте точечно в `.cursor/mcp.json` проекта, значение ключа — через `${env:ИМЯ}`, не литералом в файле. Удалённый context7 уже входит в бандл по умолчанию, вторую запись с именем `context7` добавлять не нужно.
 
 ### Через `.cursor/mcp.json` проекта
 
@@ -124,7 +168,7 @@ README `chrome-devtools-mcp@1.15.0` требует текущий стабиль
 }
 ```
 
-Сборщик перезаписывает `mcp.json` из `cursor-plugin/maps/mcp-servers.json`. Ручная правка уже собранного файла не сохраняется. Чтобы плейсхолдер попал в бандл, его кладут в карту плагина и в `MCP_ALLOWLIST`. Сборщик отклоняет `YOUR_*`, плавающий `@latest`, флаги вида `--api-key` и `--access-token`, и буквальное значение у env-ключа, похожего на секрет (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `PAT`). Аргумент сразу после `npx -y` обязан быть пакетом с точной версией (`имя@x.y.z` или `@scope/имя@x.y.z`). Одиночная ссылка `${ИМЯ}` у секретного env-ключа допустима. В текущем allowlist таких ключей нет: бандл остаётся без секретов.
+Сборщик перезаписывает `mcp.json` из `cursor-plugin/maps/mcp-servers.json`. Ручная правка уже собранного файла не сохраняется. Чтобы плейсхолдер попал в бандл, его кладут в карту плагина и в `MCP_ALLOWLIST`. Сборщик отклоняет `YOUR_*`, плавающий `@latest`, флаги вида `--api-key` и `--access-token`, заголовок `Authorization` и любой `headers`, url вместе с `command`, и буквальное значение у env-ключа, похожего на секрет (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `KEY`, `PAT`). Url бандла — только `https`. Для stdio `command` ровно `npx`, без `cmd` и `/c`. Аргумент сразу после `npx -y` обязан быть пакетом с точной версией (`имя@x.y.z` или `@scope/имя@x.y.z`). Одиночная ссылка `${ИМЯ}` у секретного env-ключа допустима. В текущем allowlist таких ключей нет: бандл остаётся без секретов.
 
 Для одного проекта этот путь не нужен. Хватает `.cursor/mcp.json`.
 
@@ -146,10 +190,12 @@ README `chrome-devtools-mcp@1.15.0` требует текущий стабиль
 
 ## Как сменить закреплённую версию
 
+Удалённый context7 в карте плагина версии пакета не имеет: там url `https://mcp.context7.com/mcp`. Локальный запасной вариант в этом файле закреплён как `@upstash/context7-mcp@4.9.4` (снято 5 декабря 2026 с dist-tag `latest`). Константа `CONTEXT7_VERSION` в `tests/cursor-plugin/mcp.test.js` совпадает с этим запасным вариантом, не с бандлом.
+
 ```bash
 npm view @upstash/context7-mcp version
 ```
 
-В карту пишется точная версия с dist-tag `latest`, не `canary` и не `@latest`. Константа `CONTEXT7_VERSION` в `tests/cursor-plugin/mcp.test.js` должна совпасть с картой. Затем `node scripts/cursor-plugin/build.js`.
+В запасной stdio-блок пишется точная версия, не `canary` и не `@latest`. Затем `node scripts/cursor-plugin/build.js`, если менялась карта.
 
 Версия опционального `chrome-devtools` в блоке выше — `chrome-devtools-mcp@1.15.0` (`npm view chrome-devtools-mcp version` на 5 декабря 2026 дал `1.15.0`). В карту плагина и в `MCP_ALLOWLIST` она не пишется.
