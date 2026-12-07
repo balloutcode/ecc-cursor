@@ -657,11 +657,8 @@ function build() {
   }
 
   // mcp.json: MCP_ALLOWLIST only. An empty allowlist omits mcp.json and the
-  // manifest mcpServers path. A shipped remote entry is https, with no userinfo,
-  // fragment, secret query (api_key/token/secret/auth), command, args, or headers.
-  // A shipped stdio entry is command "npx" and args ["-y", "<pkg>@<exact>", ...]
-  // with nothing before -y, no -c/--call/-p/--package/--registry/--userconfig/--prefix,
-  // and no NODE_OPTIONS or NPM_CONFIG_* env.
+  // manifest mcpServers path. A shipped entry is https with no userinfo, query,
+  // or fragment, and no command, args, env, or headers. Stdio is not allowed.
   const mcpSelected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
   const mcpJson = Object.keys(mcpSelected.mcpServers).length === 0
     ? null

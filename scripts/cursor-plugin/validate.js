@@ -10,7 +10,8 @@
  *     fail; rules must carry description + alwaysApply, no `paths:`, no
  *     `.claude/` references - phase 2 transform guarantees this)
  *   - no Claude model ids in agents (hard rule)
- *   - README.md present; all ${VAR}s used in mcp.json declared in variables
+ *   - README.md present; all ${VAR}s used in mcp.json declared in variables.
+ *     When mcp.json exists it lists https urls only; stdio is not a bundle entry.
  * Exit 0 when there are no failures (warnings are reported but tolerated).
  */
 

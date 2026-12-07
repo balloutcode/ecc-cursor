@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries into mcp.json and, when that set is empty, omits mcp.json and the manifest mcpServers path. Remote entries need type http and an https url. Stdio entries need command npx and an exact package version. Secrets, placeholders, and Authorization headers are rejected. The allowlist is empty until the Grok Build plugin MCP listing deadline can fit a cold start. See docs/cursor-plugin/MCP.md.",
+  "comment": "Source of MCP servers for the ecc-cursor plugin. scripts/cursor-plugin/build.js copies only MCP_ALLOWLIST entries into mcp.json and, when that set is empty, omits mcp.json and the manifest mcpServers path. A shipped entry is an https url with no userinfo, query, or fragment. Stdio is rejected. The allowlist is empty until the Grok Build plugin MCP listing deadline can fit a cold start. See docs/cursor-plugin/MCP.md.",
   "mcpServers": {}
 }
