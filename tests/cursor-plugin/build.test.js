@@ -13,7 +13,6 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
-const { undeclaredMcpVariables } = require('../../scripts/cursor-plugin/validate');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -157,7 +156,7 @@ function runTests() {
   t('plugin.json: kebab name, relative existing paths, agents model inherit', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
     assert.ok(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name), `bad name ${manifest.name}`);
-    for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks', 'mcpServers']) {
+    for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
       assert.ok(!path.isAbsolute(v) && !v.split(/[\\/]/).includes('..'), `${key} not relative: ${v}`);
@@ -176,45 +175,15 @@ function runTests() {
     assert.strictEqual(r.status, 0, `validate failed:\n${r.stderr}\n${r.stdout}`);
   });
 
-  t('bundle mcp.json is context7 only, remote https, keyless, validateMcp clean', () => {
-    const mcp = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'mcp.json'), 'utf8'));
+  t('empty MCP catalog omits mcp.json and the manifest path', () => {
+    assert.deepStrictEqual([...MCP_ALLOWLIST], []);
     const selected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
-    assert.deepStrictEqual(Object.keys(mcp.mcpServers), ['context7']);
-    assert.deepStrictEqual(Object.keys(mcp.mcpServers), [...MCP_ALLOWLIST]);
-    assert.strictEqual(mcp.mcpServers['chrome-devtools'], undefined);
-    assert.deepStrictEqual(mcp.mcpServers.context7, {
-      type: 'http',
-      url: 'https://mcp.context7.com/mcp'
-    });
-    assert.deepStrictEqual(mcp, selected);
-    const text = JSON.stringify(mcp);
-    assert.ok(!text.includes('chrome-devtools'), 'bundle still contains chrome-devtools');
-    assert.ok(!text.includes('@latest'), 'bundle still uses @latest');
-    assert.ok(!text.includes('YOUR_'), 'bundle contains a YOUR_* placeholder');
-    assert.ok(!/"cmd"/.test(text), 'bundle wraps npx in cmd');
-    assert.ok(!text.includes('"/c"'), 'bundle passes /c to cmd');
-    assert.ok(!text.includes('"command"'), 'bundle still ships a command');
-    assert.ok(!/ghp_|github_pat_|npm_|sk-|xox[baprs]-|AKIA|Bearer\s/.test(text), 'bundle contains a token');
-    for (const server of Object.values(mcp.mcpServers)) {
-      if (server.url) {
-        assert.strictEqual(server.type, 'http');
-        assert.ok(server.url.startsWith('https://'));
-        assert.strictEqual(server.command, undefined);
-        assert.strictEqual(server.args, undefined);
-      } else {
-        assert.strictEqual(server.command, 'npx');
-        assert.ok(!server.args.includes('/c'));
-        assert.strictEqual(server.args[0], '-y');
-        const spec = server.args.find(arg => arg.includes('@'));
-        const version = spec.slice(spec.lastIndexOf('@') + 1);
-        assert.match(version, /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/);
-      }
-      for (const key of Object.keys(server.env || {})) {
-        assert.ok(!/(^|_)(api[_-]?key|token|secret|password|credential|pat)($|_)/i.test(key), key);
-      }
-    }
-    const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
-    assert.deepStrictEqual(undeclaredMcpVariables(mcp, manifest), []);
+    assert.deepStrictEqual(selected.mcpServers, {});
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'mcp.json')), 'bundle still contains mcp.json');
+    const manifestPath = path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest, 'mcpServers'), false);
+    assert.ok(!fs.readFileSync(manifestPath, 'utf8').includes('mcp.json'), 'manifest still points at mcp.json');
   });
 
   // 5. determinism

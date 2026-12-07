@@ -73,8 +73,8 @@ function runTests() {
   let failed = 0;
   const t = (name, fn) => (test(name, fn) ? passed++ : failed++);
 
-  t('allowlist is context7 only', () => {
-    assert.deepStrictEqual([...MCP_ALLOWLIST], ['context7']);
+  t('allowlist is empty', () => {
+    assert.deepStrictEqual([...MCP_ALLOWLIST], []);
   });
 
   t('catalog file is the plugin map, not the root config or upstream catalog', () => {
@@ -86,21 +86,19 @@ function runTests() {
     assert.ok(buildSrc.includes('loadPluginMcpCatalog'), 'build.js does not load the plugin MCP catalog');
   });
 
-  t('shipped catalog is remote https context7, keyless, no stdio wrapper', () => {
+  t('shipped catalog has no servers', () => {
     const raw = fs.readFileSync(pluginMcpCatalogPath(REPO_ROOT), 'utf8');
+    assert.ok(!raw.includes('context7'), 'catalog still names context7');
+    assert.ok(!raw.includes('chrome-devtools'), 'catalog still names chrome-devtools');
     assert.ok(!raw.includes('@latest'), 'catalog contains @latest');
     assert.ok(!raw.includes('YOUR_'), 'catalog contains a YOUR_* placeholder');
     assert.ok(!SECRET_TEXT.test(raw), 'catalog contains a secret-like value');
     assert.ok(!/"command"\s*:\s*"cmd"/.test(raw), 'catalog wraps npx in cmd');
     assert.ok(!raw.includes('"/c"'), 'catalog passes /c to cmd');
-    assert.ok(!raw.includes('chrome-devtools'), 'catalog still contains chrome-devtools');
-    assert.ok(!raw.includes('"command"'), 'catalog still ships a command');
     const catalog = loadPluginMcpCatalog(REPO_ROOT);
     const selected = selectPluginMcpServers(catalog);
-    assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
-    assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
-    assert.deepStrictEqual(selected.mcpServers.context7, context7Entry());
-    assert.strictEqual(selected.mcpServers.context7.command, undefined);
+    assert.deepStrictEqual(selected.mcpServers, {});
+    assert.deepStrictEqual(Object.keys(catalog.mcpServers), []);
     assert.strictEqual(renderPluginMcp(catalog).endsWith('\n'), true);
     assert.deepStrictEqual(JSON.parse(renderPluginMcp(catalog)), selected);
     assert.deepStrictEqual(undeclaredMcpVariables(selected, {}), []);
@@ -116,9 +114,10 @@ function runTests() {
       context7: context7Entry({ description: 'docs lookup' }),
       'chrome-devtools': chromeEntry()
     });
-    const selected = selectPluginMcpServers(catalog);
+    const selected = selectPluginMcpServers(catalog, ['context7']);
     assert.deepStrictEqual(Object.keys(selected.mcpServers), ['context7']);
     assert.strictEqual(selected.mcpServers['chrome-devtools'], undefined);
+    assert.deepStrictEqual(selected.mcpServers.context7, context7Entry());
     assert.ok(!selected.mcpServers.context7.description, 'description must not ship');
     selected.mcpServers.context7.url = `${CONTEXT7_URL}/mutated`;
     assert.strictEqual(catalog.mcpServers.context7.url, CONTEXT7_URL);

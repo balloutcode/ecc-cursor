@@ -41,6 +41,21 @@ function listMd(dir, ext) {
   return out;
 }
 
+function assertManifestPath(manifest, key) {
+  const value = manifest[key];
+  if (typeof value !== 'string' || !value) {
+    fail(`plugin.json path '${key}' must be a non-empty relative path string`);
+    return;
+  }
+  if (path.isAbsolute(value) || value.split(/[\\/]/).includes('..')) {
+    fail(`plugin.json path '${key}' must be relative without '..': ${value}`);
+    return;
+  }
+  if (!fs.existsSync(path.join(PLUGIN_ROOT, value))) {
+    fail(`plugin.json path '${key}' does not exist in the build: ${value}`);
+  }
+}
+
 function validateManifest() {
   const manifestPath = path.join(PLUGIN_ROOT, '.cursor-plugin', 'plugin.json');
   if (!fs.existsSync(manifestPath)) {
@@ -57,19 +72,11 @@ function validateManifest() {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name || '')) {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
   }
-  for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks', 'mcpServers']) {
-    const value = manifest[key];
-    if (typeof value !== 'string' || !value) {
-      fail(`plugin.json path '${key}' must be a non-empty relative path string`);
-      continue;
-    }
-    if (path.isAbsolute(value) || value.split(/[\\/]/).includes('..')) {
-      fail(`plugin.json path '${key}' must be relative without '..': ${value}`);
-      continue;
-    }
-    if (!fs.existsSync(path.join(PLUGIN_ROOT, value))) {
-      fail(`plugin.json path '${key}' does not exist in the build: ${value}`);
-    }
+  for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
+    assertManifestPath(manifest, key);
+  }
+  if (Object.prototype.hasOwnProperty.call(manifest, 'mcpServers')) {
+    assertManifestPath(manifest, 'mcpServers');
   }
   return manifest;
 }

@@ -43,7 +43,7 @@ const N = require('../lib/cursor-plugin/agent-names');
 const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
-const { MCP_ALLOWLIST, loadPluginMcpCatalog, renderPluginMcp } = require('../lib/cursor-plugin/mcp');
+const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -656,8 +656,14 @@ function build() {
     throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
   }
 
-  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Keyless. Remote https or pinned npx.
-  const mcpJson = renderPluginMcp(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Empty allowlist ships neither
+  // the file nor the manifest path. A non-empty allowlist is keyless remote https or pinned npx.
+  const mcpSelected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
+  const mcpJson = Object.keys(mcpSelected.mcpServers).length === 0
+    ? null
+    : `${JSON.stringify(mcpSelected, null, 2)}\n`;
+  const manifest = { ...template };
+  if (!mcpJson) delete manifest.mcpServers;
 
   // static files
   const staticOps = [
@@ -687,11 +693,11 @@ function build() {
     fs.writeFileSync(dest, content);
     bytes += Buffer.byteLength(content);
   };
-  writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(template, null, 2)}\n`);
+  writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
-  writeRaw('mcp.json', mcpJson);
+  if (mcpJson) writeRaw('mcp.json', mcpJson);
 
-  const totalFiles = allOps.length + 3;
+  const totalFiles = allOps.length + (mcpJson ? 3 : 2);
   const hookEvents = new Set((hookMap.probes || []).map(p => p.event)).size;
   const hookEntries = (hookMap.probes || []).length * 2 + (hookMap.entries || []).length;
 

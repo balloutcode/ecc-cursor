@@ -1,6 +1,6 @@
 # VERIFY — ручные проверки плагина ecc-cursor на Windows
 
-Текущий бандл: в `mcp.json` плагина только удалённый `context7` (`type: http`, `https://mcp.context7.com/mcp`), не локальный npx. `chrome-devtools` не сервер по умолчанию; его добавляют в свой `mcp.json`. См. `docs/cursor-plugin/MCP.md`. Отметки «MCP chrome-devtools» ниже — проверки ноября 2026, когда сервер ещё входил в бандл.
+Текущий бандл MCP-серверов не поставляет: нет `mcp.json` и нет поля `mcpServers` в манифесте. context7 ставят в `%USERPROFILE%\.cursor\mcp.json`. `chrome-devtools` туда же, не в плагин. См. `docs/cursor-plugin/MCP.md`. Отметки «MCP chrome-devtools» ниже — проверки ноября 2026, когда сервер ещё входил в бандл.
 
 Каждая TODO(verify) из PLAN.md получает запись здесь после ручной проверки.
 Формат: дата, версия Cursor, что сделано, наблюдение, вывод.

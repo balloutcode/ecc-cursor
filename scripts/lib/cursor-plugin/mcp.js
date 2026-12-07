@@ -11,13 +11,15 @@
  * (no cmd, no /c). Package specs are exact versions, never @latest.
  * A secret-shaped env value may be a single ${VAR} reference; validate.js
  * then requires that name in the manifest variables schema.
- * See docs/cursor-plugin/MCP.md.
+ * MCP_ALLOWLIST is empty: the bundle ships no MCP servers while Grok Build's
+ * plugin host listing deadline is 1.5s. The validators stay for when that
+ * deadline is long enough to put a server back. See docs/cursor-plugin/MCP.md.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const MCP_ALLOWLIST = Object.freeze(['context7']);
+const MCP_ALLOWLIST = Object.freeze([]);
 const STDIO_FIELDS = new Set(['command', 'args', 'env']);
 const REMOTE_FIELDS = new Set(['type', 'url']);
 const IGNORED_FIELDS = new Set(['description']);

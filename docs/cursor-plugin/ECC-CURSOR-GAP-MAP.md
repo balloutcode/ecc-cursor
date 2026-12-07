@@ -159,7 +159,7 @@ _Числа из dry-run в пустую папку: node scripts/install-apply.
 | Контексты | 3 (dev, research, review) через claude --system-prompt | 0 | 3 | emulate: skill как Custom Mode | S |
 | Хуки | 8 событий, 28 записей, 49 скриптов достижимо | 15 событий, 16 точек входа, 16 скриптов, 25 hook-id | 21 поведенческий хук не перенесён; 6 событий Cursor не используются; runtime ищется по путям проекта | transform + emulate → hooks/hooks.json плагина | L |
 | Память / сессии | session-data, learned skills, homunculus; SessionStart/Stop/PreCompact | ECC_AGENT_DATA_HOME = ~/.cursor/ecc; session-start, stop, pre-compact есть | observe-runner (CLv2) и activity-tracker нет; команды ссылаются на ~/.claude | transform + перенос хуков; данные вне папки плагина | M |
-| MCP | .mcp.json (chrome-devtools) + каталог 37 | merge в .cursor/mcp.json (1) + каталог копией | каталог в формате ${VAR}, не активен | mcp.json плагина: удалённый context7 (https://mcp.context7.com/mcp), не npx; chrome-devtools опционален в .cursor/mcp.json | S |
+| MCP | .mcp.json (chrome-devtools) + каталог 37 | merge в .cursor/mcp.json (1) + каталог копией | каталог в формате ${VAR}, не активен | плагин MCP не поставляет (лимит 1,5 с); context7 и chrome-devtools в пользовательском .cursor/mcp.json | S |
 | Поставка | .claude-plugin (Claude), .codex-plugin, install.sh/ps1 с 19 адаптерами | --target cursor (beta), копирует файлы в .cursor/ проекта | .cursor-plugin нет; нет Customize, обновлений, чистого удаления | сборка Cursor Plugin + ветка-релиз с marketplace.json | M |
 | Безопасность / AgentShield | ecc-agentshield, /security-scan, config-protection, gateguard, governance-capture | скиллы есть; sensitive-file хуки только Cursor | config-protection, gateguard, governance-capture не перенесены | перенос хуков | M |
 | Проектные файлы | settings.json (hooks, permissions), statusline | нет | плагин не пишет .cursor/cli.json, sandbox.json, .cursorignore, AGENTS.md | скилл /ecc-project-setup по запросу; statusline — impossible в IDE | S |
@@ -383,7 +383,7 @@ build/cursor-plugin/ecc-cursor/             результат сборки (bui
 ├── commands/*.md                           98 команд без $ARGUMENTS
 ├── hooks/hooks.json + hooks/run.js         события Cursor, node читает CURSOR_PLUGIN_ROOT сам
 ├── scripts/hooks, scripts/lib              только файлы, достижимые по require от хуков
-├── mcp.json                                минимум (по PLAN.md)
+├── mcp.json                                нет, пока MCP_ALLOWLIST пуст (по PLAN.md)
 └── assets/logo.svg, README.md, CHANGELOG.md
 
 Ветка-релиз cursor-plugin-dist (orphan, пишет publish-branch.js; теги ecc-cursor-v<semver>, не v*)
@@ -859,7 +859,7 @@ Done-when: e2e-тест «сессия 1 → stop пишет сводку → с
 
 Сделай:
 1. MCP. В плагине MCP-серверы видны как plugin-<plugin>-<server>, ${VAR} — переменные плагина, ${CURSOR_PLUGIN_ROOT}
-   раскрывается. Ядро плагина: только удалённый context7 (https://mcp.context7.com/mcp), не npx. chrome-devtools в бандл не входит — тот же срок готовности плагинного MCP, только свой mcp.json (docs/cursor-plugin/MCP.md). Каталог
+   раскрывается. Ядро плагина MCP-серверов не поставляет: лимит startPluginMcpHost 1,5 с. context7 и chrome-devtools — в пользовательский mcp.json (docs/cursor-plugin/MCP.md). Каталог
    @mcp-configs/mcp-servers.json (37 серверов) — либо отдельный плагин ecc-cursor-mcp в marketplace.json с variables для
    секретов, либо файл-справочник внутри плагина для ручного выбора (по PLAN.md). Никаких секретов в репо.
 2. Проектная настройка, которую плагин сам не делает: скилл /ecc-project-setup (disable-model-invocation: true) по просьбе
