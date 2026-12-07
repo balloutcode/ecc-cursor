@@ -6,9 +6,13 @@
  * Source: cursor-plugin/maps/mcp-servers.json.
  * build.js copies only MCP_ALLOWLIST names.
  * Remote servers ship type "http" and an https url. They cannot include
- * command, args, headers, YOUR_* placeholders, or secrets.
- * Stdio servers ship command, args, and env. command must be exactly npx
- * (no cmd, no /c). Package specs are exact versions, never @latest.
+ * command, args, headers, userinfo, a fragment, query keys such as
+ * api_key/token/secret, YOUR_* placeholders, or secrets.
+ * Stdio servers ship command, args, and env. command must be exactly npx.
+ * args must be ["-y", "<pkg>@<exact>", ...]: nothing before -y, no -c/--call,
+ * -p/--package, --registry, --userconfig, or --prefix. Env rejects
+ * NODE_OPTIONS and NPM_CONFIG_* / npm_config_* (any case), plus secret keys.
+ * Package specs are exact versions, never @latest.
  * A secret-shaped env value may be a single ${VAR} reference; validate.js
  * then requires that name in the manifest variables schema.
  * MCP_ALLOWLIST is empty: the bundle ships no MCP servers while Grok Build's
@@ -30,6 +34,8 @@ const PLACEHOLDER = /YOUR_[A-Z0-9_]+/;
 const SECRET_VALUE = /ghp_[A-Za-z0-9]|github_pat_[A-Za-z0-9]|npm_[A-Za-z0-9]|sk-[A-Za-z0-9]|xox[baprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]+|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/;
 const PINNED_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const VARIABLE_REF = /^\$\{[A-Z_][A-Z0-9_]*\}$/;
+const FORBIDDEN_NPX_FLAG = /^(?:-c|--call|-p|--package|--registry|--userconfig|--prefix)$/i;
+const SENSITIVE_QUERY = new Set(['apikey', 'key', 'token', 'accesstoken', 'secret', 'auth']);
 
 function pluginMcpCatalogPath(repoRoot) {
   return path.join(repoRoot, 'cursor-plugin', 'maps', 'mcp-servers.json');
@@ -121,9 +127,24 @@ function assertHttpsUrl(name, url) {
   } catch {
     throw new Error(`MCP server '${name}' url must be https`);
   }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+  if (parsed.protocol !== 'https:') {
     throw new Error(`MCP server '${name}' url must be https`);
   }
+  if (parsed.username || parsed.password) {
+    throw new Error(`MCP server '${name}' url must not include userinfo`);
+  }
+  if (parsed.hash) {
+    throw new Error(`MCP server '${name}' url must not include a fragment`);
+  }
+  for (const key of parsed.searchParams.keys()) {
+    if (isSensitiveQueryName(key)) {
+      throw new Error(`MCP server '${name}' url query '${key}' cannot ship`);
+    }
+  }
+}
+
+function isSensitiveQueryName(key) {
+  return SENSITIVE_QUERY.has(String(key).toLowerCase().replace(/[_-]/g, ''));
 }
 
 function assertStdioShape(name, entry) {
@@ -166,6 +187,7 @@ function assertServerShippable(name, server, sourceText) {
   if (text.includes('@latest')) {
     throw new Error(`MCP server '${name}' uses @latest; pin an exact version`);
   }
+  if (server.env) assertBlockedEnvNames(name, server.env);
   if (SECRET_VALUE.test(text)) {
     throw new Error(`MCP server '${name}' contains a secret-like value and cannot ship in the plugin bundle`);
   }
@@ -178,16 +200,20 @@ function assertServerShippable(name, server, sourceText) {
 }
 
 function assertArgsSafe(name, args) {
-  const y = args.indexOf('-y');
-  if (y < 0 || y + 1 >= args.length) {
-    throw new Error(`MCP server '${name}' must pass npx -y <package>@<exact>`);
+  if (args[0] !== '-y' || args.length < 2) {
+    throw new Error(`MCP server '${name}' args must be ["-y", "<pkg>@<exact>", ...] with nothing before -y`);
+  }
+  for (const arg of args) {
+    if (FORBIDDEN_NPX_FLAG.test(arg.split('=')[0])) {
+      throw new Error(`MCP server '${name}' arg '${arg}' is a forbidden npx flag (-c/--call/-p/--package/--registry/--userconfig/--prefix)`);
+    }
   }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (SECRET_FLAG.test(arg)) {
       throw new Error(`MCP server '${name}' arg '${arg}' looks like a secret and cannot ship in the plugin bundle`);
     }
-    if (i === y + 1) {
+    if (i === 1) {
       if (!isPinnedPackage(arg)) throw new Error(`MCP server '${name}' arg '${arg}' is not pinned to an exact version`);
     } else if (arg.includes('@')) {
       throw new Error(`MCP server '${name}' arg '${arg}' is not the pinned package spec`);
@@ -201,7 +227,16 @@ function isPinnedPackage(spec) {
   return PACKAGE_NAME.test(spec.slice(0, at)) && PINNED_VERSION.test(spec.slice(at + 1));
 }
 
+function assertBlockedEnvNames(name, env) {
+  for (const key of Object.keys(env)) {
+    if (/^node_options$/i.test(key) || /^npm_config_/i.test(key)) {
+      throw new Error(`MCP server '${name}' env ${key} cannot ship (NODE_OPTIONS and NPM_CONFIG_* are rejected)`);
+    }
+  }
+}
+
 function assertEnvShippable(name, env) {
+  assertBlockedEnvNames(name, env);
   for (const [key, value] of Object.entries(env)) {
     if (SECRET_ENV_KEY.test(key) && !VARIABLE_REF.test(value)) {
       throw new Error(`MCP server '${name}' env ${key} looks like a secret and cannot ship in the plugin bundle`);

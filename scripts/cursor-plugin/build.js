@@ -656,8 +656,12 @@ function build() {
     throw new Error(`Bundled scripts require modules that are not in the build:\n${requireGaps.join('\n')}`);
   }
 
-  // mcp.json: plugin map filtered by MCP_ALLOWLIST. Empty allowlist ships neither
-  // the file nor the manifest path. A non-empty allowlist is keyless remote https or pinned npx.
+  // mcp.json: MCP_ALLOWLIST only. An empty allowlist omits mcp.json and the
+  // manifest mcpServers path. A shipped remote entry is https, with no userinfo,
+  // fragment, secret query (api_key/token/secret/auth), command, args, or headers.
+  // A shipped stdio entry is command "npx" and args ["-y", "<pkg>@<exact>", ...]
+  // with nothing before -y, no -c/--call/-p/--package/--registry/--userconfig/--prefix,
+  // and no NODE_OPTIONS or NPM_CONFIG_* env.
   const mcpSelected = selectPluginMcpServers(loadPluginMcpCatalog(REPO_ROOT), MCP_ALLOWLIST);
   const mcpJson = Object.keys(mcpSelected.mcpServers).length === 0
     ? null

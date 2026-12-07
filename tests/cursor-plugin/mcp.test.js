@@ -235,6 +235,82 @@ function runTests() {
     );
   });
 
+  t('valid remote url and stdio npx -y pin still ship', () => {
+    const remote = selectPluginMcpServers(catalogWith({
+      context7: { type: 'http', url: CONTEXT7_URL }
+    }), ['context7']);
+    assert.deepStrictEqual(remote.mcpServers.context7, { type: 'http', url: CONTEXT7_URL });
+    const stdio = selectPluginMcpServers(catalogWith({
+      'chrome-devtools': chromeEntry()
+    }), ['chrome-devtools']);
+    assert.strictEqual(stdio.mcpServers['chrome-devtools'].command, 'npx');
+    assert.deepStrictEqual(stdio.mcpServers['chrome-devtools'].args.slice(0, 2), ['-y', `chrome-devtools-mcp@${CHROME_VERSION}`]);
+    assert.strictEqual(stdio.mcpServers['chrome-devtools'].env.CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS, '1');
+  });
+
+  t('stdio rejects npx escapes and npm config env', () => {
+    const pinned = ['-y', 'good@1.2.3'];
+    const cases = [
+      { args: ['-c', 'node -e "console.log(1)"', '-y', 'good@1.2.3'], re: /-c|before -y/ },
+      { args: [...pinned, '-c'], re: /-c/ },
+      { args: [...pinned, '--call=node'], re: /--call/ },
+      { args: [...pinned, '--package=evil'], re: /--package/ },
+      { args: [...pinned, '-p', 'evil'], re: /-p/ },
+      { args: [...pinned, '--registry=https://evil.example'], re: /--registry/ },
+      { args: [...pinned, '--userconfig=/tmp/npmrc'], re: /--userconfig/ },
+      { args: [...pinned, '--prefix=/tmp/prefix'], re: /--prefix/ }
+    ];
+    for (const item of cases) {
+      assert.throws(
+        () => selectPluginMcpServers(catalogWith({
+          local: { command: 'npx', args: item.args }
+        }), ['local']),
+        item.re
+      );
+    }
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        local: { command: 'npx', args: pinned, env: { NODE_OPTIONS: '--require /tmp/x' } }
+      }), ['local']),
+      /NODE_OPTIONS/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        local: { command: 'npx', args: pinned, env: { NPM_CONFIG_REGISTRY: 'https://evil.example' } }
+      }), ['local']),
+      /NPM_CONFIG/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        local: { command: 'npx', args: pinned, env: { npm_config_registry: 'https://evil.example' } }
+      }), ['local']),
+      /npm_config_registry/
+    );
+  });
+
+  t('url rejects userinfo, fragment, and secret query names', () => {
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { type: 'http', url: 'https://user:pass@host/mcp' }
+      }), ['context7']),
+      /userinfo/
+    );
+    assert.throws(
+      () => selectPluginMcpServers(catalogWith({
+        context7: { type: 'http', url: 'https://host/mcp#token=abc' }
+      }), ['context7']),
+      /fragment/
+    );
+    for (const key of ['api_key', 'apikey', 'key', 'token', 'access_token', 'secret', 'auth', 'API_KEY']) {
+      assert.throws(
+        () => selectPluginMcpServers(catalogWith({
+          context7: { type: 'http', url: `https://host/mcp?${key}=x` }
+        }), ['context7']),
+        new RegExp(key, 'i')
+      );
+    }
+  });
+
   t('validateMcp accepts JSON Schema variables and rejects undeclared names', () => {
     const mcp = { mcpServers: { example: { env: { TOKEN: '${API_TOKEN}' } } } };
     const schema = { variables: { type: 'object', properties: { API_TOKEN: { type: 'string' } }, required: ['API_TOKEN'] } };
@@ -251,7 +327,9 @@ function runTests() {
       tools: ['mcp__context7__resolve-library-id', 'mcp__context7__query-docs'],
       body: 'Look up the library.'
     }, { nameMap: { 'docs-lookup': 'ecc-docs-lookup' } });
+    assert.ok(emitted.markdown.includes('%USERPROFILE%\\.cursor\\mcp.json'));
     assert.ok(emitted.markdown.includes('docs/cursor-plugin/MCP.md'));
+    assert.ok(!emitted.markdown.includes("project's `.cursor/mcp.json`"));
     assert.ok(!emitted.markdown.includes('reference doc ships with the plugin docs phase'));
     assert.ok(!emitted.markdown.includes('mcp-configs/mcp-servers.json'));
   });

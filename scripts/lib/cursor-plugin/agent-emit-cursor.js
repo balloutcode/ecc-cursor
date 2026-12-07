@@ -24,7 +24,7 @@
  *     body as a "Recommended tools" paragraph with Cursor-equivalent names
  *     (tool-map.js). `mcp__*` tools are pulled out of the list and restated
  *     as an MCP-server requirement. Servers that are not already in the
- *     plugin bundle belong in the project's .cursor/mcp.json. Reference:
+ *     plugin bundle belong in %USERPROFILE%\.cursor\mcp.json. Reference:
  *     docs/cursor-plugin/MCP.md. Unknown tools are never silently dropped:
  *     they surface in `warnings` and are kept by name.
  *   - readonly: true exactly when every source tool is read-only
@@ -111,7 +111,7 @@ function renderToolsSection(ir, warnings) {
     lines.push('');
     for (const server of [...mcp.keys()].sort()) {
       const tools = [...mcp.get(server)].sort().map(t => `\`${t}\``).join(', ');
-      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. If it is not already bundled, add it to the project's \`.cursor/mcp.json\`. See \`docs/cursor-plugin/MCP.md\`.`);
+      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. If it is not already bundled, add it to \`%USERPROFILE%\\.cursor\\mcp.json\`. See \`docs/cursor-plugin/MCP.md\`.`);
     }
   }
   return lines.join('\n');
