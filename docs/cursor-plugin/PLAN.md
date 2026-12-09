@@ -39,7 +39,7 @@
 
 Дерево сборки `build/cursor-plugin/ecc-cursor/`:
 
-- `.cursor-plugin/plugin.json` — name `ecc-cursor`, displayName, version 0.1.0, author balloutcode, repository, license MIT, keywords, category `developer-tools` (TODO(verify): поле недокументировано, но используется официальными плагинами), logo assets/logo.svg, **явные пути** rules/agents/skills/commands/hooks (тогда дефолтные папки не сканируются).
+- `.cursor-plugin/plugin.json` — name `ecc-cursor`, displayName, version 0.1.0, author balloutcode, repository, license MIT, keywords, category `developer-tools` (TODO(verify): поле недокументировано, но используется официальными плагинами), logo assets/logo.svg, **явные пути** rules/agents/skills/commands. Пока `entries` пуст, поля `hooks` в манифесте нет (дефолтные папки перечисленных компонентов не сканируются).
 - `rules/*.mdc` — **121** правило: плоские имена с префиксом языка (как `createFlatRuleOperations` в `scripts/lib/install-targets/cursor-project.js`); `paths:` → `globs:`, description, `alwaysApply` (false при globs; true для 10 common — как в `.cursor/rules`). Формат `.mdc`, не `.md` (в project rules `.md` игнорируется).
 - `agents/ecc-*.md` — **72** агента: `model: inherit`; `readonly: true` для 11 строгих (Read/Grep/Glob); `color` (5 агентов) отбрасываем; исходный `tools:` — абзацем в тело.
 - `skills/<name>/SKILL.md` — **325** скиллов: 327 − 5 исключённых + 3 контекста `ecc-context-{dev,research,review}` (`disable-model-invocation: true`, эмуляция Custom Mode).
@@ -95,7 +95,7 @@
 
 Профиль хуков (аналог userConfig из `.claude-plugin/plugin.json`): `hook-flags.js` уже понимает `ECC_HOOKS_ENABLED` / `ECC_HOOK_PROFILE` / `ECC_DISABLED_HOOKS` / `ECC_HOOK_CONFIG`; `run.js` подставляет `ECC_HOOK_CONFIG` → `~/.cursor/ecc/setup.json` (НЕ `<pluginRoot>/ecc/setup.json` — папка плагина перезаписывается обновлением); `sessionStart` дополнительно читает `~/.cursor/ecc/config.json` и экспортирует профиль через session-scoped `env`.
 
-Генерация: `generate-hooks.js` строит hooks.json плагина из `hooks/hooks.json` + `hooks/hooks.metadata.json` по `maps/hook-map.json`; идемпотентен (`--check` в CI); унифицирует дрейф `pre:observe`.
+Генерация: `generate-hooks.js` читает только `cursor-plugin/maps/hook-map.json`. При пустых `entries` он не пишет `hooks.json`; когда записи есть, строит из них `hooks/hooks.json` плагина и идемпотентен (`--check` в CI). Дрейф `pre:observe` сводится в этой карте в фазе 6.
 
 Карта hook-id → событие Cursor → статус (полная — 36 поведенческих + 8 cursor-only; фолбэки):
 

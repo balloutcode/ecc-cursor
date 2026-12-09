@@ -10,7 +10,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
+const { relativeRequireGaps, collectHooks } = require('../../scripts/cursor-plugin/build');
+const { generateHooksJson } = require('../../scripts/cursor-plugin/generate-hooks');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -219,6 +220,62 @@ function runTests() {
 
     const check = runNode([path.join('scripts', 'cursor-plugin', 'generate-hooks.js'), '--check']);
     assert.strictEqual(check.status, 0, `--check failed:\n${check.stderr}\n${check.stdout}`);
+  });
+
+  t('empty entries omit hooks json even when hooks-src is absent', () => {
+    const absent = path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src-absent');
+    const present = path.dirname(RUN_JS);
+    assert.strictEqual(fs.existsSync(absent), false);
+    assert.strictEqual(fs.existsSync(present), true);
+    const maps = [{ version: 1, entries: [] }, {}, { entries: undefined }];
+    for (const hookMap of maps) {
+      assert.strictEqual(generateHooksJson(hookMap), null);
+      for (const dir of [absent, present]) {
+        const shipped = collectHooks(hookMap, dir);
+        assert.deepStrictEqual(shipped.ops, []);
+        assert.strictEqual(shipped.hooksJson, null);
+      }
+    }
+    const formA = 'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'{entry}\'))" {event}';
+    const nonempty = collectHooks({
+      version: 1,
+      commandForms: { A: { template: formA } },
+      entries: [{ id: 'session:start', event: 'sessionStart', description: 'start' }],
+    }, absent);
+    assert.deepStrictEqual(nonempty.ops, []);
+    assert.strictEqual(JSON.parse(nonempty.hooksJson).version, 1);
+  });
+
+  t('generateHooksJson groups non-empty entries into form A commands', () => {
+    const formA = 'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'{entry}\'))" {event}';
+    const doc = generateHooksJson({
+      commandForms: { A: { template: formA } },
+      entries: [
+        { id: 'session:start', event: 'sessionStart', description: 'start session' },
+        { id: 'pre:write', event: 'preToolUse', matcher: 'Write', description: 'writes' },
+        { id: 'pre:shell', event: 'preToolUse', matcher: 'Shell', description: 'shell' },
+      ],
+    });
+    assert.strictEqual(doc.version, 1);
+    assert.deepStrictEqual(Object.keys(doc.hooks), ['sessionStart', 'preToolUse']);
+    assert.strictEqual(doc.hooks.sessionStart.length, 1);
+    assert.strictEqual(doc.hooks.preToolUse.length, 2);
+    assert.strictEqual(
+      doc.hooks.sessionStart[0].command,
+      'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" sessionStart'
+    );
+    assert.strictEqual(
+      doc.hooks.preToolUse[0].command,
+      'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" preToolUse'
+    );
+    assert.strictEqual(
+      doc.hooks.preToolUse[1].command,
+      'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" preToolUse'
+    );
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(doc.hooks.sessionStart[0], 'matcher'), false);
+    assert.strictEqual(doc.hooks.preToolUse[0].matcher, 'Write');
+    assert.strictEqual(doc.hooks.preToolUse[1].matcher, 'Shell');
+    assert.ok(!doc.hooks.preToolUse[0].command.includes('Write'), 'matcher stays out of the command');
   });
 
   // 8. run.js event resolution in both argv forms

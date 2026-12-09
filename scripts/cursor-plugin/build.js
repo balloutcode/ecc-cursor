@@ -359,11 +359,16 @@ function collectCommands(commandTransform, skillNames, stats) {
   };
 }
 
-function collectHooks(hookMap) {
+function collectHooks(hookMap, hooksSrc = path.join(LAYER_ROOT, 'hooks-src')) {
+  const items = hookMap && Array.isArray(hookMap.entries) ? hookMap.entries : [];
+  // Empty entries: no hooks.json and no hooks/ files. build() drops the
+  // manifest hooks field when hooksJson is null. hooks-src is not consulted.
+  if (items.length === 0) return { ops: [], hooksJson: null };
   const doc = generateHooksJson(hookMap);
   if (!doc) return { ops: [], hooksJson: null };
   const ops = [];
-  const hooksSrc = path.join(LAYER_ROOT, 'hooks-src');
+  // Non-empty entries: still emit hooks.json when hooks-src is absent, and
+  // copy top-level *.js from hooks-src when the directory is present.
   if (!fs.existsSync(hooksSrc)) return { ops, hooksJson: serialize(doc) };
   for (const name of fs.readdirSync(hooksSrc).filter(file => file.endsWith('.js')).sort()) {
     ops.push(createOp(path.join(hooksSrc, name), path.join('hooks', name)));
@@ -831,4 +836,4 @@ if (require.main === module) {
   console.log(`  report -> ${path.relative(REPO_ROOT, REPORT_PATH)}`);
 }
 
-module.exports = { build, extractScriptRefs, relativeRequireGaps, OUT_ROOT, REPORT_PATH, REPO_ROOT };
+module.exports = { build, extractScriptRefs, relativeRequireGaps, collectHooks, OUT_ROOT, REPORT_PATH, REPO_ROOT };
