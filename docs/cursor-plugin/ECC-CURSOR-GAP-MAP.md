@@ -203,7 +203,7 @@ _По официальной документации, скачанной 19.11.
 | Stop | stop (cwd = workspace) | check-console-log, cost-tracker, evaluate-session, format-typecheck, session-end | hookify (stop), plan-canvas-pending, desktop-notify | followup_message, loop_limit |
 | SessionEnd | sessionEnd | session:end:marker | — | ок |
 
-В плагине каждая запись hooks.json вызывает одну точку входа run.js с именем события. Путь к плагину run.js берёт из CURSOR_PLUGIN_ROOT, а не из cwd: у stop и subagentStop cwd — корень workspace. Для старых скриптов ECC run.js выставляет CLAUDE_PLUGIN_ROOT и ECC_PLUGIN_ROOT, поэтому scripts/hooks можно переиспользовать без правок. Из scripts/lib только Claude-хуками используются 20 модулей, в том числе весь gateguard-\*, hook-flags и windows-bash.
+В плагине каждая запись hooks.json вызывает одну точку входа run.js с именем события. Путь к плагину run.js берёт из CURSOR_PLUGIN_ROOT, а не из cwd: у stop и subagentStop cwd — корень workspace. Для старых скриптов ECC run.js выставляет CLAUDE_PLUGIN_ROOT и ECC_PLUGIN_ROOT, поэтому scripts/hooks можно переиспользовать без правок. Из scripts/lib только Claude-хуками используются 20 модулей, в том числе весь gateguard-\*, hook-flags и windows-bash. Пробы фазы 1 сняты после проверки (2026-12-09): пока `entries` пуст, бандл не содержит `hooks/hooks.json` и поле `hooks`.
 
 ## Карта зависимостей
 
@@ -364,7 +364,7 @@ github.com/balloutcode/ecc-cursor, ветка main = история upstream aff
 │   ├── plugin.template.json                манифест .cursor-plugin/plugin.json
 │   ├── maps/  exclusions.json  agent-names.json  path-map.json  tool-map.json  hook-map.json
 │   ├── overrides/  agents/ skills/ commands/ rules/   ручные правки поверх генерации
-│   └── hooks-src/  run.js  adapter-full.js  probe.js
+│   └── hooks-src/  run.js
 ├── scripts/cursor-plugin/                  (новый) build.js validate.js check-links.js generate-hooks.js
 │                                           install-local.js publish-branch.js
 ├── scripts/lib/cursor-plugin/              (новый) transforms.js rules.js agent-emit-cursor.js skills.js commands.js
@@ -376,12 +376,12 @@ github.com/balloutcode/ecc-cursor, ветка main = история upstream aff
 └── .github/workflows/cursor-plugin.yml     (новый) windows-latest + ubuntu-latest, job docs
 
 build/cursor-plugin/ecc-cursor/             результат сборки (build/ уже в .gitignore)
-├── .cursor-plugin/plugin.json              name "ecc-cursor", явные пути компонентов
+├── .cursor-plugin/plugin.json              name "ecc-cursor", явные пути rules/agents/skills/commands; поля hooks нет, пока entries пусты
 ├── rules/*.mdc                             121 правило с globs/alwaysApply
 ├── agents/ecc-*.md                         72 агента: model: inherit, readonly
 ├── skills/<name>/SKILL.md                  ~325 скиллов + 3 контекста как Custom Mode
 ├── commands/*.md                           98 команд без $ARGUMENTS
-├── hooks/hooks.json + hooks/run.js         события Cursor, node читает CURSOR_PLUGIN_ROOT сам
+├── hooks/                                  нет, пока entries пусты (нет каталога, нет hooks.json, нет поля hooks)
 ├── scripts/hooks, scripts/lib              только файлы, достижимые по require от хуков
 ├── mcp.json                                нет, пока MCP_ALLOWLIST пуст (по PLAN.md)
 └── assets/logo.svg, README.md, CHANGELOG.md
@@ -390,6 +390,8 @@ build/cursor-plugin/ecc-cursor/             результат сборки (bui
 ├── .cursor-plugin/marketplace.json         plugins: [{ name: "ecc-cursor", source: "./ecc-cursor" }]
 └── ecc-cursor/                             копия сборки
 ```
+
+История фазы 1 и выводы проверки ниже не переписывались (пробы сняты 2026-12-09; текущий слой — схема выше).
 
 1. **Сборка вместо установки.** build.js берёт профиль full из manifests/install-profiles.json, применяет трансформы и кладёт готовый плагин в build/cursor-plugin/ecc-cursor/. Переиспользуются agent-ir.js и логика имён из cursor-project.js; upstream-файлы не меняются.
 2. **Явные пути в манифесте.** plugin.json перечисляет rules, agents, skills, commands, hooks. Тогда Cursor не будет сканировать папки по умолчанию.
