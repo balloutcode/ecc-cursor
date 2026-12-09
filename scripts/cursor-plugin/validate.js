@@ -5,7 +5,9 @@
  * Validates build/cursor-plugin/ecc-cursor against the Cursor plugin
  * checklist (cursor.com/docs/reference/plugins; PLAN.md section 3):
  *   - .cursor-plugin/plugin.json with kebab-case name
- *   - component paths relative, no '..', existing
+ *   - component paths relative, no '..', existing (hooks is optional;
+ *     when the field is omitted, hooks/hooks.json must be absent too,
+ *     otherwise the host autodiscovers it)
  *   - valid frontmatter on every component (agents/commands/skills/rules:
  *     fail; rules must carry description + alwaysApply, no `paths:`, no
  *     `.claude/` references - phase 2 transform guarantees this)
@@ -74,8 +76,13 @@ function validateManifest() {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name || '')) {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
   }
-  for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
+  for (const key of ['rules', 'agents', 'skills', 'commands']) {
     assertManifestPath(manifest, key);
+  }
+  if (Object.prototype.hasOwnProperty.call(manifest, 'hooks')) {
+    assertManifestPath(manifest, 'hooks');
+  } else if (fs.existsSync(path.join(PLUGIN_ROOT, 'hooks', 'hooks.json'))) {
+    fail('hooks/hooks.json is present but plugin.json has no hooks field (autodiscovery would load it)');
   }
   if (Object.prototype.hasOwnProperty.call(manifest, 'mcpServers')) {
     assertManifestPath(manifest, 'mcpServers');

@@ -23,7 +23,8 @@
  * cursor-plugin/maps/module-target-overrides.json applied in our layer only.
  *
  * Runtime scripts are the require-closure of four graph roots, not a list:
- *   (1) plugin hook entry points (cursor-plugin/hooks-src)
+ *   (1) plugin hook entry points (cursor-plugin/hooks-src), included only
+ *       when hook-map entries are non-empty
  *   (2) node scripts referenced by included skills
  *   (3) node scripts referenced by included commands
  *   (4) node scripts referenced by included agents
@@ -359,13 +360,15 @@ function collectCommands(commandTransform, skillNames, stats) {
 }
 
 function collectHooks(hookMap) {
+  const doc = generateHooksJson(hookMap);
+  if (!doc) return { ops: [], hooksJson: null };
   const ops = [];
   const hooksSrc = path.join(LAYER_ROOT, 'hooks-src');
-  for (const f of fs.readdirSync(hooksSrc).filter(f => f.endsWith('.js')).sort()) {
-    ops.push(createOp(path.join(hooksSrc, f), path.join('hooks', f)));
+  if (!fs.existsSync(hooksSrc)) return { ops, hooksJson: serialize(doc) };
+  for (const name of fs.readdirSync(hooksSrc).filter(file => file.endsWith('.js')).sort()) {
+    ops.push(createOp(path.join(hooksSrc, name), path.join('hooks', name)));
   }
-  const hooksJson = serialize(generateHooksJson(hookMap));
-  return { ops, hooksJson };
+  return { ops, hooksJson: serialize(doc) };
 }
 
 // ---------------------------------------------------------------------------
@@ -667,6 +670,8 @@ function build() {
     : `${JSON.stringify(mcpSelected, null, 2)}\n`;
   const manifest = { ...template };
   if (!mcpJson) delete manifest.mcpServers;
+  // Empty entries: omit the field so the host does not autodiscover hooks/hooks.json.
+  if (!hooks.hooksJson) delete manifest.hooks;
 
   // static files
   const staticOps = [
@@ -679,7 +684,7 @@ function build() {
   const allOps = [...rules.ops, ...agents.ops, ...skills.ops, ...contexts.ops, ...commands.ops, ...hooks.ops, ...scripts.ops, ...staticOps]
     .sort((a, b) => a.destRel.localeCompare(b.destRel));
 
-  // write
+  // Replace the bundle so a previous hooks/hooks.json cannot survive an empty entries map.
   fs.rmSync(OUT_ROOT, { recursive: true, force: true });
   fs.mkdirSync(OUT_ROOT, { recursive: true });
   let bytes = 0;
@@ -697,12 +702,14 @@ function build() {
     bytes += Buffer.byteLength(content);
   };
   writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
+  if (hooks.hooksJson) writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
   if (mcpJson) writeRaw('mcp.json', mcpJson);
 
-  const totalFiles = allOps.length + (mcpJson ? 3 : 2);
-  const hookEvents = new Set((hookMap.probes || []).map(p => p.event)).size;
-  const hookEntries = (hookMap.probes || []).length * 2 + (hookMap.entries || []).length;
+  const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (mcpJson ? 1 : 0);
+  const totalFiles = allOps.length + rawFiles;
+  const hookList = hookMap.entries || [];
+  const hookEvents = new Set(hookList.map(item => item.event)).size;
+  const hookEntries = hookList.length;
 
   const platformDirsPresent = Object.keys(exclusions.platformDirs)
     .filter(d => fs.existsSync(path.join(REPO_ROOT, d)))

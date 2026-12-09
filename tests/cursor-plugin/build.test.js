@@ -8,7 +8,6 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeRequireGaps } = require('../../scripts/cursor-plugin/build');
@@ -18,7 +17,6 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const RUN_JS = path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src', 'run.js');
-const PROBE_JS = path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src', 'probe.js');
 
 function runNode(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -110,11 +108,11 @@ function runTests() {
     assert.strictEqual(report.counts.commands.total, 110);
   });
 
-  t('report: scripts closure stays under 200 files, hooks 4 events x 2 forms', () => {
+  t('report: scripts closure stays under 200 files, no hook entries yet', () => {
     assert.ok(report.counts.scripts > 0, 'closure empty');
     assert.ok(report.counts.scripts < 200, `closure too big: ${report.counts.scripts}`);
-    assert.strictEqual(report.counts.hooks.events, 4);
-    assert.strictEqual(report.counts.hooks.entries, 8);
+    assert.strictEqual(report.counts.hooks.events, 0);
+    assert.strictEqual(report.counts.hooks.entries, 0);
   });
 
   t('report: orchestration override recorded, exclusions recorded', () => {
@@ -156,7 +154,7 @@ function runTests() {
   t('plugin.json: kebab name, relative existing paths, agents model inherit', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
     assert.ok(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name), `bad name ${manifest.name}`);
-    for (const key of ['rules', 'agents', 'skills', 'commands', 'hooks']) {
+    for (const key of ['rules', 'agents', 'skills', 'commands']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
       assert.ok(!path.isAbsolute(v) && !v.split(/[\\/]/).includes('..'), `${key} not relative: ${v}`);
@@ -201,19 +199,26 @@ function runTests() {
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'LICENSE')));
   });
 
-  // 7. hooks.json shape + --check
-  t('hooks.json: 4 events x 2 command forms; generate-hooks --check OK', () => {
-    const hooks = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'hooks', 'hooks.json'), 'utf8'));
-    for (const event of ['sessionStart', 'preToolUse', 'stop', 'subagentStop']) {
-      assert.ok(Array.isArray(hooks.hooks[event]), `missing event ${event}`);
-      assert.strictEqual(hooks.hooks[event].length, 2, `${event} must have both forms`);
-      const [a, b] = hooks.hooks[event];
-      assert.ok(a.command.includes('-e'), 'form A must use node -e');
-      assert.ok(b.command.startsWith('node ./hooks/'), 'form B must use node ./hooks/');
-    }
-    assert.strictEqual(hooks.hooks.preToolUse[0].matcher, '*');
-    const r = runNode([path.join('scripts', 'cursor-plugin', 'generate-hooks.js'), '--check']);
-    assert.strictEqual(r.status, 0, `--check failed:\n${r.stderr}\n${r.stdout}`);
+  // 7. empty entries ship no hooks
+  t('empty entries: no probe.js, hooks.json, or manifest hooks field', () => {
+    const hookMap = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'hook-map.json'), 'utf8'));
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(hookMap, 'probes'), false);
+    assert.deepStrictEqual(hookMap.entries, []);
+    assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src', 'probe.js')));
+    assert.ok(fs.existsSync(RUN_JS), 'run.js stays in hooks-src for phase 6');
+
+    const manifestPath = path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest, 'hooks'), false);
+
+    const bundled = listRel(OUT_ROOT);
+    assert.ok(!bundled.includes('hooks/hooks.json'), 'hooks/hooks.json must not be shipped');
+    assert.ok(!bundled.includes('hooks/probe.js'), 'probe.js must not be in the bundle');
+    assert.ok(!bundled.includes('hooks/run.js'), 'run.js is copied only when entries exist');
+    assert.ok(!bundled.some(rel => rel.endsWith('/probe.js') || rel === 'probe.js'));
+
+    const check = runNode([path.join('scripts', 'cursor-plugin', 'generate-hooks.js'), '--check']);
+    assert.strictEqual(check.status, 0, `--check failed:\n${check.stderr}\n${check.stdout}`);
   });
 
   // 8. run.js event resolution in both argv forms
@@ -230,27 +235,6 @@ function runTests() {
     assert.strictEqual(formB.status, 0, `run.js form B failed: ${formB.stderr}`);
     const formA = runNode(['-e', `require(${JSON.stringify(RUN_JS.replace(/\\/g, '/'))})`, 'stop'], { input: '{}' });
     assert.strictEqual(formA.status, 0, `run.js form A failed: ${formA.stderr}`);
-  });
-
-  // 9. probe.js logs both command forms
-  t('probe.js logs event/argv/cwd/env for both forms, exit 0', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-probe-'));
-    const env = { ECC_PROBE_HOME: home, CURSOR_PLUGIN_ROOT: 'X:\\plugin', CURSOR_PROJECT_DIR: 'Y:\\proj' };
-    const payload = JSON.stringify({ workspace_roots: ['Y:\\proj'], hook_event_name: 'stop' });
-
-    const rB = runNode([PROBE_JS, 'stop'], { env, input: payload });
-    assert.strictEqual(rB.status, 0, `probe form B failed: ${rB.stderr}`);
-    const rA = runNode(['-e', `require(${JSON.stringify(PROBE_JS.replace(/\\/g, '/'))})`, 'sessionStart'], { env, input: payload });
-    assert.strictEqual(rA.status, 0, `probe form A failed: ${rA.stderr}`);
-
-    const log = fs.readFileSync(path.join(home, '.cursor', 'ecc', 'probe.log'), 'utf8').trim().split('\n').map(JSON.parse);
-    const byForm = Object.fromEntries(log.map(r => [r.argvForm, r]));
-    assert.ok(byForm.B && byForm.A, `both forms must log, got: ${log.map(r => r.argvForm)}`);
-    assert.strictEqual(byForm.B.event, 'stop');
-    assert.strictEqual(byForm.A.event, 'sessionStart');
-    assert.strictEqual(byForm.A.env.CURSOR_PLUGIN_ROOT, 'X:\\plugin');
-    assert.deepStrictEqual(byForm.B.payload.workspace_roots, ['Y:\\proj']);
-    fs.rmSync(home, { recursive: true, force: true });
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

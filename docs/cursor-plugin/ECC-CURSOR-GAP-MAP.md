@@ -203,7 +203,7 @@ _По официальной документации, скачанной 19.11.
 | Stop | stop (cwd = workspace) | check-console-log, cost-tracker, evaluate-session, format-typecheck, session-end | hookify (stop), plan-canvas-pending, desktop-notify | followup_message, loop_limit |
 | SessionEnd | sessionEnd | session:end:marker | — | ок |
 
-В плагине каждая запись hooks.json вызывает одну точку входа run.js с именем события. Путь к плагину run.js берёт из CURSOR_PLUGIN_ROOT, а не из cwd: у stop и subagentStop cwd — корень workspace. Для старых скриптов ECC run.js выставляет CLAUDE_PLUGIN_ROOT и ECC_PLUGIN_ROOT, поэтому scripts/hooks можно переиспользовать без правок. Из scripts/lib только Claude-хуками используются 20 модулей, в том числе весь gateguard-\*, hook-flags и windows-bash.
+В плагине каждая запись hooks.json вызывает одну точку входа run.js с именем события. Путь к плагину run.js берёт из CURSOR_PLUGIN_ROOT, а не из cwd: у stop и subagentStop cwd — корень workspace. Для старых скриптов ECC run.js выставляет CLAUDE_PLUGIN_ROOT и ECC_PLUGIN_ROOT, поэтому scripts/hooks можно переиспользовать без правок. Из scripts/lib только Claude-хуками используются 20 модулей, в том числе весь gateguard-\*, hook-flags и windows-bash. Пробы фазы 1 сняты после проверки (2026-12-09): пока `entries` пуст, бандл не содержит `hooks/hooks.json` и поле `hooks`.
 
 ## Карта зависимостей
 
@@ -390,6 +390,8 @@ build/cursor-plugin/ecc-cursor/             результат сборки (bui
 ├── .cursor-plugin/marketplace.json         plugins: [{ name: "ecc-cursor", source: "./ecc-cursor" }]
 └── ecc-cursor/                             копия сборки
 ```
+
+Пробы сняты после проверки (2026-12-09): `probe.js` удалён, массив `probes` снят. Пока `entries` пуст, бандл не содержит `hooks/hooks.json` и поле `hooks`. История фазы 1 и выводы проверки ниже не переписывались.
 
 1. **Сборка вместо установки.** build.js берёт профиль full из manifests/install-profiles.json, применяет трансформы и кладёт готовый плагин в build/cursor-plugin/ecc-cursor/. Переиспользуются agent-ir.js и логика имён из cursor-project.js; upstream-файлы не меняются.
 2. **Явные пути в манифесте.** plugin.json перечисляет rules, agents, skills, commands, hooks. Тогда Cursor не будет сканировать папки по умолчанию.

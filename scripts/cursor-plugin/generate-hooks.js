@@ -5,12 +5,14 @@
  * Generates hooks/hooks.json of the ecc-cursor plugin from
  * cursor-plugin/maps/hook-map.json.
  *
- * Phase 1: probe entries only - 4 events x 2 command forms (A: cwd/shell
- * independent `node -e require(...)`; B: `node ./hooks/probe.js`). Phase 6
- * adds the full behavioral map (hook-id -> Cursor event -> dispatcher run.js).
+ * entries drive the file. An empty entries array means the plugin ships no
+ * hooks: this script does not write hooks.json, and the build omits the
+ * manifest hooks field. Phase 6 fills entries and dispatches each one through
+ * run.js with command form A.
  *
  * Idempotent: output depends only on hook-map.json. `--check` regenerates in
- * memory and fails (exit 1) if the built file differs; used in CI.
+ * memory and fails (exit 1) if the built file differs; used in CI. When
+ * entries are empty, `--check` passes only if hooks.json is absent.
  */
 
 const fs = require('fs');
@@ -28,37 +30,23 @@ function renderCommand(template, entry, event) {
   return template.split('{entry}').join(entry).split('{event}').join(event);
 }
 
-function generateHooksJson(hookMap) {
-  const hooks = {};
-  const addEntry = (event, entry) => {
-    if (!hooks[event]) hooks[event] = [];
-    hooks[event].push(entry);
+function entryRecord(hookMap, item) {
+  const record = {
+    command: renderCommand(hookMap.commandForms.A.template, 'run.js', item.event),
+    event: item.event,
+    description: item.description || item.id,
   };
+  if (!item.matcher) return record;
+  return { ...record, matcher: item.matcher };
+}
 
-  for (const probe of hookMap.probes || []) {
-    for (const formName of ['A', 'B']) {
-      const form = hookMap.commandForms[formName];
-      const entry = {
-        command: renderCommand(form.template, probe.entry, probe.event),
-        event: probe.event,
-        description: `ECC probe ${probe.id} (form ${formName})`,
-      };
-      if (probe.matcher) entry.matcher = probe.matcher;
-      addEntry(probe.event, entry);
-    }
-  }
-
-  // Phase 6: behavioral entries dispatch through run.js (command form A).
-  for (const item of hookMap.entries || []) {
-    const entry = {
-      command: renderCommand(hookMap.commandForms.A.template, 'run.js', item.event),
-      event: item.event,
-      description: item.description || item.id,
-    };
-    if (item.matcher) entry.matcher = item.matcher;
-    addEntry(item.event, entry);
-  }
-
+function generateHooksJson(hookMap) {
+  const items = Array.isArray(hookMap.entries) ? hookMap.entries : [];
+  if (items.length === 0) return null;
+  const hooks = items.reduce((acc, item) => {
+    const prev = acc[item.event] || [];
+    return { ...acc, [item.event]: [...prev, entryRecord(hookMap, item)] };
+  }, {});
   return { version: 1, hooks };
 }
 
@@ -68,19 +56,31 @@ function serialize(doc) {
 
 function writeHooksJson(outPath = OUT_PATH) {
   const doc = generateHooksJson(loadHookMap());
+  if (!doc) {
+    if (fs.existsSync(outPath)) fs.rmSync(outPath);
+    return null;
+  }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, serialize(doc), 'utf8');
   return doc;
 }
 
 function checkHooksJson(outPath = OUT_PATH) {
-  const expected = serialize(generateHooksJson(loadHookMap()));
+  const doc = generateHooksJson(loadHookMap());
+  const rel = path.relative(REPO_ROOT, outPath);
+  if (!doc) {
+    if (fs.existsSync(outPath)) {
+      return { ok: false, reason: `${rel} exists but hook-map entries are empty (re-run build)` };
+    }
+    return { ok: true, omitted: true };
+  }
+  const expected = serialize(doc);
   if (!fs.existsSync(outPath)) {
-    return { ok: false, reason: `missing ${path.relative(REPO_ROOT, outPath)} (run build first)` };
+    return { ok: false, reason: `missing ${rel} (run build first)` };
   }
   const actual = fs.readFileSync(outPath, 'utf8');
   if (actual !== expected) {
-    return { ok: false, reason: `${path.relative(REPO_ROOT, outPath)} differs from cursor-plugin/maps/hook-map.json (re-run build)` };
+    return { ok: false, reason: `${rel} differs from cursor-plugin/maps/hook-map.json (re-run build)` };
   }
   return { ok: true };
 }
@@ -93,13 +93,28 @@ if (require.main === module) {
       console.error(`generate-hooks --check FAILED: ${result.reason}`);
       process.exit(1);
     }
-    console.log('generate-hooks --check OK (hooks.json matches hook-map.json)');
+    const message = result.omitted
+      ? 'generate-hooks --check OK (no hooks.json; entries empty)'
+      : 'generate-hooks --check OK (hooks.json matches hook-map.json)';
+    console.log(message);
   } else {
     const doc = writeHooksJson();
-    const events = Object.keys(doc.hooks).sort();
-    const total = events.reduce((n, e) => n + doc.hooks[e].length, 0);
-    console.log(`hooks.json written: ${events.length} events, ${total} entries -> ${path.relative(REPO_ROOT, OUT_PATH)}`);
+    if (!doc) {
+      console.log('hooks.json omitted: hook-map entries are empty');
+    } else {
+      const events = Object.keys(doc.hooks).sort();
+      const total = events.reduce((count, event) => count + doc.hooks[event].length, 0);
+      console.log(`hooks.json written: ${events.length} events, ${total} entries -> ${path.relative(REPO_ROOT, OUT_PATH)}`);
+    }
   }
 }
 
-module.exports = { generateHooksJson, loadHookMap, writeHooksJson, checkHooksJson, serialize, OUT_PATH, HOOK_MAP_PATH };
+module.exports = {
+  generateHooksJson,
+  loadHookMap,
+  writeHooksJson,
+  checkHooksJson,
+  serialize,
+  OUT_PATH,
+  HOOK_MAP_PATH,
+};

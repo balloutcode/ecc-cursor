@@ -1,7 +1,7 @@
 {
   "version": 1,
   "phase": 1,
-  "comment": "Hook map for generate-hooks.js. Phase 1 carries probe entries only (4 events x 2 command forms) to verify hook mechanics on Windows. The full behavioral map (36+ ids) lands in phase 6; entries then move from 'probes' to 'entries' with hook-id -> Cursor event -> status per PLAN.md section 5.",
+  "comment": "Hook map for generate-hooks.js. Phase-1 probes were removed after Windows verification; the findings stay in PLAN.md section 5 and VERIFY.md. entries stays empty until phase 6, when behavioral hook-ids land here (hook-id -> Cursor event -> status) and dispatch through run.js with command form A. An empty entries array means the plugin ships no hooks: no hooks/hooks.json and no hooks field in the manifest.",
   "commandForms": {
     "A": {
       "template": "node -e \"require(require('path').join(process.env.CURSOR_PLUGIN_ROOT,'hooks','{entry}'))\" {event}",
@@ -12,29 +12,5 @@
       "note": "relies on cwd = plugin folder; event arrives as process.argv[2]. Not suitable for stop/subagentStop (cwd = workspace root)."
     }
   },
-  "probes": [
-    {
-      "id": "probe:session-start",
-      "event": "sessionStart",
-      "entry": "probe.js"
-    },
-    {
-      "id": "probe:pre-tool-use",
-      "event": "preToolUse",
-      "entry": "probe.js",
-      "matcher": "*",
-      "verified": "19.11.2026 probe.log: matcher '*' fires on preToolUse (tool_name Read). Matchers per GAP-MAP: Shell|Read|Write|Grep|Delete|Task|MCP:<tool>."
-    },
-    {
-      "id": "probe:stop",
-      "event": "stop",
-      "entry": "probe.js"
-    },
-    {
-      "id": "probe:subagent-stop",
-      "event": "subagentStop",
-      "entry": "probe.js"
-    }
-  ],
   "entries": []
 }
