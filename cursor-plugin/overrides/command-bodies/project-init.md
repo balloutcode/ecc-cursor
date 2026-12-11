@@ -18,7 +18,7 @@ Read the project root and note stack evidence from:
 
 1. Name the stacks you found and the files that show them.
 2. Suggest the smallest set of plugin skills, rules, and commands that fit those stacks.
-3. If `.claude/settings.local.json` or `.cursor/` already exists, read it and say what you would keep.
+3. Read `.cursor/hooks.json` when it exists and say what you would keep. A legacy Claude Code settings.local.json is only a migration source from an older install. Do not treat it as Grok Build configuration.
 4. Do not create or replace a project guidance file. Do not choose a harness by default.
 5. Wait for approval before changing any project file.
 

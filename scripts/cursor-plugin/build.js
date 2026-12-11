@@ -45,6 +45,7 @@ const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
+const { scanClaudeBundle } = require('../lib/cursor-plugin/claude-bundle-scan');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -622,6 +623,12 @@ function build() {
 
   const ruleRefs = R.createRuleRefTransform(R.listRuleNamespaces(REPO_ROOT));
   const pathMap = S.loadPathMap(REPO_ROOT);
+  for (const rule of pathMap.scriptRewrites || []) {
+    if (!rule.file || !rule.file.startsWith('skills/')) continue;
+    const abs = path.join(REPO_ROOT, rule.file);
+    const raw = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+    if (!raw.includes(rule.match)) warnings.push(`script rewrite '${rule.id}' did not match ${rule.file}`);
+  }
   const rules = collectRules(warnings, agentRefs);
   const agents = collectAgents(warnings, ruleRefs, agentRefs, nameMap, pathMap.agentOverrides);
 
@@ -671,6 +678,7 @@ function build() {
     }
   }
   for (const op of hooks.ops) seedFiles.add(op.srcAbs);
+  seedFiles.add(path.join(REPO_ROOT, 'scripts', 'loop-status.js'));
   const seedList = [...seedFiles]
     .map(f => T.toPosix(path.relative(REPO_ROOT, f)))
     .sort();
@@ -732,6 +740,9 @@ function build() {
   writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   if (hooks.hooksJson) writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
   if (mcpJson) writeRaw('mcp.json', mcpJson);
+
+  const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
+  warnings.push(...claudeScan.warnings);
 
   const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (mcpJson ? 1 : 0);
   const totalFiles = allOps.length + rawFiles;

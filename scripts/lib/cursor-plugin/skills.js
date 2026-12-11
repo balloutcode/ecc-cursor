@@ -225,11 +225,23 @@ const SKILL_CODE_EXTS = new Set(['.sh', '.py', '.mjs', '.js', '.cjs', '.json']);
  * `codeReplace` (a concrete ~/.cursor/ecc path) instead of the prose
  * `<ECC_AGENT_DATA_HOME>` placeholder, which shell and Python do not expand.
  */
+function applyListedRewrites(content, rewrites) {
+  return (rewrites || []).reduce((out, rule) => {
+    if (!rule || !rule.match || !out.includes(rule.match)) return out;
+    return out.split(rule.match).join(rule.replace);
+  }, content);
+}
+
 function createSkillCodeRewriter({ pathMap, builtSkills }) {
   const rules = compilePathRules(pathMap, builtSkills);
   const allowlist = pathMap.claudeAllowlist || {};
-  return function rewriteSkillCode(content, { skillName }) {
-    const lines = String(content).split('\n');
+  const rewrites = pathMap.scriptRewrites || [];
+  return function rewriteSkillCode(content, ctx = {}) {
+    const skillName = ctx.skillName;
+    const rel = String(ctx.rel || '').split('\\').join('/');
+    const repoRel = rel ? `skills/${skillName}/${rel}` : '';
+    const fileRewrites = rewrites.filter(rule => rule.file === repoRel);
+    const lines = applyListedRewrites(String(content), fileRewrites).split('\n');
     for (let i = 0; i < lines.length; i += 1) {
       if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
       lines[i] = applyPathRulesToLine(lines[i], rules, { code: true }).out;
@@ -260,9 +272,9 @@ function applyToolTokens(line) {
 
 function lineSkippedByAllowlist(allowlist, componentName, line) {
   const entry = allowlist && allowlist[componentName];
-  if (!entry) return false;
-  if (entry.patterns.includes('*')) return true;
-  return entry.patterns.some(pattern => line.includes(pattern));
+  if (!entry || !Array.isArray(entry.patterns)) return false;
+  // A "*" pattern is not a mask. It does not skip the rest of the file.
+  return entry.patterns.some(pattern => pattern && pattern !== '*' && line.includes(pattern));
 }
 
 /**
@@ -300,9 +312,17 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
       argumentsRewritten: 0,
     };
 
-    // 1. frontmatter
-    const parts = T.splitFrontmatter(content);
-    let body = parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content;
+    // 1. per-skill literal overrides on the whole file, including description
+    let source = content;
+    for (const ov of overridesBySkill.get(skillName) || []) {
+      const res = applyLiteral(source, ov.match, ov.replace);
+      source = res.content;
+      meta.overridesApplied += res.count;
+    }
+
+    // 2. frontmatter, then the same path rules as the body
+    const parts = T.splitFrontmatter(source);
+    let body = parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : source;
     let frontmatter = parts.frontmatter;
     let allowedTools = null;
     if (frontmatter !== null && frontmatter !== undefined) {
@@ -313,13 +333,14 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
       allowedTools = clean.allowedTools;
       meta.allowedToolsRestated = Boolean(allowedTools);
       meta.pathsAdded = skillPaths.length;
-    }
-
-    // 2. per-skill literal overrides (before the global rules)
-    for (const ov of overridesBySkill.get(skillName) || []) {
-      const res = applyLiteral(body, ov.match, ov.replace);
-      body = res.content;
-      meta.overridesApplied += res.count;
+      const fmLines = frontmatter.split('\n');
+      for (let i = 0; i < fmLines.length; i += 1) {
+        if (lineSkippedByAllowlist(allowlist, skillName, fmLines[i])) continue;
+        const rewritten = applyPathRulesToLine(fmLines[i], rules);
+        meta.pathRewrites += rewritten.replacements;
+        fmLines[i] = rewritten.out;
+      }
+      frontmatter = fmLines.join('\n');
     }
 
     // 3. ordered path rules + tool tokens, line-wise with allowlist skips

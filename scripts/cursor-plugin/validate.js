@@ -79,7 +79,8 @@ function validateManifest() {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
   }
   for (const key of authorKeyErrors(manifest.author)) {
-    fail(`plugin.json ${key} is not allowed (author permits only name and email)`);
+    if (key === 'author.name') fail('plugin.json author.name is required');
+    else fail(`plugin.json ${key} is not allowed (author permits only name and email)`);
   }
   for (const key of ['rules', 'agents', 'skills', 'commands']) {
     assertManifestPath(manifest, key);
@@ -243,14 +244,18 @@ function undeclaredMcpVariables(mcp, manifest) {
 function authorKeyErrors(author) {
   if (author == null) return [];
   if (typeof author !== 'object' || Array.isArray(author)) return ['author'];
-  return Object.keys(author).filter(key => !AUTHOR_KEYS.has(key)).map(key => `author.${key}`);
+  const errors = Object.keys(author).filter(key => !AUTHOR_KEYS.has(key)).map(key => `author.${key}`);
+  if (typeof author.name !== 'string' || author.name.trim() === '') errors.push('author.name');
+  return errors;
 }
 
 function hookEntryKeyErrors(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return ['hook entry must be an object'];
-  return Object.keys(entry)
+  const errors = Object.keys(entry)
     .filter(key => !HOOK_ENTRY_KEYS.has(key))
     .map(key => `disallowed key '${key}'`);
+  if (typeof entry.command !== 'string' || entry.command.trim() === '') errors.push('missing command');
+  return errors;
 }
 
 function validateHooksFile() {

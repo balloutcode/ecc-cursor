@@ -446,7 +446,7 @@ function runTests() {
       assert.ok(!text.includes(')")""'), `${name} instinct resolver has a doubled quote`);
     }
     const status = read('instinct-status');
-    assert.ok(status.includes('legacy `~/.claude/skills/continuous-learning-v2/`'), 'legacy skill warning was rewritten');
+    assert.ok(!status.includes('~/.claude/skills/continuous-learning-v2/'), 'legacy skill warning was kept');
     assert.ok(status.includes('`ECC_PLUGIN_ROOT`'), 'instinct-status prose still says CLAUDE_PLUGIN_ROOT');
     assert.ok(!status.includes('CLAUDE_PLUGIN_ROOT'), 'instinct-status still names CLAUDE_PLUGIN_ROOT');
     assert.ok(status.includes('~/.local/share/ecc-homunculus/projects/'), 'instinct-status store was not aligned');
@@ -499,10 +499,15 @@ function runTests() {
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
     const init = read('project-init');
     const loop = read('loop-status');
-    assert.ok(loop.includes('`~/.cursor/ecc/projects/**`'), 'loop-status projects path was not retargeted');
+    assert.ok(loop.includes('node scripts/loop-status.js'), 'loop-status does not name the bundled script');
+    assert.ok(loop.includes("path.join(getClaudeDir(), 'projects')"), 'loop-status does not describe getClaudeDir()');
+    assert.ok(loop.includes('resolveAgentDataHome()'), 'loop-status does not name the resolver');
     assert.ok(loop.includes('~/.cursor/ecc/loops'), 'loop-status loops path was not retargeted');
     assert.ok(!loop.includes('.claude/'), 'loop-status still names .claude/');
     assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status used an unexplained placeholder');
+    const loopScript = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'loop-status.js'), 'utf8');
+    assert.ok(loopScript.includes("path.join(getClaudeDir(), 'projects')"), 'bundled loop-status does not call getClaudeDir()');
+    assert.ok(!loopScript.includes("'.claude'"), 'bundled loop-status still joins .claude');
     const cost = read('cost-report');
     assert.ok(cost.includes('costs.jsonl inside the agent data home from resolveAgentDataHome()'), 'cost-report prose does not name the resolver');
     assert.ok(cost.includes('CURSOR_VERSION') && cost.includes('~/.cursor/ecc') && cost.includes('~/.claude'), 'cost-report prose does not describe resolveAgentDataHome');
@@ -514,8 +519,9 @@ function runTests() {
       if (!text.includes('<ECC_AGENT_DATA_HOME>')) continue;
       assert.ok(text.includes('process.env.ECC_AGENT_DATA_HOME') && text.includes('~/.cursor/ecc'), `${path.basename(file)} has an unexplained agent-data placeholder`);
     }
-    assert.ok(init.includes('.claude/settings.local.json'), 'project-init lost the Claude local settings file');
-    assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
+    assert.ok(init.includes('.cursor/hooks.json'), 'project-init does not read .cursor/hooks.json');
+    assert.ok(init.includes('only a migration source'), 'project-init does not treat the legacy settings file as migration-only');
+    assert.ok(!init.includes('.claude/'), 'project-init still names a .claude/ path');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
     assert.ok(!init.includes('exact dry-run command') && !init.includes('exact apply command'), 'project-init still asks for an installer command');
     for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target']) {

@@ -163,6 +163,9 @@ function runTests() {
     assert.deepStrictEqual(authorKeyErrors(manifest.author), []);
     assert.deepStrictEqual(authorKeyErrors({ name: 'a', url: 'https://example.com' }), ['author.url']);
     assert.deepStrictEqual(authorKeyErrors({ name: 'a', email: 'a@example.com' }), []);
+    assert.deepStrictEqual(authorKeyErrors({ email: 'a@example.com' }), ['author.name']);
+    assert.deepStrictEqual(authorKeyErrors({ name: '   ' }), ['author.name']);
+    assert.deepStrictEqual(authorKeyErrors({}), ['author.name']);
     for (const key of ['rules', 'agents', 'skills', 'commands']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
@@ -293,6 +296,8 @@ function runTests() {
       }
     }
     assert.deepStrictEqual(hookEntryKeyErrors({ command: 'node run.js', event: 'stop', description: 'x' }).sort(), ["disallowed key 'description'", "disallowed key 'event'"]);
+    assert.deepStrictEqual(hookEntryKeyErrors({ timeout: 5 }), ['missing command']);
+    assert.deepStrictEqual(hookEntryKeyErrors({ command: '   ' }), ['missing command']);
   });
 
   // 8. run.js event resolution in both argv forms

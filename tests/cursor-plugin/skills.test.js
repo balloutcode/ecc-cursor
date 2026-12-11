@@ -117,13 +117,13 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 322 upstream skills, 68 lang skills with paths, 35 path rules, 12 allowlisted', () => {
+  t('report.skills: 322 upstream skills, 68 lang skills with paths, 38 path rules, 1 allowlisted', () => {
     assert.strictEqual(report.skills.total, 322);
     assert.strictEqual(report.counts.skills, 325); // 322 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 35);
-    assert.strictEqual(report.skills.allowlisted.length, 12);
+    assert.strictEqual(report.skills.pathMapRules, 38);
+    assert.strictEqual(report.skills.allowlisted.length, 1);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
     assert.ok(report.skills.agentRefsRenamed > 0, 'no agent refs renamed');
@@ -181,7 +181,8 @@ function runTests() {
         lines.forEach((line, i) => {
           if (!line.includes('.claude/')) return;
           const entry = allowlist[name];
-          const ok = entry && (entry.patterns.includes('*') || entry.patterns.some(p => line.includes(p)));
+          assert.ok(!entry || !entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
+          const ok = entry && entry.patterns.some(p => p !== '*' && line.includes(p));
           const rel = path.relative(path.join(builtSkillsRoot, name), file);
           assert.ok(ok, `.claude/ outside allowlist: ${name}/${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
         });
@@ -195,12 +196,9 @@ function runTests() {
       const skillDir = path.join(builtSkillsRoot, name);
       assert.ok(fs.existsSync(path.join(skillDir, 'SKILL.md')), `allowlisted skill not in build: ${name}`);
       const content = walkText(skillDir).map(file => fs.readFileSync(file, 'utf8')).join('\n');
-      if (entry.patterns.includes('*')) {
-        assert.ok(content.includes('.claude/'), `allowlist stale for ${name}: no .claude/ left (drop the entry)`);
-      } else {
-        for (const p of entry.patterns) {
-          assert.ok(content.includes(p), `allowlist stale for ${name}: '${p}' not found`);
-        }
+      assert.ok(!entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
+      for (const p of entry.patterns) {
+        assert.ok(content.includes(p), `allowlist stale for ${name}: '${p}' not found`);
       }
     }
   });
