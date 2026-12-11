@@ -19,6 +19,7 @@ const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
 const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
+const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 const COLLISIONS = [
   'ecc-guide', 'issue-review', 'marketing-campaign', 'orch-add-feature', 'orch-build-mvp',
@@ -313,10 +314,11 @@ function runTests() {
       const stem = base.startsWith('ecc-') && COLLISIONS.includes(base.slice(4)) ? base.slice(4) : base;
       const lines = fs.readFileSync(file, 'utf8').split(/\n/);
       lines.forEach((line, i) => {
-        if (!line.includes('.claude/')) return;
+        if (!lineHasMarker(line)) return;
         const entry = allowlist[stem];
-        const ok = entry && (entry.patterns.includes('*') || entry.patterns.some(p => line.includes(p)));
-        assert.ok(ok, `.claude/ outside command allowlist: ${base}:${i + 1}: ${line.trim().slice(0, 120)}`);
+        const patterns = entry && entry.patterns ? entry.patterns : [];
+        const residual = stripAllowlisted(line, patterns.filter(p => p && p !== '*').map(contains => ({ contains })));
+        assert.ok(!lineHasMarker(residual), `.claude outside command allowlist: ${base}:${i + 1}: ${line.trim().slice(0, 120)}`);
       });
     }
     for (const [stem, entry] of Object.entries(allowlist)) {
@@ -488,7 +490,8 @@ function runTests() {
     assert.ok(!pm.includes('.claude/package-manager.json'), 'project package-manager path still says .claude/');
     assert.ok(!pm.includes('.ecc/package-manager.json'), 'project config became .ecc');
     assert.ok(pm.includes('~/.cursor/ecc/package-manager.json'), 'Cursor default global path missing');
-    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('CURSOR_PROJECT_DIR'), 'global resolution prose missing');
+    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('.cursor/ecc-agent-data.json') && pm.includes('~/.cursor/ecc'), 'global resolution prose missing');
+    assert.ok(!pm.includes('~/.claude') && !pm.includes('legacy config directory'), 'setup-pm still names a legacy directory');
     assert.ok(!pm.includes('<ECC_AGENT_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
     const astra = read('astra-review');
     assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
@@ -509,8 +512,9 @@ function runTests() {
     assert.ok(loopScript.includes("path.join(getClaudeDir(), 'projects')"), 'bundled loop-status does not call getClaudeDir()');
     assert.ok(!loopScript.includes("'.claude'"), 'bundled loop-status still joins .claude');
     const cost = read('cost-report');
-    assert.ok(cost.includes('costs.jsonl inside the agent data home from resolveAgentDataHome()'), 'cost-report prose does not name the resolver');
-    assert.ok(cost.includes('CURSOR_VERSION') && cost.includes('~/.cursor/ecc') && cost.includes('~/.claude'), 'cost-report prose does not describe resolveAgentDataHome');
+    assert.ok(cost.includes('~/.cursor/ecc/metrics/costs.jsonl'), 'cost-report prose does not name the Cursor cost log');
+    assert.ok(cost.includes('phase 6') && cost.includes('ECC_AGENT_DATA_HOME') && cost.includes('~/.cursor/ecc'), 'cost-report prose does not describe resolveAgentDataHome');
+    assert.ok(!cost.includes('~/.claude') && !cost.includes('legacy config directory'), 'cost-report still names a legacy directory');
     assert.ok(cost.includes('resolveAgentDataHome()'), 'cost-report snippet does not call the bundled resolver');
     assert.ok(!cost.includes('<ECC_AGENT_DATA_HOME>'), 'cost-report prose still uses an angle-bracket path');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');

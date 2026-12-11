@@ -331,7 +331,7 @@ function rewriteUnshippedCommandScripts(content) {
 
 function rewriteCostReportProse(content) {
   if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
-  const explained = 'costs.jsonl inside the agent data home from resolveAgentDataHome() (`ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `CLAUDE_CONFIG_DIR` or `~/.claude`)';
+  const explained = '`~/.cursor/ecc/metrics/costs.jsonl` after `stop:cost-tracker` is registered in phase 6. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`';
   return content
     .split('to\n`~/.claude/metrics/costs.jsonl`.')
     .join(`to ${explained}.`)

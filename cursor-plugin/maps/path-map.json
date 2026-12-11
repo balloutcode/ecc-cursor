@@ -3,6 +3,46 @@
   "comment": "Path map for the skill and command transforms. Ordered rewrite rules for Claude paths in markdown: first match per scan position wins (earlier rules consume text before later ones see it). A \"*\" allowlist pattern is not a mask. claudeAllowlist keeps only continuous-learning-v2 homunculus migration lines. examples: one fixture per rule, asserted by tests/cursor-plugin/skills.test.js. skillOverrides: per-skill literal rewrites applied BEFORE the global rules, including frontmatter descriptions.",
   "rules": [
     {
+      "id": "ecc-root-fallback",
+      "match": "${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "note": "ECC root is the plugin env, then the local ecc-cursor install. No Claude config directory. Before plugin-root-var, which would only rewrite the inner variable.",
+      "example": {
+        "in": "ECC_ROOT=\"${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}\"",
+        "out": "ECC_ROOT=\"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}\""
+      }
+    },
+    {
+      "id": "grok-headless",
+      "match": "claude -p",
+      "replace": "grok -p",
+      "note": "Headless Grok Build is grok -p \"...\" (https://docs.grok.com/build/cli/headless-scripting).",
+      "example": {
+        "in": "claude -p \"Implement the feature\"",
+        "out": "grok -p \"Implement the feature\""
+      }
+    },
+    {
+      "id": "grok-model-flag",
+      "match": "claude --model",
+      "replace": "grok --model",
+      "note": "Headless Grok Build selects a model with --model. Same docs as grok-headless.",
+      "example": {
+        "in": "grok-pending claude --model haiku",
+        "out": "grok-pending grok --model haiku"
+      }
+    },
+    {
+      "id": "user-claude-json",
+      "match": "~/.claude.json",
+      "replace": "~/.cursor/mcp.json",
+      "note": "User MCP config is ~/.cursor/mcp.json. Project MCP config is .cursor/mcp.json. See https://docs.grok.com/build/agents-window/mcp.",
+      "example": {
+        "in": "Add the server to `~/.claude.json`",
+        "out": "Add the server to `~/.cursor/mcp.json`"
+      }
+    },
+    {
       "id": "plugin-root-var",
       "match": "${CLAUDE_PLUGIN_ROOT}",
       "replace": "$ECC_PLUGIN_ROOT",
@@ -387,6 +427,56 @@
         "in": "artifacts under `.claude/work-state/`",
         "out": "artifacts under `.ecc/work-state/`"
       }
+    },
+    {
+      "id": "docs-host-code",
+      "match": "code.claude.com",
+      "replace": "docs.grok.com",
+      "note": "Claude Code doc hosts are not a Grok Build path. MCP-specific overrides replace the full URL first.",
+      "example": {
+        "in": "https://code.claude.com/docs/en/mcp",
+        "out": "https://docs.grok.com/docs/en/mcp"
+      }
+    },
+    {
+      "id": "docs-host-platform",
+      "match": "platform.claude.com",
+      "replace": "docs.grok.com",
+      "note": "Platform doc host. The bundled text must not keep a .claude substring.",
+      "example": {
+        "in": "https://platform.claude.com/docs/en/pricing",
+        "out": "https://docs.grok.com/docs/en/pricing"
+      }
+    },
+    {
+      "id": "claude-context-file",
+      "match": ".claude-context",
+      "replace": ".ecc-context",
+      "note": "Scratch context file in loop examples. Not a Claude config directory.",
+      "example": {
+        "in": "echo notes > .claude-context.md",
+        "out": "echo notes > .ecc-context.md"
+      }
+    },
+    {
+      "id": "claude-plugin-dir",
+      "match": ".claude-plugin",
+      "replace": ".cursor-plugin",
+      "note": "Plugin manifest directory in prose. The installed manifest is .cursor-plugin/plugin.json.",
+      "example": {
+        "in": "read .claude-plugin/plugin.json",
+        "out": "read .cursor-plugin/plugin.json"
+      }
+    },
+    {
+      "id": "grok-cli-word",
+      "match": "claude ",
+      "replace": "grok ",
+      "note": "Leftover claude CLI words become grok. Specific skill overrides run first and remove commands that are not headless grok -p.",
+      "example": {
+        "in": "note the claude invocation",
+        "out": "note the grok invocation"
+      }
     }
   ],
   "skillOverrides": {
@@ -482,6 +572,12 @@
         "match": "If the repository already uses Claude-specific local artifacts, the `.claude/tdd/` location is also acceptable.",
         "replace": "Prefer `.ecc/tdd/` when the project has no documentation directory of its own.",
         "note": "Phase-4 rewrote .claude/tdd/ to .ecc/tdd/, which made the Claude-specific sentence refer to the same path twice."
+      },
+      {
+        "id": "tdd-ecc-root",
+        "match": "   # Use the configured plugin root or standalone install (~/.claude or\n   # $CLAUDE_CONFIG_DIR). For a reviewed and explicitly authorized ECC checkout:\n   # export CLAUDE_PLUGIN_ROOT=\"/absolute/path/to/reviewed/ECC\"\n   ECC_ROOT=\"${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}\"\n   [ -f \"$ECC_ROOT/scripts/setup-package-manager.js\" ] || { echo \"ECC scripts not found in the selected root (set CLAUDE_PLUGIN_ROOT to an authorized ECC checkout)\" >&2; exit 1; }",
+        "replace": "   # Resolve the ECC root from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT, then the installed plugin.\n   ECC_ROOT=\"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}\"\n   [ -f \"$ECC_ROOT/scripts/setup-package-manager.js\" ] || { echo \"ECC scripts not found in the selected root (set ECC_PLUGIN_ROOT or CURSOR_PLUGIN_ROOT)\" >&2; exit 1; }",
+        "note": "The detector root is the plugin, not CLAUDE_CONFIG_DIR or a Claude home."
       }
     ],
     "gan-style-harness": [
@@ -510,14 +606,14 @@
       {
         "id": "ecc-guide-install-commands",
         "match": "### Install Guidance\n\nUse managed install paths:\n\n```bash\nnode scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --profile minimal --target claude --json\nnode scripts/install-apply.js --profile minimal --target claude --dry-run\n```\n\nFor specific skill installs:\n\n```bash\nnode scripts/install-plan.js --skills <skill-id> --target claude --json\nnode scripts/install-apply.js --skills <skill-id> --target claude --dry-run\n```",
-        "replace": "### Install Guidance\n\nThis plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window. Do not run a separate setup program to select skills.",
+        "replace": "### Install Guidance\n\nInstall or update the `ecc-cursor` plugin from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart Grok Build. Do not run a separate setup program to select skills.",
         "note": "install-plan.js and install-apply.js pull the excluded install-targets graph. The plugin updates through Customize or install-local."
       },
       {
         "id": "ecc-guide-harness-dirs",
         "match": "- `.claude/`, `.cursor/`, `.codex/`, `.gemini/`, `.opencode/`, `.codebuddy/`, `.joycode/`, or `.qwen/`",
-        "replace": "- `.cursor/`, `.codex/`, `.gemini/`, `.opencode/`, `.codebuddy/`, `.joycode/`, or `.qwen/`",
-        "note": "Troubleshooting no longer lists a Claude config directory as a harness surface."
+        "replace": "- `.cursor/`, `AGENTS.md`, and `~/.cursor/ecc`",
+        "note": "Troubleshooting looks at the Grok Build surfaces."
       }
     ],
     "unified-memory": [
@@ -578,6 +674,12 @@
         "match": "| 4 | Permissions | `permissions.allow` in `settings.json` / `settings.local.json` | Duplicate entries; specific entries already covered by a wildcard (e.g. `Bash(git push)` when `Bash(*)` is allowed); one-off grants from past experiments |",
         "replace": "| 4 | Hooks | `.cursor/hooks.json` and `~/.cursor/hooks.json` | Hook entries with no command, stale commands, or duplicates. There is no `permissions.allow` list. |",
         "note": "The permissions channel was a Claude settings schema."
+      },
+      {
+        "id": "gc-mcp-row",
+        "match": "| 5 | MCP servers | `~/.claude.json` or project `.mcp.json` | Servers that fail to connect; functional duplicates; long-unused |",
+        "replace": "| 5 | MCP servers | `~/.cursor/mcp.json` or project `.cursor/mcp.json` | Servers that fail to connect; functional duplicates; long-unused |",
+        "note": "MCP rows point at Grok Build mcp.json. See https://docs.grok.com/build/agents-window/mcp."
       }
     ],
     "strategic-compact": [
@@ -605,9 +707,15 @@
       },
       {
         "id": "ck-skill-dir",
-        "match": "Scripts live in the `commands/` directory next to this SKILL.md (for example\n`~/.claude/skills/ck/commands/` for a manual install, or the ck skill inside the ECC\nplugin). The commands below refer to the skill directory as `${CLAUDE_SKILL_DIR}`,\nwhich Claude Code fills in; in other hosts, replace it with the absolute path of the",
-        "replace": "Scripts live in the `commands/` directory next to this SKILL.md (for example\nthe `commands/` directory next to this skill inside the installed plugin). The commands below refer to the skill directory as `${CLAUDE_SKILL_DIR}`,\nwhich Claude Code fills in; in other hosts, replace it with the absolute path of the",
-        "note": "Manual Claude skill install path is not a Grok Build location."
+        "match": "Scripts live in the `commands/` directory next to this SKILL.md (for example\n`~/.claude/skills/ck/commands/` for a manual install, or the ck skill inside the ECC\nplugin). The commands below refer to the skill directory as `${CLAUDE_SKILL_DIR}`,\nwhich Claude Code fills in; in other hosts, replace it with the absolute path of the\ndirectory containing this SKILL.md. Run the scripts from the project directory; do not",
+        "replace": "Scripts live in the plugin at `${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/ck/commands/`.\nRun the scripts from the project directory; do not",
+        "note": "No host fills CLAUDE_SKILL_DIR. Commands use the plugin root."
+      },
+      {
+        "id": "ck-commands",
+        "match": "${CLAUDE_SKILL_DIR}/commands/",
+        "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/ck/commands/",
+        "note": "Every ck command script is addressed from the installed plugin."
       },
       {
         "id": "ck-session-start",
@@ -648,8 +756,8 @@
       {
         "id": "gg-worktrees",
         "match": "into a test. A leading `.claude/worktrees/<name>/` is stripped, since a\nworktree mirrors the project, but only when\n`<root>/.claude/worktrees/<name>/.git` exists; otherwise the path stays under\n`.claude`. On Windows-style paths (and any segment containing `::$`), trailing",
-        "replace": "into a test. A leading `.cursor/worktrees/<name>/` is stripped, since a\nworktree mirrors the project, but only when\n`<root>/.cursor/worktrees/<name>/.git` exists; otherwise the path stays under\n`.cursor`. GateGuard hook registration is phase 6 and is not active yet. On Windows-style paths (and any segment containing `::$`), trailing",
-        "note": "Worktree prefix in the shipped text matches the bundled detector strings, which name .cursor rather than a Claude directory."
+        "replace": "into a test. The detector is not connected until phase 6. On Windows-style paths (and any segment containing `::$`), trailing",
+        "note": "Until phase 6 the skill does not describe a worktree prefix. The detector is not connected."
       },
       {
         "id": "gg-instruction-dirs",
@@ -672,8 +780,8 @@
       {
         "id": "gg-phase6-note",
         "match": "### Same-turn sibling creation collapse",
-        "replace": "### Same-turn sibling collapse\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet. GateGuard detectors are not wired in this build.",
-        "note": "The skill must not imply the gate is already enforcing edits."
+        "replace": "### Same-turn sibling collapse\n\nThe detector is not connected until phase 6.",
+        "note": "Until phase 6 the skill only says the detector is not connected. No worktree prefix."
       }
     ],
     "security-scan": [
@@ -706,6 +814,30 @@
         "match": "### Initialize Secure Config\n\nScaffold a new secure `.claude/` configuration from scratch:\n\n```bash\nnpx ecc-agentshield init\n```\n\nCreates:\n- `settings.json` with scoped permissions and deny list\n- `CLAUDE.md` with security best practices\n- `mcp.json` placeholder",
         "replace": "### Initialize Secure Config\n\nAgentShield init does not create Grok Build configuration. It does not write `.cursor/hooks.json`, `.cursor/mcp.json`, `AGENTS.md`, or `~/.cursor/ecc`.\n\n```bash\nnpx ecc-agentshield init\n```\n\nDo not treat that command's output as this host's hooks, MCP, or project guidance.",
         "note": "init must not be described as creating the Grok Build config."
+      },
+      {
+        "id": "sec-title",
+        "match": "Audit your Claude Code configuration for security issues using [AgentShield](https://github.com/affaan-m/agentshield).",
+        "replace": "Audit your Grok Build configuration for security issues using [AgentShield](https://github.com/affaan-m/agentshield).",
+        "note": "The audit is the Grok Build configuration, not a Claude Code directory."
+      },
+      {
+        "id": "sec-table",
+        "match": "| `CLAUDE.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `settings.json` | Overly permissive allow lists, missing deny lists, dangerous bypass flags |\n| `mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `hooks/` | Command injection via interpolation, data exfiltration, silent error suppression |\n| `agents/*.md` | Unrestricted tool access, prompt injection surface, missing model specs |",
+        "replace": "| `AGENTS.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `.cursor/hooks.json` | Permissions and sandbox settings that are too broad, missing deny lists |\n| `.cursor/mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `agents/` | Unrestricted tool access, prompt injection surface |\n| `~/.cursor/ecc` | Agent data home permissions and cached state |",
+        "note": "The scan table names Grok Build files: hooks, MCP, AGENTS.md, agents/, and the agent data home."
+      },
+      {
+        "id": "sec-bash-star",
+        "match": "- `Bash(*)` in the allow list (unrestricted shell access)",
+        "replace": "- Unrestricted shell access in Grok Build permissions or sandbox settings",
+        "note": "Grok Build permissions and sandbox replace a Bash(*) allow entry."
+      },
+      {
+        "id": "sec-autorun",
+        "match": "- Auto-run instructions in CLAUDE.md (prompt injection vector)",
+        "replace": "- Auto-run instructions in AGENTS.md (prompt injection vector)",
+        "note": "Project guidance is AGENTS.md."
       }
     ],
     "workspace-surface-audit": [
@@ -722,6 +854,30 @@
         "match": "CLAUDE.md",
         "replace": "AGENTS.md",
         "note": "The agent-OS kernel is AGENTS.md. Command and MCP paths are rewritten by path-map rules."
+      },
+      {
+        "id": "aos-parallel",
+        "match": "For parallel execution, use Claude Code's background task capability or shell scripts that invoke Claude Code with specific agent contexts.",
+        "replace": "For parallel execution, launch Grok Build subagents.",
+        "note": "Parallel work is Grok Build subagents."
+      },
+      {
+        "id": "aos-commands",
+        "match": "Slash commands are markdown files in `.claude/commands/`. They define reusable workflows.",
+        "replace": "Slash commands are markdown files in `.cursor/commands/`. Discovering that directory is a Grok Build property. They define reusable workflows.",
+        "note": "`.cursor/commands/` discovery is a Grok Build property."
+      },
+      {
+        "id": "aos-activate",
+        "match": "Place command files in `.claude/commands/<command-name>.md`. Claude Code auto-discovers them. Users invoke them with `/<command-name>`.",
+        "replace": "Place command files in `.cursor/commands/<command-name>.md`. Discovering `.cursor/commands/` is a Grok Build property. Users invoke them with `/<command-name>`.",
+        "note": "Activation is Grok Build discovery of .cursor/commands/, not a Claude Code scan."
+      },
+      {
+        "id": "aos-systemd",
+        "match": "ExecStart=/usr/local/bin/claude --cwd /path/to/project --command /daily-sync",
+        "replace": "ExecStart=/usr/local/bin/grok --cwd /path/to/project -p \"/daily-sync\"",
+        "note": "The scheduled run is headless Grok Build (grok -p), with --cwd from the headless CLI."
       }
     ],
     "knowledge-ops": [
@@ -768,6 +924,12 @@
         "match": "| Memory System | Claude memory + MCP memory server | Built-in persistence + knowledge graph |",
         "replace": "| Memory System | `AGENTS.md` / `.cursor/rules`; automatic memory is phase 7 | Native guidance now, optional MCP graph |",
         "note": "The comparison table no longer promises Claude memory autoload."
+      },
+      {
+        "id": "aah-mcp-doc",
+        "match": "See [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp) for CLI registration and Windows `cmd /c npx` configuration.",
+        "replace": "See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp). Put the server in `~/.cursor/mcp.json` or the project's `.cursor/mcp.json`.",
+        "note": "MCP registration docs are Grok Build, not Claude Code."
       }
     ],
     "hookify-rules": [
@@ -796,6 +958,230 @@
         "match": "path.join(os.homedir(),\".claude\",\"metrics\",\"costs.jsonl\")",
         "replace": "path.join(require(path.join((process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT),\"scripts/lib/agent-data-home\")).resolveAgentDataHome(),\"metrics\",\"costs.jsonl\")",
         "note": "Same resolver as the one-line check."
+      },
+      {
+        "id": "cost-phase6",
+        "match": "# Cost Tracking\n\nUse this skill to analyze Claude Code cost and usage history from the metrics log\nthat ECC's `stop:cost-tracker` hook writes.\n\n## Where the data lives\n\nThe tracker appends one JSON object per session-stop to\n`~/.claude/metrics/costs.jsonl`.",
+        "replace": "# Cost Tracking\n\n`stop:cost-tracker` is not registered in this build. The log appears after that hook is registered in phase 6. Until then there is no cost log to summarize.\n\n## Where the data lives\n\nAfter phase 6, the tracker appends one JSON object per session-stop to\n`~/.cursor/ecc/metrics/costs.jsonl`.",
+        "note": "The cost log is not written until phase 6. The path is ~/.cursor/ecc/metrics/costs.jsonl."
+      },
+      {
+        "id": "cost-snapshots",
+        "match": "`~/.claude/metrics/cost-snapshots/`",
+        "replace": "`~/.cursor/ecc/metrics/cost-snapshots/`",
+        "note": "Snapshot cache uses the same Cursor agent data home as costs.jsonl."
+      }
+    ],
+    "token-card": [
+      {
+        "id": "token-card-source",
+        "match": "| Source | `~/.claude/metrics/costs.jsonl`, written by ECC's `stop:cost-tracker` hook | The agents' own session logs |",
+        "replace": "| Source | `~/.cursor/ecc/metrics/costs.jsonl` after `stop:cost-tracker` is registered in phase 6 | The agents' own session logs |",
+        "note": "The cost log is not present until the phase 6 hook is registered."
+      }
+    ],
+    "skill-stocktake": [
+      {
+        "id": "stocktake-quick-diff",
+        "match": "         ~/.claude/skills/skill-stocktake/results.json`",
+        "replace": "         ~/.cursor/ecc/skills/skill-stocktake/results.json`",
+        "note": "Executable quick-diff argument. Angle brackets would redirect stdin."
+      },
+      {
+        "id": "stocktake-save-eval",
+        "match": "         ~/.claude/skills/skill-stocktake/results.json <<< \"$EVAL_RESULTS\"`",
+        "replace": "         ~/.cursor/ecc/skills/skill-stocktake/results.json <<< \"$EVAL_RESULTS\"`",
+        "note": "Executable save-results argument."
+      },
+      {
+        "id": "stocktake-results-var",
+        "match": "RESULTS_JSON=~/.claude/skills/skill-stocktake/results.json",
+        "replace": "RESULTS_JSON=~/.cursor/ecc/skills/skill-stocktake/results.json",
+        "note": "Shell assignment inside the stocktake scripts. Prose cache mentions stay on the placeholder path."
+      },
+      {
+        "id": "stocktake-chunk",
+        "match": "  ~/.claude/skills/skill-stocktake/results.json <<< \"$CHUNK_RESULTS\"",
+        "replace": "  ~/.cursor/ecc/skills/skill-stocktake/results.json <<< \"$CHUNK_RESULTS\"",
+        "note": "Executable chunk save. Not a prose mention."
+      }
+    ],
+    "autonomous-loops": [
+      {
+        "id": "loops-ecc-root",
+        "match": "# Use the configured plugin root or standalone install (~/.claude or\n# $CLAUDE_CONFIG_DIR). For a reviewed and explicitly authorized ECC checkout:\n# export CLAUDE_PLUGIN_ROOT=\"/absolute/path/to/reviewed/ECC\"\nECC_ROOT=\"${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}\"\n[ -f \"$ECC_ROOT/scripts/claw.js\" ] || { echo \"ECC scripts not found in the selected root (set CLAUDE_PLUGIN_ROOT to an authorized ECC checkout)\" >&2; exit 1; }",
+        "replace": "# Resolve the ECC root from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT, then the installed plugin.\nECC_ROOT=\"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}\"\n[ -f \"$ECC_ROOT/scripts/claw.js\" ] || { echo \"ECC scripts not found in the selected root (set ECC_PLUGIN_ROOT or CURSOR_PLUGIN_ROOT)\" >&2; exit 1; }",
+        "note": "Same plugin-root chain as tdd-workflow. Headless calls are grok -p via the path rule."
+      },
+      {
+        "id": "loops-continuous",
+        "match": "continuous-claude",
+        "replace": "continuous-loop",
+        "note": "The external loop runner is not invoked as a claude CLI. The name in the bundle does not contain a claude command."
+      }
+    ],
+    "repo-scan": [
+      {
+        "id": "repo-scan-install",
+        "match": "REPO_SCAN_INSTALL_DIR=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/repo-scan\"",
+        "replace": "REPO_SCAN_INSTALL_DIR=\"$HOME/.cursor/skills/repo-scan\"",
+        "note": "repo-scan installs under ~/.cursor/skills, which Grok Build reads."
+      }
+    ],
+    "docker-patterns": [
+      {
+        "id": "docker-workspace",
+        "match": "outside `/workspace/project/.claude`",
+        "replace": "outside `/workspace/project/.cursor`",
+        "note": "The confined project directory in the harness example is .cursor."
+      }
+    ],
+    "configure-ecc": [
+      {
+        "id": "cfg-inventory",
+        "match": "```bash\nclaude plugin list --json\nclaude plugin marketplace list --json\n```",
+        "replace": "Open Customize → Plugins and look for the enabled `ecc-cursor` plugin.",
+        "note": "Inventory is the Grok Build plugin list, not a Claude Code plugin command."
+      },
+      {
+        "id": "cfg-preview-node",
+        "match": "node \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json",
+        "replace": "node scripts/cursor-plugin/install-local.js",
+        "note": "Preview is a local install of ecc-cursor, not --mode claude-plugin."
+      },
+      {
+        "id": "cfg-preview-npx",
+        "match": "npx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json",
+        "replace": "node scripts/cursor-plugin/install-local.js",
+        "note": "The npm fallback is the same local ecc-cursor install."
+      },
+      {
+        "id": "cfg-apply-node",
+        "match": "node \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json",
+        "replace": "node scripts/cursor-plugin/install-local.js",
+        "note": "Apply installs or updates ecc-cursor. Customize → Plugins does the same."
+      },
+      {
+        "id": "cfg-apply-npx",
+        "match": "npx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json",
+        "replace": "node scripts/cursor-plugin/install-local.js",
+        "note": "Apply fallback is the local installer."
+      },
+      {
+        "id": "cfg-verify",
+        "match": "claude plugin list --json",
+        "replace": "Confirm `ecc-cursor` is enabled under Customize → Plugins.",
+        "note": "Verification does not call a Claude Code plugin command."
+      },
+      {
+        "id": "cfg-restart",
+        "match": "`/reload-plugins` or restart Claude Code.",
+        "replace": "a full restart of Grok Build. Install or update `ecc-cursor` from Customize → Plugins, or run `node scripts/cursor-plugin/install-local.js` from an ECC checkout.",
+        "note": "After install, fully restart Grok Build."
+      }
+    ],
+    "laravel-plugin-discovery": [
+      {
+        "id": "lara-mcp-doc",
+        "match": "LaraPlugins MCP server must be configured. Add to your `~/.claude.json` mcpServers:",
+        "replace": "LaraPlugins MCP server must be configured. Add it to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in the project. See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp). mcpServers:",
+        "note": "User or project MCP file, with the Grok Build MCP docs."
+      }
+    ],
+    "jira-integration": [
+      {
+        "id": "jira-mcp-doc",
+        "match": "**Add to your MCP config** (e.g., `~/.claude.json` → `mcpServers`):",
+        "replace": "**Add to your MCP config** (`~/.cursor/mcp.json` or the project's `.cursor/mcp.json`; see [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp)):",
+        "note": "Replaces the Claude Code user config file and points at Grok Build MCP docs."
+      }
+    ],
+    "exa-search": [
+      {
+        "id": "exa-mcp-doc",
+        "match": "Exa MCP server must be configured. Add to `~/.claude.json`:",
+        "replace": "Exa MCP server must be configured. Add it to `~/.cursor/mcp.json` or the project's `.cursor/mcp.json`. See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp):",
+        "note": "User or project MCP file."
+      }
+    ],
+    "fal-ai-media": [
+      {
+        "id": "fal-mcp-doc",
+        "match": "fal.ai MCP server must be configured. Add to `~/.claude.json`:",
+        "replace": "fal.ai MCP server must be configured. Add it to `~/.cursor/mcp.json` or the project's `.cursor/mcp.json`. See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp):",
+        "note": "User or project MCP file."
+      }
+    ],
+    "deep-research": [
+      {
+        "id": "deep-mcp-doc",
+        "match": "Both together give the best coverage. Configure in `~/.claude.json` or `~/.codex/config.toml`.",
+        "replace": "Both together give the best coverage. Configure them in `~/.cursor/mcp.json` or the project's `.cursor/mcp.json`. See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp).",
+        "note": "MCP config is the Grok Build mcp.json, not a Claude or Codex file."
+      }
+    ],
+    "codehealth-mcp": [
+      {
+        "id": "codehealth-mcp-doc",
+        "match": "**Claude Code** (`~/.claude.json` → `mcpServers`):",
+        "replace": "**Grok Build** (`~/.cursor/mcp.json` or `.cursor/mcp.json` in the project). See [Grok Build MCP](https://docs.grok.com/build/agents-window/mcp):",
+        "note": "The codescene entry goes in the Grok Build MCP file."
+      },
+      {
+        "id": "codehealth-project",
+        "match": "**Project-scoped:** merge the same block into `.mcp.json` at the repo root.",
+        "replace": "**Project-scoped:** merge the same block into `.cursor/mcp.json` at the repo root.",
+        "note": "Project MCP config is .cursor/mcp.json."
+      }
+    ],
+    "team-builder": [
+      {
+        "id": "team-discover",
+        "match": "1. **`claude agents` command** (primary) — run `claude agents` to get all agents known to the CLI, including user agents, plugin agents (e.g. `ecc:architect`), and built-in agents. This automatically covers ECC marketplace installs without any path configuration.",
+        "replace": "1. **Plugin agents** (primary) — read `agents/` in the installed ecc-cursor plugin (`${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/agents`). Names are `ecc-*`.",
+        "note": "Agent discovery does not call a claude CLI."
+      },
+      {
+        "id": "team-run",
+        "match": "Run `claude agents` to get the full agent list. Parse each line:",
+        "replace": "Read the plugin `agents/` directory. Parse each file:",
+        "note": "The list comes from the plugin agents directory."
+      },
+      {
+        "id": "team-none",
+        "match": "If no agents are found after running `claude agents` and probing file locations, inform the user: \"No agents found. Run `claude agents` to verify your setup.\" Then stop.",
+        "replace": "If no agents are found in the plugin `agents/` directory, tell the user the ecc-cursor plugin agents are not installed. Then stop.",
+        "note": "The empty case does not send the user to a claude CLI."
+      }
+    ],
+    "devfleet": [
+      {
+        "id": "devfleet-mcp",
+        "match": "claude mcp add devfleet --transport http http://localhost:18801/mcp",
+        "replace": "Add a `devfleet` server with `\"url\": \"http://localhost:18801/mcp\"` to `~/.cursor/mcp.json` or the project's `.cursor/mcp.json`. See https://docs.grok.com/build/agents-window/mcp.",
+        "note": "DevFleet is registered in the Grok Build MCP file, not via a claude CLI."
+      }
+    ],
+    "skill-scout": [
+      {
+        "id": "scout-query",
+        "match": "gh search repos \"claude code skill keyword\" --limit 10 --sort stars",
+        "replace": "gh search repos \"SKILL.md agent workflow keyword\" --limit 10 --sort stars",
+        "note": "The remote search does not invoke or name a claude CLI."
+      },
+      {
+        "id": "scout-web",
+        "match": "\"claude code skill\" keyword",
+        "replace": "\"SKILL.md\" agent workflow keyword",
+        "note": "Web query text does not contain a claude command."
+      }
+    ],
+    "roundhouse-x402": [
+      {
+        "id": "roundhouse-mcp",
+        "match": "Prefer this file over passing the header on the `claude mcp add` command line.",
+        "replace": "Prefer this file over passing the header on a command line. Put the server in `~/.cursor/mcp.json` or the project's `.cursor/mcp.json` ([Grok Build MCP](https://docs.grok.com/build/agents-window/mcp)).",
+        "note": "Registration is the Grok Build MCP file."
       }
     ]
   },
@@ -820,8 +1206,8 @@
       {
         "id": "setup-pm-global-item",
         "match": "5. **Global config**: `~/.claude/package-manager.json`",
-        "replace": "5. **Global config**: `package-manager.json` in the agent data home. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `~/.claude`. On Cursor the default file is `~/.cursor/ecc/package-manager.json`.",
-        "note": "getClaudeDir() is resolveAgentDataHome(). The example path is the Cursor default, not an angle-bracket placeholder."
+        "replace": "5. **Global config**: `package-manager.json` in the agent data home. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`. The default file is `~/.cursor/ecc/package-manager.json`.",
+        "note": "ECC_AGENT_DATA_HOME and the project config win. The last resort is ~/.cursor/ecc."
       },
       {
         "id": "setup-pm-global-example",
@@ -834,8 +1220,8 @@
       {
         "id": "loop-status-resolver",
         "match": "The CLI scans local Claude transcript JSONL files under\n`~/.claude/projects/**` and reports stale `ScheduleWakeup` calls or `Bash`\ntool calls that have no matching `tool_result`.",
-        "replace": "Run `node scripts/loop-status.js`. It scans transcript JSONL files under\n`path.join(getClaudeDir(), 'projects')`. `getClaudeDir()` is\n`resolveAgentDataHome()`: `ECC_AGENT_DATA_HOME` when set, otherwise\n`.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc` when\n`CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `CLAUDE_CONFIG_DIR`\nor the legacy config directory. It reports stale `ScheduleWakeup` calls or `Bash`\ntool calls that have no matching `tool_result`.",
-        "note": "The command describes the same transcript root the bundled script uses."
+        "replace": "Run `node scripts/loop-status.js`. It scans transcript JSONL files under\n`path.join(getClaudeDir(), 'projects')`. `getClaudeDir()` is\n`resolveAgentDataHome()`: `ECC_AGENT_DATA_HOME` when set, otherwise\n`.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`.\nIt reports stale `ScheduleWakeup` calls or `Bash`\ntool calls that have no matching `tool_result`.",
+        "note": "The command describes the same transcript root the bundled script uses. The last resort is ~/.cursor/ecc."
       },
       {
         "id": "loop-status-home-flag",
@@ -913,6 +1299,20 @@
         "match": "`.claude/rules/*.md`",
         "replace": "`.cursor/rules/*.mdc`",
         "note": "Grok Build injects project rules from .cursor/rules, not .claude/rules."
+      },
+      {
+        "id": "cos-invocations",
+        "match": "```bash\nclaude /mail                    # Email-only triage\nclaude /slack                   # Slack-only triage\nclaude /today                   # All channels + calendar + todo\nclaude /schedule-reply \"Reply to Sarah about the board meeting\"\n```",
+        "replace": "Invoke these in Grok Build:\n\n- `/mail` for email-only triage\n- `/slack` for Slack-only triage\n- `/today` for all channels, calendar, and todo\n- `/schedule-reply` followed by the reply text",
+        "note": "Slash commands run in Grok Build. There is no claude CLI wrapper."
+      }
+    ],
+    "opensource-packager": [
+      {
+        "id": "osp-start",
+        "match": "## Using with Claude Code\n\nThis project includes a \\`CLAUDE.md\\` that gives Claude Code full context.\n\n\\`\\`\\`bash\nclaude    # Start Claude Code — reads CLAUDE.md automatically\n\\`\\`\\`",
+        "replace": "## Using with Grok Build\n\nThis project includes an `AGENTS.md` that gives Grok Build project context. Open the repository in Grok Build; it reads `AGENTS.md`.",
+        "note": "The README template starts Grok Build on AGENTS.md. It does not invoke a claude CLI."
       }
     ],
     "agent-evaluator": [
@@ -933,16 +1333,16 @@
       {
         "id": "osf-dangerous",
         "match": "- `.claude/settings.json`\n- `sessions/`",
-        "replace": "- `.cursor/mcp.json`\n- `.cursor/hooks.json`\n- `~/.cursor/ecc`\n- `sessions/`\n\nDo not exclude `.cursor/rules`.",
-        "note": "Dangerous files include MCP, hooks, and the agent data home. Rules stay."
+        "replace": "- `.cursor/mcp.json`\n- `.cursor/hooks.json`\n- `sessions/`\n\nFiles under `~/.cursor/ecc` are live agent state outside the project tree. They are not copied into the public copy.\n\nDo not exclude `.cursor/rules`.",
+        "note": "Do not delete ~/.cursor/ecc. It is outside the project and is not copied into the public tree. MCP and hooks stay excluded."
       }
     ],
     "opensource-sanitizer": [
       {
         "id": "oss-dangerous",
         "match": ".claude/settings.json\nsessions/",
-        "replace": ".cursor/mcp.json\n.cursor/hooks.json\n~/.cursor/ecc\nsessions/\n\nDo not exclude .cursor/rules.",
-        "note": "Same dangerous-file set as the forker. .cursor/rules is not in the list."
+        "replace": ".cursor/mcp.json\n.cursor/hooks.json\nsessions/\n\nFiles under ~/.cursor/ecc are live agent state outside the project tree. They are not copied into the public copy.\n\nDo not exclude .cursor/rules.",
+        "note": "FAIL list does not include ~/.cursor/ecc. Those files are not part of the public copy. MCP and hooks stay."
       }
     ]
   },
@@ -951,6 +1351,7 @@
       "reason": "Legacy homunculus migration only. Other Claude paths in this skill are rewritten. A star mask is not used.",
       "patterns": [
         "~/.claude/homunculus",
+        "\".claude\"",
         "${HOME}/.claude/homunculus",
         "${HOME}/.claude/settings.json",
         "\\.claude/homunculus",
@@ -959,6 +1360,48 @@
     }
   },
   "scriptRewrites": [
+    {
+      "id": "agent-home-last-branch",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "  if (options.preferCursorDefault === true || isCursorHookRuntime()) {\n    return getDefaultCursorAgentDataHome();\n  }\n\n  return getDefaultClaudeAgentDataHome();",
+      "replace": "  return getDefaultCursorAgentDataHome();"
+    },
+    {
+      "id": "agent-home-claude-fn",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "function getDefaultClaudeAgentDataHome() {\n  // Launcher-owned CLAUDE_CONFIG_DIR moves the Claude trusted root with its\n  // profile. Project-provided paths must still remain inside that root.\n  const fromClaudeConfigDir = expandHomePath(process.env[CLAUDE_CONFIG_DIR_ENV]);\n  if (fromClaudeConfigDir) return fromClaudeConfigDir;\n  return path.join(getHomeDirFromEnv(), DEFAULT_CLAUDE_DIR_NAME);\n}",
+      "replace": "function getDefaultClaudeAgentDataHome() {\n  return getDefaultCursorAgentDataHome();\n}"
+    },
+    {
+      "id": "agent-home-allowed-roots",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "  const allowedRoots = [\n    getDefaultCursorAgentDataHome(),\n    getDefaultClaudeAgentDataHome(),\n    // Keep ~/.claude eligible when CLAUDE_CONFIG_DIR points elsewhere.\n    path.join(getHomeDirFromEnv(), DEFAULT_CLAUDE_DIR_NAME),\n  ];",
+      "replace": "  const allowedRoots = [\n    getDefaultCursorAgentDataHome(),\n  ];"
+    },
+    {
+      "id": "agent-home-dir-name",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "const DEFAULT_CLAUDE_DIR_NAME = '.claude';",
+      "replace": "const DEFAULT_CLAUDE_DIR_NAME = '.cursor';"
+    },
+    {
+      "id": "agent-home-comment",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": " * dependency and risk divergent defaults for `~/.cursor/ecc` vs `~/.claude`.",
+      "replace": " * dependency and risk divergent defaults for the agent data home."
+    },
+    {
+      "id": "session-aliases-comment",
+      "file": "scripts/lib/session-aliases.js",
+      "match": " * Manages session aliases stored in $ECC_AGENT_DATA_HOME/session-aliases.json (default ~/.claude).",
+      "replace": " * Manages session aliases stored in session-aliases.json under the agent data home (default ~/.cursor/ecc)."
+    },
+    {
+      "id": "setup-pm-title",
+      "file": "scripts/setup-package-manager.js",
+      "match": "Package Manager Setup for Claude Code",
+      "replace": "Project package manager and agent data home"
+    },
     {
       "id": "pm-project-read",
       "file": "scripts/lib/package-manager.js",
@@ -1074,6 +1517,30 @@
       "replace": "'  node scripts/loop-status.js --transcript <agent-data-home>/projects/-repo/session.jsonl'"
     },
     {
+      "id": "harness-plugin-json",
+      "file": "scripts/harness-audit.js",
+      "match": "const pluginJson = path.join(installRoot, '.claude-plugin', 'plugin.json');",
+      "replace": "const pluginJson = path.join(installRoot, '.cursor-plugin', 'plugin.json');"
+    },
+    {
+      "id": "harness-detect-plugin",
+      "file": "scripts/harness-audit.js",
+      "match": "fileExists(rootDir, '.claude-plugin/plugin.json') &&",
+      "replace": "fileExists(rootDir, '.cursor-plugin/plugin.json') &&"
+    },
+    {
+      "id": "harness-plugin-dirs",
+      "file": "scripts/harness-audit.js",
+      "match": "const ECC_LEGACY_PLUGIN_DIRS = [\n  'ecc',",
+      "replace": "const ECC_LEGACY_PLUGIN_DIRS = [\n  'ecc-cursor',\n  'ecc',"
+    },
+    {
+      "id": "harness-find-install",
+      "file": "scripts/harness-audit.js",
+      "match": "function findPluginInstall(rootDir) {\n  const homeDirs = uniquePaths([\n    process.env.HOME,\n    process.env.USERPROFILE,\n    os.homedir(),\n  ]);\n  const pluginRoots = uniquePaths([\n    path.join(rootDir, '.claude', 'plugins'),\n    ...homeDirs.map(homeDir => path.join(homeDir, '.claude', 'plugins')),\n  ]);\n  const installedPluginsPaths = uniquePaths([\n    path.join(rootDir, '.claude', 'plugins', 'installed_plugins.json'),\n    ...homeDirs.map(homeDir => path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json')),\n  ]);\n  const flatRoots = uniquePaths([\n    ...pluginRoots,\n    ...pluginRoots.map(pluginsDir => path.join(pluginsDir, 'marketplaces')),\n  ]);\n\n  return (\n    findPluginInstallFromManifest(installedPluginsPaths)\n    || findPluginInstallFlatLayout(flatRoots)\n    || findPluginInstallMarketplaceCache(pluginRoots)\n  );\n}",
+      "replace": "function findPluginInstall(rootDir) {\n  const homeDirs = uniquePaths([\n    process.env.HOME,\n    process.env.USERPROFILE,\n    os.homedir(),\n  ]);\n  for (const homeDir of homeDirs) {\n    const hit = findPluginJsonUnder(path.join(homeDir, '.cursor', 'plugins', 'local', 'ecc-cursor'));\n    if (hit) return hit;\n  }\n  const pluginRoots = uniquePaths([\n    path.join(rootDir, '.cursor', 'plugins'),\n    ...homeDirs.map(homeDir => path.join(homeDir, '.cursor', 'plugins')),\n  ]);\n  const installedPluginsPaths = uniquePaths([\n    path.join(rootDir, '.cursor', 'plugins', 'installed_plugins.json'),\n    ...homeDirs.map(homeDir => path.join(homeDir, '.cursor', 'plugins', 'installed_plugins.json')),\n  ]);\n  const flatRoots = uniquePaths([\n    ...pluginRoots,\n    ...pluginRoots.map(pluginsDir => path.join(pluginsDir, 'marketplaces')),\n    ...homeDirs.map(homeDir => path.join(homeDir, '.cursor', 'plugins', 'local')),\n  ]);\n\n  return (\n    findPluginInstallFromManifest(installedPluginsPaths)\n    || findPluginInstallFlatLayout(flatRoots)\n    || findPluginInstallMarketplaceCache(pluginRoots)\n  );\n}"
+    },
+    {
       "id": "harness-plugin-roots",
       "file": "scripts/harness-audit.js",
       "match": "'.claude', 'plugins'",
@@ -1089,7 +1556,7 @@
       "id": "harness-plugin-label",
       "file": "scripts/harness-audit.js",
       "match": "path: '~/.claude/plugins/ecc/ (legacy everything-claude-code paths also supported)',",
-      "replace": "path: '.cursor/plugins',"
+      "replace": "path: '~/.cursor/plugins/local/ecc-cursor',"
     },
     {
       "id": "harness-overrides",
@@ -1108,6 +1575,12 @@
       "file": "scripts/harness-audit.js",
       "match": "pass: fileExists(rootDir, '.mcp.json') || fileExists(rootDir, '.claude/settings.json') || fileExists(rootDir, '.claude/settings.local.json'),\n      fix: 'Add .mcp.json or .claude/settings.json so project-local tool configuration is explicit.',",
       "replace": "pass: fileExists(rootDir, '.cursor/mcp.json') || fileExists(rootDir, '.cursor/hooks.json'),\n      fix: 'Add .cursor/mcp.json or .cursor/hooks.json so project-local tool configuration is explicit.',"
+    },
+    {
+      "id": "harness-mcp-path",
+      "file": "scripts/harness-audit.js",
+      "match": "path: '.mcp.json',\n      description: 'The project declares local MCP or Claude settings',",
+      "replace": "path: '.cursor/mcp.json',\n      description: 'The project declares local MCP settings',"
     },
     {
       "id": "harness-memory",
@@ -1149,13 +1622,13 @@
       "id": "gateguard-worktree-pattern",
       "file": "scripts/lib/gateguard-target-class.js",
       "match": "const WORKTREE_PREFIX_PATTERN = /^\\.claude\\/worktrees\\/([^/]+)\\//;",
-      "replace": "const WORKTREE_PREFIX_PATTERN = /^\\.cursor\\/worktrees\\/([^/]+)\\//;"
+      "replace": "// Detector is not connected until phase 6. No worktree prefix is applied.\nconst WORKTREE_PREFIX_PATTERN = /^$/;"
     },
     {
       "id": "gateguard-worktree-exists",
       "file": "scripts/lib/gateguard-target-class.js",
       "match": "return fs.existsSync(paths.join(rootNative, '.claude', 'worktrees', name, '.git'));",
-      "replace": "return fs.existsSync(paths.join(rootNative, '.cursor', 'worktrees', name, '.git'));"
+      "replace": "return false;"
     },
     {
       "id": "gateguard-settings-comment",
@@ -1188,6 +1661,12 @@
       "replace": "def get_project_memory_dir() -> Optional[str]:\n    \"\"\"Project memory for this Stop hook is not active.\n\n    Phase 7 owns native memory. This build does not read a Claude\n    project-memory layout and does not substitute one.\n    \"\"\"\n    log.info('quality-gate project memory is not active (phase 7)')\n    return None"
     },
     {
+      "id": "quality-gate-missing-memory",
+      "file": "skills/delivery-gate/hooks/quality-gate.py",
+      "match": "        # No memory dir — setup incomplete.\n        # Warn but DO NOT block: blocking here deadlocks new users\n        # who haven't created the memory directory yet.\n        if is_complex:\n            log.warning('No project memory directory found — cannot verify learning capture.')\n            log.warning('Set up memory/ per delivery-gate SKILL.md to enable enforcement.')\n        stale = []",
+      "replace": "        log.info('project memory is not active (phase 7)')\n        stale = []"
+    },
+    {
       "id": "ck-shared-home",
       "file": "skills/ck/commands/shared.mjs",
       "match": "import { resolve, dirname } from 'path';\nimport { homedir } from 'os';\nimport { fileURLToPath } from 'url';\nimport { spawnSync } from 'child_process';\nimport { randomBytes } from 'crypto';\n\n// ─── Paths ────────────────────────────────────────────────────────────────────\n\nexport const CK_HOME          = resolve(homedir(), '.claude', 'ck');",
@@ -1204,6 +1683,36 @@
       "file": "skills/ck/hooks/session-start.mjs",
       "match": "import { resolve, dirname } from 'path';\nimport { homedir } from 'os';\nimport { spawnSync } from 'child_process';\nimport { fileURLToPath } from 'url';\nimport { findProject } from '../commands/shared.mjs';\n\nconst CK_HOME         = resolve(homedir(), '.claude', 'ck');\nconst PROJECTS_FILE   = resolve(CK_HOME, 'projects.json');\nconst CURRENT_SESSION = resolve(CK_HOME, 'current-session.json');\n// Resolve SKILL.md next to this hook, so plugin installs work as well as ~/.claude/skills/ck.",
       "replace": "import { resolve, dirname } from 'path';\nimport { spawnSync } from 'child_process';\nimport { fileURLToPath } from 'url';\nimport { findProject, CK_HOME } from '../commands/shared.mjs';\n\nconst PROJECTS_FILE   = resolve(CK_HOME, 'projects.json');\nconst CURRENT_SESSION = resolve(CK_HOME, 'current-session.json');\n// Resolve SKILL.md next to this hook inside the installed plugin."
+    },
+    {
+      "id": "observer-loop-inactive",
+      "file": "skills/continuous-learning-v2/agents/observer-loop.sh",
+      "match": "# Continuous Learning v2 - Observer background loop\n",
+      "replace": "# Continuous Learning v2 - Observer background loop\n# Not active in Grok Build. The node port is phase 7.\n"
+    },
+    {
+      "id": "observe-skip-mem",
+      "file": "skills/continuous-learning-v2/hooks/observe.sh",
+      "match": ".claude-mem",
+      "replace": ".ecc-mem"
+    },
+    {
+      "id": "cost-pricing-url",
+      "file": "scripts/hooks/cost-tracker.js",
+      "match": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "replace": "https://docs.grok.com/build"
+    },
+    {
+      "id": "catalog-plugin-dir",
+      "file": "scripts/ci/catalog.js",
+      "match": ".claude-plugin",
+      "replace": ".cursor-plugin"
+    },
+    {
+      "id": "pkg-files-plugin",
+      "file": "package.json",
+      "match": "\".claude-plugin/\",",
+      "replace": "\".cursor-plugin/\","
     },
     {
       "id": "observe-not-registered",
@@ -1228,6 +1737,12 @@
       "file": "scripts/claw.js",
       "match": "return path.join(os.homedir(), '.claude', 'claw');",
       "replace": "return path.join(getClaudeDir(), 'claw');"
+    },
+    {
+      "id": "claw-bin",
+      "file": "scripts/claw.js",
+      "match": "claude",
+      "replace": "grok"
     },
     {
       "id": "plan-canvas-state-home",

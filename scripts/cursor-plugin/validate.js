@@ -80,6 +80,7 @@ function validateManifest() {
   }
   for (const key of authorKeyErrors(manifest.author)) {
     if (key === 'author.name') fail('plugin.json author.name is required');
+    else if (key === 'author') fail('plugin.json author is required');
     else fail(`plugin.json ${key} is not allowed (author permits only name and email)`);
   }
   for (const key of ['rules', 'agents', 'skills', 'commands']) {
@@ -242,7 +243,7 @@ function undeclaredMcpVariables(mcp, manifest) {
 }
 
 function authorKeyErrors(author) {
-  if (author == null) return [];
+  if (author == null) return ['author'];
   if (typeof author !== 'object' || Array.isArray(author)) return ['author'];
   const errors = Object.keys(author).filter(key => !AUTHOR_KEYS.has(key)).map(key => `author.${key}`);
   if (typeof author.name !== 'string' || author.name.trim() === '') errors.push('author.name');

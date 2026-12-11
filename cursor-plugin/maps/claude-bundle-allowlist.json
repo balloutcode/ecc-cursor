@@ -43,12 +43,6 @@
       "contains": "~/.claude/homunculus",
       "count": 3,
       "reason": "Documents the legacy global homunculus directory as a one-time migration source."
-    },
-    {
-      "path": "scripts/lib/agent-data-home.js",
-      "contains": "'.claude'",
-      "count": 1,
-      "reason": "DEFAULT_CLAUDE_DIR_NAME. resolveAgentDataHome()/getClaudeDir() still opens this legacy directory when ECC_AGENT_DATA_HOME, the project config, and the Cursor env are all unset. It is the migration fallback, not a Grok Build instruction."
     }
   ]
 }

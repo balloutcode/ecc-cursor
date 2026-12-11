@@ -26,6 +26,7 @@ const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
 const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
+const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 function runNode(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -117,12 +118,12 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 322 upstream skills, 68 lang skills with paths, 38 path rules, 1 allowlisted', () => {
+  t('report.skills: 322 upstream skills, 68 lang skills with paths, 47 path rules, 1 allowlisted', () => {
     assert.strictEqual(report.skills.total, 322);
     assert.strictEqual(report.counts.skills, 325); // 322 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 38);
+    assert.strictEqual(report.skills.pathMapRules, 47);
     assert.strictEqual(report.skills.allowlisted.length, 1);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
@@ -179,12 +180,13 @@ function runTests() {
       for (const file of walkText(path.join(builtSkillsRoot, name))) {
         const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
         lines.forEach((line, i) => {
-          if (!line.includes('.claude/')) return;
+          if (!lineHasMarker(line)) return;
           const entry = allowlist[name];
           assert.ok(!entry || !entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
-          const ok = entry && entry.patterns.some(p => p !== '*' && line.includes(p));
+          const patterns = entry && entry.patterns ? entry.patterns : [];
+          const residual = stripAllowlisted(line, patterns.filter(p => p && p !== '*').map(contains => ({ contains })));
           const rel = path.relative(path.join(builtSkillsRoot, name), file);
-          assert.ok(ok, `.claude/ outside allowlist: ${name}/${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
+          assert.ok(!lineHasMarker(residual), `.claude outside allowlist: ${name}/${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
         });
       }
     }
@@ -203,14 +205,20 @@ function runTests() {
     }
   });
 
-  t('code files use the Cursor agent-data default, prose keeps the placeholder', () => {
-    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['continuous-learning']));
+  t('executable stocktake blocks use ~/.cursor/ecc; prose may keep the placeholder', () => {
+    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['continuous-learning', 'skill-stocktake']));
     const learned = S.applyPathRulesToLine('LEARNED_SKILLS_PATH="${HOME}/.claude/skills/learned"', rules, { code: true });
     assert.strictEqual(learned.out, 'LEARNED_SKILLS_PATH="${HOME}/.cursor/ecc/skills/learned"');
     const tilde = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules, { code: true });
     assert.strictEqual(tilde.out, 'save ~/.cursor/ecc/skills/learned/');
     const prose = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules);
     assert.strictEqual(prose.out, 'save <ECC_AGENT_DATA_HOME>/skills/learned/');
+    const stock = fs.readFileSync(path.join(builtSkillsRoot, 'skill-stocktake', 'SKILL.md'), 'utf8');
+    assert.ok(stock.includes('~/.cursor/ecc/skills/skill-stocktake/results.json'), 'executable results cache was not retargeted');
+    const executable = stock.split('\n').filter(line => /bash |RESULTS_JSON=|<<< /.test(line));
+    for (const line of executable) {
+      assert.ok(!line.includes('<ECC_AGENT_DATA_HOME>'), `angle brackets in executable stocktake line: ${line.trim().slice(0, 140)}`);
+    }
   });
 
   // 5. path-map rule fixtures (one per rule)

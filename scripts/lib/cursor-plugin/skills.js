@@ -343,11 +343,17 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
       frontmatter = fmLines.join('\n');
     }
 
-    // 3. ordered path rules + tool tokens, line-wise with allowlist skips
+    // 3. ordered path rules + tool tokens, line-wise with allowlist skips.
+    // Fenced shell is executable: use the concrete Cursor path (codeReplace),
+    // not the prose <ECC_AGENT_DATA_HOME> placeholder, which bash treats as a redirect.
     const lines = body.split('\n');
+    let inCodeFence = false;
     for (let i = 0; i < lines.length; i += 1) {
+      const fenceLine = /^\s*```/.test(lines[i]);
+      if (fenceLine) inCodeFence = !inCodeFence;
       if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
-      const p = applyPathRulesToLine(lines[i], rules);
+      const inCode = inCodeFence && !fenceLine;
+      const p = applyPathRulesToLine(lines[i], rules, { code: inCode });
       const t = applyToolTokens(p.out);
       meta.pathRewrites += p.replacements;
       meta.toolTokens += t.replacements;

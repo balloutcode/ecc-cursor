@@ -166,6 +166,8 @@ function runTests() {
     assert.deepStrictEqual(authorKeyErrors({ email: 'a@example.com' }), ['author.name']);
     assert.deepStrictEqual(authorKeyErrors({ name: '   ' }), ['author.name']);
     assert.deepStrictEqual(authorKeyErrors({}), ['author.name']);
+    assert.deepStrictEqual(authorKeyErrors(null), ['author']);
+    assert.deepStrictEqual(authorKeyErrors(undefined), ['author']);
     for (const key of ['rules', 'agents', 'skills', 'commands']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
