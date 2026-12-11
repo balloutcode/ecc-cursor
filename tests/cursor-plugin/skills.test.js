@@ -49,6 +49,21 @@ function test(name, fn) {
   }
 }
 
+function walkText(root) {
+  const out = [];
+  const walk = d => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name === '__pycache__' || e.name === 'node_modules') continue;
+        walk(full);
+      } else if (e.isFile() && !e.name.endsWith('.pyc')) out.push(full);
+    }
+  };
+  if (fs.existsSync(root)) walk(root);
+  return out;
+}
+
 function walkMd(root) {
   const out = [];
   const walk = d => {
@@ -102,13 +117,13 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 322 upstream skills, 68 lang skills with paths, 23 path rules, 17 allowlisted', () => {
+  t('report.skills: 322 upstream skills, 68 lang skills with paths, 35 path rules, 12 allowlisted', () => {
     assert.strictEqual(report.skills.total, 322);
     assert.strictEqual(report.counts.skills, 325); // 322 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 23);
-    assert.strictEqual(report.skills.allowlisted.length, 17);
+    assert.strictEqual(report.skills.pathMapRules, 35);
+    assert.strictEqual(report.skills.allowlisted.length, 12);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
     assert.ok(report.skills.agentRefsRenamed > 0, 'no agent refs renamed');
@@ -161,13 +176,14 @@ function runTests() {
   t('0 .claude/ outside the path-map allowlist', () => {
     const allowlist = S.loadPathMap(REPO_ROOT).claudeAllowlist;
     for (const name of builtSkillDirs) {
-      for (const file of walkMd(path.join(builtSkillsRoot, name))) {
+      for (const file of walkText(path.join(builtSkillsRoot, name))) {
         const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
         lines.forEach((line, i) => {
           if (!line.includes('.claude/')) return;
           const entry = allowlist[name];
           const ok = entry && (entry.patterns.includes('*') || entry.patterns.some(p => line.includes(p)));
-          assert.ok(ok, `.claude/ outside allowlist: ${name}/${path.basename(file)}:${i + 1}: ${line.trim().slice(0, 100)}`);
+          const rel = path.relative(path.join(builtSkillsRoot, name), file);
+          assert.ok(ok, `.claude/ outside allowlist: ${name}/${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
         });
       }
     }
@@ -176,9 +192,9 @@ function runTests() {
   t('allowlist drift guard: allowlisted content still present in the build', () => {
     const allowlist = S.loadPathMap(REPO_ROOT).claudeAllowlist;
     for (const [name, entry] of Object.entries(allowlist)) {
-      const file = path.join(builtSkillsRoot, name, 'SKILL.md');
-      assert.ok(fs.existsSync(file), `allowlisted skill not in build: ${name}`);
-      const content = fs.readFileSync(file, 'utf8');
+      const skillDir = path.join(builtSkillsRoot, name);
+      assert.ok(fs.existsSync(path.join(skillDir, 'SKILL.md')), `allowlisted skill not in build: ${name}`);
+      const content = walkText(skillDir).map(file => fs.readFileSync(file, 'utf8')).join('\n');
       if (entry.patterns.includes('*')) {
         assert.ok(content.includes('.claude/'), `allowlist stale for ${name}: no .claude/ left (drop the entry)`);
       } else {
@@ -187,6 +203,16 @@ function runTests() {
         }
       }
     }
+  });
+
+  t('code files use the Cursor agent-data default, prose keeps the placeholder', () => {
+    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['continuous-learning']));
+    const learned = S.applyPathRulesToLine('LEARNED_SKILLS_PATH="${HOME}/.claude/skills/learned"', rules, { code: true });
+    assert.strictEqual(learned.out, 'LEARNED_SKILLS_PATH="${HOME}/.cursor/ecc/skills/learned"');
+    const tilde = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules, { code: true });
+    assert.strictEqual(tilde.out, 'save ~/.cursor/ecc/skills/learned/');
+    const prose = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules);
+    assert.strictEqual(prose.out, 'save <ECC_AGENT_DATA_HOME>/skills/learned/');
   });
 
   // 5. path-map rule fixtures (one per rule)

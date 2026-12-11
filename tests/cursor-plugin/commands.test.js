@@ -483,8 +483,9 @@ function runTests() {
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
     const pm = read('setup-pm');
-    assert.ok(pm.includes('**Project config**: `.claude/package-manager.json`'), 'project package-manager path was rewritten');
-    assert.ok(pm.includes('// .claude/package-manager.json'), 'project example was rewritten');
+    assert.ok(pm.includes('**Project config**: `.cursor/ecc/package-manager.json`'), 'project package-manager path was not retargeted');
+    assert.ok(pm.includes('// .cursor/ecc/package-manager.json'), 'project example was not retargeted');
+    assert.ok(!pm.includes('.claude/package-manager.json'), 'project package-manager path still says .claude/');
     assert.ok(!pm.includes('.ecc/package-manager.json'), 'project config became .ecc');
     assert.ok(pm.includes('~/.cursor/ecc/package-manager.json'), 'Cursor default global path missing');
     assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('CURSOR_PROJECT_DIR'), 'global resolution prose missing');
@@ -498,9 +499,10 @@ function runTests() {
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
     const init = read('project-init');
     const loop = read('loop-status');
-    assert.ok(loop.includes('`~/.claude/projects/**`'), 'loop-status lost the projects path the script reads');
-    assert.ok(loop.includes('~/.claude/loops'), 'loop-status lost the loops path the script reads');
-    assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status rewrote a path the script does not read');
+    assert.ok(loop.includes('`~/.cursor/ecc/projects/**`'), 'loop-status projects path was not retargeted');
+    assert.ok(loop.includes('~/.cursor/ecc/loops'), 'loop-status loops path was not retargeted');
+    assert.ok(!loop.includes('.claude/'), 'loop-status still names .claude/');
+    assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status used an unexplained placeholder');
     const cost = read('cost-report');
     assert.ok(cost.includes('costs.jsonl inside the agent data home from resolveAgentDataHome()'), 'cost-report prose does not name the resolver');
     assert.ok(cost.includes('CURSOR_VERSION') && cost.includes('~/.cursor/ecc') && cost.includes('~/.claude'), 'cost-report prose does not describe resolveAgentDataHome');

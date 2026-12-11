@@ -191,24 +191,56 @@ function compilePathRules(pathMap, builtSkills) {
   }));
 }
 
-function applyPathRulesToLine(line, compiledRules) {
+function ruleReplacement(rule, code) {
+  if (code && typeof rule.codeReplace === 'string') return rule.codeReplace;
+  return rule.replace;
+}
+
+function applyPathRulesToLine(line, compiledRules, options = {}) {
+  const code = options.code === true;
   let out = line;
   let replacements = 0;
   for (const rule of compiledRules) {
+    const replacement = ruleReplacement(rule, code);
     if (rule.re) {
       rule.re.lastIndex = 0;
       out = out.replace(rule.re, (whole, ...groups) => {
         if (rule.builtSkillsOnly && !rule.builtSkills.has(groups[0])) return whole;
         replacements += 1;
-        return rule.replace.replace(/\$(\d)/g, (m, idx) => groups[Number(idx) - 1]);
+        return replacement.replace(/\$(\d)/g, (m, idx) => groups[Number(idx) - 1]);
       });
     } else {
-      const res = applyLiteral(out, rule.match, rule.replace);
+      const res = applyLiteral(out, rule.match, replacement);
       out = res.content;
       replacements += res.count;
     }
   }
   return { out, replacements };
+}
+
+const SKILL_CODE_EXTS = new Set(['.sh', '.py', '.mjs', '.js', '.cjs', '.json']);
+
+/**
+ * Path-map rewrite for non-markdown skill files. `code: true` selects
+ * `codeReplace` (a concrete ~/.cursor/ecc path) instead of the prose
+ * `<ECC_AGENT_DATA_HOME>` placeholder, which shell and Python do not expand.
+ */
+function createSkillCodeRewriter({ pathMap, builtSkills }) {
+  const rules = compilePathRules(pathMap, builtSkills);
+  const allowlist = pathMap.claudeAllowlist || {};
+  return function rewriteSkillCode(content, { skillName }) {
+    const lines = String(content).split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
+      lines[i] = applyPathRulesToLine(lines[i], rules, { code: true }).out;
+    }
+    return lines.join('\n');
+  };
+}
+
+function isSkillCodeRel(rel) {
+  const ext = path.extname(rel).toLowerCase();
+  return SKILL_CODE_EXTS.has(ext);
 }
 
 function applyToolTokens(line) {
@@ -347,4 +379,7 @@ module.exports = {
   applyToolTokens,
   lineSkippedByAllowlist,
   createSkillTransform,
+  createSkillCodeRewriter,
+  isSkillCodeRel,
+  SKILL_CODE_EXTS,
 };

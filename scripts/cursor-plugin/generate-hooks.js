@@ -31,10 +31,11 @@ function renderCommand(template, entry, event) {
 }
 
 function entryRecord(hookMap, item) {
+  // The event is the key in `hooks`. Host entries allow only command, type,
+  // timeout, loop_limit, failClosed, and matcher — not event or description.
+  // id and description stay in hook-map.json.
   const record = {
     command: renderCommand(hookMap.commandForms.A.template, 'run.js', item.event),
-    event: item.event,
-    description: item.description || item.id,
   };
   if (!item.matcher) return record;
   return { ...record, matcher: item.matcher };

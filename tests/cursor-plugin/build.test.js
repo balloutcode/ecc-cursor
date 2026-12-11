@@ -12,6 +12,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeRequireGaps, collectHooks } = require('../../scripts/cursor-plugin/build');
 const { generateHooksJson } = require('../../scripts/cursor-plugin/generate-hooks');
+const { authorKeyErrors, hookEntryKeyErrors, HOOK_ENTRY_KEYS } = require('../../scripts/cursor-plugin/validate');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -155,6 +156,13 @@ function runTests() {
   t('plugin.json: kebab name, relative existing paths, agents model inherit', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
     assert.ok(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name), `bad name ${manifest.name}`);
+    assert.deepStrictEqual(Object.keys(manifest.author).sort(), ['name']);
+    assert.strictEqual(manifest.author.name, 'balloutcode');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest.author, 'url'), false);
+    assert.strictEqual(manifest.homepage, 'https://github.com/balloutcode');
+    assert.deepStrictEqual(authorKeyErrors(manifest.author), []);
+    assert.deepStrictEqual(authorKeyErrors({ name: 'a', url: 'https://example.com' }), ['author.url']);
+    assert.deepStrictEqual(authorKeyErrors({ name: 'a', email: 'a@example.com' }), []);
     for (const key of ['rules', 'agents', 'skills', 'commands']) {
       const v = manifest[key];
       assert.ok(typeof v === 'string' && v, `${key} missing`);
@@ -276,6 +284,15 @@ function runTests() {
     assert.strictEqual(doc.hooks.preToolUse[0].matcher, 'Write');
     assert.strictEqual(doc.hooks.preToolUse[1].matcher, 'Shell');
     assert.ok(!doc.hooks.preToolUse[0].command.includes('Write'), 'matcher stays out of the command');
+    for (const group of Object.values(doc.hooks)) {
+      for (const entry of group) {
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(entry, 'event'), false);
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(entry, 'description'), false);
+        assert.deepStrictEqual(hookEntryKeyErrors(entry), []);
+        for (const key of Object.keys(entry)) assert.ok(HOOK_ENTRY_KEYS.has(key), key);
+      }
+    }
+    assert.deepStrictEqual(hookEntryKeyErrors({ command: 'node run.js', event: 'stop', description: 'x' }).sort(), ["disallowed key 'description'", "disallowed key 'event'"]);
   });
 
   // 8. run.js event resolution in both argv forms

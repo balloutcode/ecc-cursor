@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "description": "Production-ready agents, skills, commands, rules, hooks and memory workflows from ECC (Everything Claude Code), packaged as a native Cursor plugin.",
   "author": {
-    "name": "balloutcode",
-    "url": "https://github.com/balloutcode"
+    "name": "balloutcode"
   },
+  "homepage": "https://github.com/balloutcode",
   "repository": "https://github.com/balloutcode/ecc-cursor",
   "license": "MIT",
   "keywords": [

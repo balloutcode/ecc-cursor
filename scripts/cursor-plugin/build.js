@@ -193,7 +193,7 @@ function collectAgents(warnings, ruleRefs, agentRefs, nameMap, agentOverrides) {
   return { ops, stats: { ...stats, renamedRefs, structuredRefs } };
 }
 
-function collectSkills(skillSet, exclusions, skillTransform) {
+function collectSkills(skillSet, exclusions, skillTransform, codeRewriter) {
   const ops = [];
   const skipped = [];
   const included = [...skillSet].filter(s => !exclusions.skills[s]).sort();
@@ -220,7 +220,9 @@ function collectSkills(skillSet, exclusions, skillTransform) {
   for (const name of included) {
     const skillDir = path.join(REPO_ROOT, 'skills', name);
     for (const rel of listFilesRecursive(skillDir)) {
+      if (rel.split('/').includes('__pycache__') || rel.endsWith('.pyc')) continue;
       const isMarkdown = rel.endsWith('.md');
+      const isCode = Boolean(codeRewriter) && S.isSkillCodeRel(rel);
       let rendered = null;
       const transform = isMarkdown
         ? () => {
@@ -241,7 +243,9 @@ function collectSkills(skillSet, exclusions, skillTransform) {
             rendered = r.content;
             return rendered;
           }
-        : null;
+        : (isCode
+          ? () => codeRewriter(fs.readFileSync(path.join(skillDir, rel), 'utf8'), { skillName: name, rel })
+          : null);
       const op = createOp(path.join(skillDir, rel), path.join('skills', name, rel), transform);
       if (isMarkdown) op.rendered = transform();
       ops.push(op);
@@ -507,7 +511,14 @@ function commandClosureViolations(seeds, matchesExclusion) {
   return violations;
 }
 
-function collectScripts(seedFiles, warnings, exclusions) {
+function applyScriptRewrites(content, rewrites) {
+  return rewrites.reduce((out, rule) => {
+    if (!rule.match || !out.includes(rule.match)) return out;
+    return out.split(rule.match).join(rule.replace);
+  }, content);
+}
+
+function collectScripts(seedFiles, warnings, exclusions, scriptRewrites) {
   const scriptsRoot = path.join(REPO_ROOT, 'scripts');
   const included = new Map(); // absPath -> rel posix under scripts/
   const externalDeps = new Set();
@@ -575,7 +586,18 @@ function collectScripts(seedFiles, warnings, exclusions) {
   }
 
   const ops = [...included.entries()]
-    .map(([abs, rel]) => createOp(abs, rel === 'package.json' ? 'package.json' : path.join('scripts', rel)))
+    .map(([abs, rel]) => {
+      const repoRel = rel === 'package.json' ? 'package.json' : `scripts/${rel}`;
+      const fileRewrites = (scriptRewrites || []).filter(rule => rule.file === repoRel);
+      const raw = fileRewrites.length ? fs.readFileSync(abs, 'utf8') : '';
+      for (const rule of fileRewrites) {
+        if (!raw.includes(rule.match)) warnings.push(`script rewrite '${rule.id}' did not match ${repoRel}`);
+      }
+      const transform = fileRewrites.length
+        ? () => applyScriptRewrites(fs.readFileSync(abs, 'utf8'), fileRewrites)
+        : null;
+      return createOp(abs, rel === 'package.json' ? 'package.json' : path.join('scripts', rel), transform);
+    })
     .sort((a, b) => a.destRel.localeCompare(b.destRel));
   return { ops, files: [...included.values()].sort(), externalDeps: [...externalDeps].sort(), skipped, absPaths: [...included.keys()] };
 }
@@ -624,7 +646,8 @@ function build() {
     ruleRefs,
     agentRefs,
   });
-  const skills = collectSkills(composition.skillSet, exclusions, skillTransform);
+  const codeRewriter = S.createSkillCodeRewriter({ pathMap, builtSkills });
+  const skills = collectSkills(composition.skillSet, exclusions, skillTransform, codeRewriter);
   const contexts = collectContexts();
   const { commands, commandStats } = prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs });
   const hooks = collectHooks(hookMap);
@@ -657,7 +680,7 @@ function build() {
     const lines = closureViolations.map(item => `  ${item.seed} -> ${item.blocked} (${item.reason})`);
     throw new Error(`Command scripts require excluded modules:\n${lines.join('\n')}`);
   }
-  const scripts = collectScripts([...seedFiles], warnings, exclusions);
+  const scripts = collectScripts([...seedFiles], warnings, exclusions, pathMap.scriptRewrites);
   skipped.push(...scripts.skipped);
   const requireGaps = relativeRequireGaps(scripts.absPaths);
   if (requireGaps.length) {

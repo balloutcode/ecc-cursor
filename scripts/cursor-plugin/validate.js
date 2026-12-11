@@ -26,6 +26,8 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
 
 const SKILL_FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
+const AUTHOR_KEYS = new Set(['name', 'email']);
+const HOOK_ENTRY_KEYS = new Set(['command', 'type', 'timeout', 'loop_limit', 'failClosed', 'matcher']);
 
 const failures = [];
 const warnings = [];
@@ -75,6 +77,9 @@ function validateManifest() {
   }
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name || '')) {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
+  }
+  for (const key of authorKeyErrors(manifest.author)) {
+    fail(`plugin.json ${key} is not allowed (author permits only name and email)`);
   }
   for (const key of ['rules', 'agents', 'skills', 'commands']) {
     assertManifestPath(manifest, key);
@@ -235,6 +240,48 @@ function undeclaredMcpVariables(mcp, manifest) {
   return missing;
 }
 
+function authorKeyErrors(author) {
+  if (author == null) return [];
+  if (typeof author !== 'object' || Array.isArray(author)) return ['author'];
+  return Object.keys(author).filter(key => !AUTHOR_KEYS.has(key)).map(key => `author.${key}`);
+}
+
+function hookEntryKeyErrors(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return ['hook entry must be an object'];
+  return Object.keys(entry)
+    .filter(key => !HOOK_ENTRY_KEYS.has(key))
+    .map(key => `disallowed key '${key}'`);
+}
+
+function validateHooksFile() {
+  const hooksPath = path.join(PLUGIN_ROOT, 'hooks', 'hooks.json');
+  if (!fs.existsSync(hooksPath)) return;
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+  } catch (err) {
+    fail(`hooks/hooks.json is not valid JSON: ${err.message}`);
+    return;
+  }
+  const hooks = doc && doc.hooks;
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
+    fail('hooks/hooks.json hooks must be an object keyed by event');
+    return;
+  }
+  for (const event of Object.keys(hooks)) {
+    const entries = hooks[event];
+    if (!Array.isArray(entries)) {
+      fail(`hooks/hooks.json hooks.${event} must be an array`);
+      continue;
+    }
+    entries.forEach((entry, index) => {
+      for (const message of hookEntryKeyErrors(entry)) {
+        fail(`hooks/hooks.json hooks.${event}[${index}] ${message}`);
+      }
+    });
+  }
+}
+
 function validateMcp(manifest) {
   const mcpPath = path.join(PLUGIN_ROOT, 'mcp.json');
   if (!fs.existsSync(mcpPath)) return;
@@ -255,6 +302,7 @@ if (require.main === module) {
     rules: validateRules(),
   };
   if (manifest) validateMcp(manifest);
+  validateHooksFile();
 
   console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
   for (const w of warnings) console.log(`  WARN: ${w}`);
@@ -266,4 +314,12 @@ if (require.main === module) {
   console.log(`validate OK (${warnings.length} warning(s))`);
 }
 
-module.exports = { validateManifest, validateMcp, undeclaredMcpVariables };
+module.exports = {
+  validateManifest,
+  validateMcp,
+  undeclaredMcpVariables,
+  authorKeyErrors,
+  hookEntryKeyErrors,
+  AUTHOR_KEYS,
+  HOOK_ENTRY_KEYS,
+};

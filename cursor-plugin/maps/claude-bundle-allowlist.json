@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "comment": "Category (a) .claude/ lines that may remain in build/cursor-plugin/ecc-cursor. A line is allowed only when its bundle-relative path matches path and the line contains contains. Grok Build reads project .claude/skills, .claude/agents, and .claude/settings*.json (Third-Party Imports). Other surviving lines name Claude Code as another host, or are comments whose runtime path already goes through resolveAgentDataHome()/getClaudeDir().",
+  "entries": [
+    {
+      "path": "agents/ecc-opensource-forker.md",
+      "contains": ".claude/",
+      "reason": "The forker excludes .claude/ and lists .claude/settings.json as a file to sanitize. Those paths are the subject."
+    },
+    {
+      "path": "agents/ecc-opensource-sanitizer.md",
+      "contains": ".claude/",
+      "reason": "The sanitizer names .claude/settings.json as a file that may hold secrets. Grok Build also reads settings*.json."
+    },
+    {
+      "path": "commands/ecc-security-scan.md",
+      "contains": ".claude/",
+      "reason": "The command audits a .claude/ directory. That path is the subject."
+    },
+    {
+      "path": "commands/hookify.md",
+      "contains": ".claude/hookify",
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md. The command must name that path."
+    },
+    {
+      "path": "commands/hookify-configure.md",
+      "contains": ".claude/hookify",
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md. The command must name that path."
+    },
+    {
+      "path": "commands/hookify-help.md",
+      "contains": ".claude/hookify",
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md. The command must name that path."
+    },
+    {
+      "path": "commands/hookify-list.md",
+      "contains": ".claude/hookify",
+      "reason": "The shipped hookify scanner reads .claude/hookify.*.local.md. The command must name that path."
+    },
+    {
+      "path": "commands/instinct-status.md",
+      "contains": "~/.claude/skills/continuous-learning-v2/",
+      "reason": "Legacy Claude skill directory, named as the old location. The installed plugin copy is a different path."
+    },
+    {
+      "path": "commands/project-init.md",
+      "contains": ".claude/settings.local.json",
+      "reason": "Grok Build reads .claude/settings*.json. The command still recognizes a Claude local-settings file beside .cursor/."
+    },
+    {
+      "path": "scripts/harness-audit.js",
+      "contains": ".claude/",
+      "reason": "The audit detects a Claude project layout. .claude/skills, .claude/agents, and .claude/settings*.json are Third-Party Imports. commands, hooks.json, memory.md, and the plugins label are the same checklist, not ECC storage."
+    },
+    {
+      "path": "scripts/hooks/cost-tracker.js",
+      "contains": "~/.claude/metrics/",
+      "reason": "Comment only. The write uses getClaudeDir(), which is resolveAgentDataHome()."
+    },
+    {
+      "path": "scripts/hooks/gateguard-fact-force.js",
+      "contains": ".claude/settings",
+      "reason": "Comment: .claude/settings*.json holds hook switches and must not be exempt. Grok Build reads those files."
+    },
+    {
+      "path": "scripts/lib/gateguard-target-class.js",
+      "contains": ".claude/",
+      "reason": "Detects .claude/settings*.json and .claude/worktrees. The path is the subject of the gate, matching the shipped script."
+    },
+    {
+      "path": "scripts/lib/package-manager.js",
+      "contains": "~/.claude/package-manager.json",
+      "reason": "Global preference text only. getConfigPath() uses getClaudeDir()/resolveAgentDataHome(). The project file is rewritten to .cursor/ecc/package-manager.json."
+    },
+    {
+      "path": "scripts/lib/session-manager.js",
+      "contains": "~/.claude/session",
+      "reason": "Comment only. Session directories come from getSessionsDir()/getLegacySessionsDir(), which use getClaudeDir()."
+    },
+    {
+      "path": "scripts/setup-package-manager.js",
+      "contains": "~/.claude/package-manager.json",
+      "reason": "Global save message only. setPreferredPackageManager() writes through getClaudeDir(). The project message says .cursor/ecc/package-manager.json."
+    },
+    {
+      "path": "skills/agentic-os/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Documents a Claude Code agent-OS layout. .claude/commands and .claude/mcp.json are that other host, not this plugin's storage."
+    },
+    {
+      "path": "skills/ck/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Context Keeper install paths for Claude Code. The paths are the subject of that tool."
+    },
+    {
+      "path": "skills/ck/hooks/session-start.mjs",
+      "contains": "~/.claude/skills/ck",
+      "reason": "Comment contrasting a manual Claude install with the plugin copy."
+    },
+    {
+      "path": "skills/continuous-learning-v2/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Legacy homunculus migration source, and the manual Claude settings.json / skills install. The active store is ~/.local/share/ecc-homunculus."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "contains": "~/.claude/homunculus/",
+      "reason": "Docstring for the legacy-directory warning. The check reads the old Claude homunculus tree so it can be migrated."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "contains": ".claude/",
+      "reason": "OLD path and the Claude settings.json grep. The script's job is to read the legacy Claude location."
+    },
+    {
+      "path": "skills/delivery-gate/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Claude stop-hook install instructions. The Cursor port is not in this plugin; the paths are that other host's contract, including ~/.claude/projects memory."
+    },
+    {
+      "path": "skills/delivery-gate/hooks/quality-gate.py",
+      "contains": ".claude/",
+      "reason": "Same unported Claude hook. The install path and ~/.claude/projects memory root match the skill text."
+    },
+    {
+      "path": "skills/ecc-guide/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Lists harness config directories (.claude/, .cursor/, .codex/, and others)."
+    },
+    {
+      "path": "skills/gateguard/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Describes .claude/worktrees and .claude/hooks detection performed by the shipped gateguard script."
+    },
+    {
+      "path": "skills/hookify-rules/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Hookify rule files are .claude/hookify.*.local.md. The text matches the scanner."
+    },
+    {
+      "path": "skills/plankton-code-quality/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Third-party Plankton tool. Its .claude/hooks and settings.json install is the subject."
+    },
+    {
+      "path": "skills/security-scan/SKILL.md",
+      "contains": ".claude/",
+      "reason": "The skill audits a .claude/ directory. That path is the subject."
+    },
+    {
+      "path": "skills/skill-host-compat/SKILL.md",
+      "contains": "~/.claude/skills",
+      "reason": "Lints host differences. ~/.claude/skills is the Claude side of that comparison."
+    },
+    {
+      "path": "skills/strategic-compact/SKILL.md",
+      "contains": ".claude/",
+      "reason": "Manual Claude install block: ~/.claude/settings.json and ~/.claude/scripts. Plugin installs need no setup. Memory and rules lines are rewritten."
+    },
+    {
+      "path": "skills/workspace-surface-audit/SKILL.md",
+      "contains": ".claude/settings",
+      "reason": "Multi-harness audit list. .claude/settings*.json sits beside .codex and is a Third-Party Import."
+    }
+  ]
+}
