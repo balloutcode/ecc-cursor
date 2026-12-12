@@ -91,8 +91,7 @@ function renderToolsSection(ir, warnings) {
   for (const t of ir.tools) {
     const mapped = mapTool(t);
     if (mapped.kind === 'native') {
-      const label = mapped.cursor === t ? mapped.cursor : `${mapped.cursor} (source \`${t}\`)`;
-      if (!native.includes(label)) native.push(label);
+      if (!native.includes(mapped.cursor)) native.push(mapped.cursor);
     } else if (mapped.kind === 'mcp') {
       if (!mcp.has(mapped.server)) mcp.set(mapped.server, new Set());
       mcp.get(mapped.server).add(mapped.tool);
@@ -105,7 +104,7 @@ function renderToolsSection(ir, warnings) {
   const lines = [
     '## Recommended tools',
     '',
-    `Cursor subagents inherit the parent's tool access${isReadonlyToolset(ir.tools) ? ' (this agent declares `readonly: true`)' : ''}; the source Claude \`tools:\` list is advisory here. Mapped to Cursor equivalents: ${native.join(', ')}.`,
+    `Grok Build subagents inherit the parent tool set${isReadonlyToolset(ir.tools) ? ' (this agent declares `readonly: true`)' : ''}. The upstream \`tools:\` list is advisory and is not an enforced allow-list. Names: ${native.join(', ')}.`,
   ];
   if (mcp.size > 0) {
     lines.push('');

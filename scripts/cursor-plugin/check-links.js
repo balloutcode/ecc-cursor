@@ -129,7 +129,14 @@ function scanPathRefs(content, file, ctx) {
   while ((m = SCRIPT_REF_RE.exec(content)) !== null) {
     let ref = m[1];
     if (ref.startsWith('./')) ref = ref.slice(2);
-    if (ref.startsWith('../')) continue;
+    if (ref.startsWith('../')) {
+      const abs = path.resolve(path.dirname(file), ref);
+      const relToRoot = path.relative(PLUGIN_ROOT, abs);
+      if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot) || !fs.existsSync(abs)) {
+        ctx.add('scripts', ref, file);
+      }
+      continue;
+    }
     if (ctx.builtScripts.has(ref)) continue;
     // intra-skill reference: skills/<name>/ often ships its own scripts/
     // directory (e.g. story-lifecycle/scripts/ledger.js); phase 4 resolves
@@ -197,6 +204,45 @@ function scanPathRefs(content, file, ctx) {
   for (const ref of missingWorkflowTargets(content, ctx.builtWorkflows)) {
     ctx.add('workflows', ref, file);
   }
+
+  for (const hit of unresolvedRelativeLinks(content, file, PLUGIN_ROOT)) {
+    ctx.add('links', `${hit.target} (line ${hit.line})`, file);
+  }
+}
+
+/**
+ * Markdown links whose target is relative (`./` or `../`) and does not exist
+ * under root. Fenced examples are not links in the plugin. http(s), mailto,
+ * and bare anchors are skipped.
+ */
+function unresolvedRelativeLinks(content, fileAbs, root) {
+  const missing = [];
+  const lines = String(content).split('\n');
+  const linkRe = /\[[^\]]*\]\(([^)\s]+)\)/g;
+  let fenced = false;
+  lines.forEach((line, index) => {
+    if (/^\s*```/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+    linkRe.lastIndex = 0;
+    let match;
+    while ((match = linkRe.exec(line)) !== null) {
+      let target = match[1].trim();
+      if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1);
+      const hash = target.search(/[?#]/);
+      if (hash >= 0) target = target.slice(0, hash);
+      if (!target || target.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+      if (!target.startsWith('.')) continue;
+      const abs = path.resolve(path.dirname(fileAbs), target);
+      const relToRoot = path.relative(root, abs);
+      if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot) || !fs.existsSync(abs)) {
+        missing.push({ target, line: index + 1 });
+      }
+    }
+  });
+  return missing;
 }
 
 function scanMarkdownFile(file, ctx) {
@@ -227,7 +273,7 @@ function checkLinks() {
   };
   walkScripts(scriptsRoot);
 
-  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map() };
+  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map(), links: new Map() };
   const add = (type, name, from) => {
     const rel = T.toPosix(path.relative(PLUGIN_ROOT, from));
     if (!broken[type].has(name)) broken[type].set(name, new Set());
@@ -265,9 +311,9 @@ if (require.main === module) {
       console.log(`    ${type}: ${name}  <- ${files.size} file(s): ${sample}${files.size > 2 ? ', ...' : ''}`);
     }
   };
-  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows']) show(type, 8);
+  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows', 'links']) show(type, 8);
   console.log(`  total broken targets: ${total}`);
   if (!warnMode && total > 0) process.exit(1);
 }
 
-module.exports = { checkLinks, missingWorkflowTargets };
+module.exports = { checkLinks, missingWorkflowTargets, unresolvedRelativeLinks };

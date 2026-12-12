@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { scanClaudeBundle, walkBundleFiles, lineHasMarker } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const { scanClaudeBundle, walkBundleFiles, lineHasMarker, lineHasBareClaudeWord } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 const { claudeScanExitCode } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -64,6 +64,31 @@ function runTests() {
 
   t('bundle scan matches the allowlist by file, substring, and count', () => {
     assert.deepStrictEqual(scan.warnings, []);
+  });
+
+  t('bare Claude is a warning the path gate does not raise', () => {
+    assert.strictEqual(lineHasMarker('Ask Claude to review the diff.'), false);
+    assert.strictEqual(lineHasBareClaudeWord('Ask Claude to review the diff.'), true);
+    assert.strictEqual(lineHasBareClaudeWord('CLAUDE_PROJECT_DIR is set'), false);
+    assert.strictEqual(lineHasBareClaudeWord('read ~/.claude/homunculus'), false);
+    assert.strictEqual(lineHasBareClaudeWord('model claude-sonnet'), false);
+    assert.strictEqual(lineHasBareClaudeWord('https://claude.dev/blog'), false);
+    assert.strictEqual(lineHasBareClaudeWord('Ask Claude.'), true);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-claude-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'note.md'), 'Ask Claude to review the diff.\n');
+      const result = scanClaudeBundle(dir, { version: 1, entries: [], words: [] });
+      assert.ok(result.warnings.some(warning => warning.startsWith('bare-claude:')), result.warnings.join('\n'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    const bare = scan.warnings.filter(warning => warning.startsWith('bare-claude:'));
+    assert.deepStrictEqual(bare, [], bare.join('\n'));
+    assert.ok(allowlist.words && allowlist.words.length > 0, 'word allowlist is empty');
+    for (const entry of allowlist.words) {
+      assert.ok(entry.path.startsWith('skills/ecc-contribution-review/'), entry.path);
+      assert.ok(lineHasBareClaudeWord(entry.contains), entry.contains);
+    }
   });
 
   t('allowlist is only the homunculus migration', () => {

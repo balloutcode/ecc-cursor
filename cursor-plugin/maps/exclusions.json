@@ -80,7 +80,8 @@
     "rules/web/hooks.md": "портируется в фазе 6: готовый JSON hooks.PostToolUse, схема Claude Code"
   },
   "files": {
-    "skills/agent-self-evaluation/references/hook-integration.md": "портируется в фазе 6: готовый JSON хуков Stop и PostToolUse"
+    "skills/agent-self-evaluation/references/hook-integration.md": "портируется в фазе 6: готовый JSON хуков Stop и PostToolUse",
+    "skills/github-ops/references/ecc-release-checklist.md": "портируется в фазе 8: runbook велит /plugin marketplace add и установку из marketplace Claude Code; такой команды в Grok Build нет"
   },
   "scripts": {
     "scripts/codex": "Codex scripts",

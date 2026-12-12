@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Only continuous-learning-v2 reads of the legacy homunculus tree may keep a Claude path. Each entry is one bundle file, the exact substring, and how many times that substring occurs. A line with .claude/, a quoted '.claude' or \".claude\" segment, or a \\.claude\\/ regex is allowed only when it contains one of that file's substrings.",
+  "comment": "Path entries: only continuous-learning-v2 reads of the legacy homunculus tree may keep a Claude path. Each entry is one bundle file, the exact substring, and how many times that substring occurs. Word entries: the bare word Claude is allowed only where it names another product, not the current agent. Homunculus paths are not word entries.",
   "entries": [
     {
       "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
@@ -43,6 +43,50 @@
       "contains": "~/.claude/homunculus",
       "count": 3,
       "reason": "Documents the legacy global homunculus directory as a one-time migration source."
+    }
+  ],
+  "words": [
+    {
+      "path": "skills/ecc-contribution-review/docs/WORKFLOW.md",
+      "contains": "Claude, Codex, and Cursor",
+      "count": 1,
+      "reason": "The review contract names Claude as another harness, not the agent running this plugin."
+    },
+    {
+      "path": "skills/ecc-contribution-review/references/contribution-review-contract.md",
+      "contains": "Claude, Codex, and Cursor",
+      "count": 1,
+      "reason": "Parity requirement across harnesses. Claude is one of the other products."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "Claude, Codex, and Cursor",
+      "count": 1,
+      "reason": "Validation message names the other harnesses the contract compares."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "\"claude\"",
+      "count": 2,
+      "reason": "Harness id in the validator. Changing it would stop the script from recognizing that other product."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "\"claude\"",
+      "count": 1,
+      "reason": "Fixture harness id for the other product."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "claude,codex,cursor",
+      "count": 1,
+      "reason": "Fixture target list. The id is the other harness, not this agent."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "parity:claude",
+      "count": 1,
+      "reason": "Fixture evidence id for the other harness."
     }
   ]
 }

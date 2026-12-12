@@ -585,10 +585,112 @@ function packageEntryExists(entry, present) {
   return false;
 }
 
+function packageCommandPaths(command) {
+  const tokens = new Set();
+  const text = String(command || '');
+  const fileRe = /(?:^|[\s"'`=])((?:\.\/)?(?:[\w.+@-]+\/)+[\w.+@-]+\.[A-Za-z0-9]+)(?![\w/])/g;
+  const dirRe = /(?:^|[\s"'`=])((?:\.\/)?(?:scripts|skills|tests|docker|docs|hooks|commands|rules|agents|src)\/[\w.+@/-]*)/g;
+  for (const re of [fileRe, dirRe]) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const token = match[1].replace(/^\.\//, '').replace(/\/+$/, '');
+      if (!token || token.includes('*') || token.split('/').includes('..')) continue;
+      tokens.add(token);
+    }
+  }
+  return [...tokens];
+}
+
+function packageTargetToken(value) {
+  const text = String(value || '').trim();
+  if (!text || /^[a-z][a-z0-9+.-]*:/i.test(text)) return '';
+  const token = text.replace(/^\.\//, '').replace(/\/+$/, '');
+  if (!token || token.includes('*') || token.split('/').includes('..')) return '';
+  return token;
+}
+
+function filterPackageTarget(value, present) {
+  if (typeof value === 'string') {
+    const token = packageTargetToken(value);
+    if (!token) return null;
+    return packageEntryExists(token, present) ? value : null;
+  }
+  if (Array.isArray(value)) {
+    const kept = value.map(item => filterPackageTarget(item, present)).filter(item => item !== null);
+    return kept.length ? kept : null;
+  }
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [key, child] of Object.entries(value)) {
+      const kept = filterPackageTarget(child, present);
+      if (kept !== null) out[key] = kept;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  return null;
+}
+
+function referencedNpmScripts(command) {
+  const names = [];
+  const re = /\b(?:npm|pnpm|yarn)\s+run\s+([A-Za-z0-9:_-]+)/g;
+  let match;
+  while ((match = re.exec(String(command))) !== null) names.push(match[1]);
+  if (/\bnpm\s+test\b/.test(command)) names.push('test');
+  return names;
+}
+
+function filterPackageScripts(scripts, present) {
+  const next = {};
+  for (const [name, command] of Object.entries(scripts)) {
+    if (typeof command !== 'string') continue;
+    const missing = packageCommandPaths(command).filter(token => !packageEntryExists(token, present));
+    if (missing.length === 0) next[name] = command;
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, command] of Object.entries(next)) {
+      if (referencedNpmScripts(command).some(target => !Object.prototype.hasOwnProperty.call(next, target))) {
+        delete next[name];
+        changed = true;
+      }
+    }
+  }
+  return next;
+}
+
 function filterPackageJsonToBundle(text, present) {
   const pkg = JSON.parse(text);
   if (Array.isArray(pkg.files)) {
     pkg.files = pkg.files.filter(entry => packageEntryExists(entry, present));
+  }
+  for (const key of ['main', 'types']) {
+    if (typeof pkg[key] !== 'string') continue;
+    if (filterPackageTarget(pkg[key], present) === null) delete pkg[key];
+  }
+  if (pkg.exports && typeof pkg.exports === 'object') {
+    const exportsField = filterPackageTarget(pkg.exports, present);
+    if (exportsField) pkg.exports = exportsField;
+    else delete pkg.exports;
+  }
+  if (pkg.bin && typeof pkg.bin === 'object') {
+    const bin = {};
+    for (const [name, target] of Object.entries(pkg.bin)) {
+      if (typeof target === 'string' && filterPackageTarget(target, present) !== null) bin[name] = target;
+    }
+    if (Object.keys(bin).length) pkg.bin = bin;
+    else delete pkg.bin;
+  } else if (typeof pkg.bin === 'string' && filterPackageTarget(pkg.bin, present) === null) {
+    delete pkg.bin;
+  }
+  if (pkg.scripts && typeof pkg.scripts === 'object') {
+    pkg.scripts = filterPackageScripts(pkg.scripts, present);
+  }
+  if (pkg.pi && typeof pkg.pi === 'object') {
+    const pi = filterPackageTarget(pkg.pi, present);
+    if (pi) pkg.pi = pi;
+    else delete pkg.pi;
   }
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
@@ -1023,6 +1125,7 @@ module.exports = {
   sanitizeBundledPackageJson,
   filterPackageJsonToBundle,
   packageEntryExists,
+  packageCommandPaths,
   OUT_ROOT,
   REPORT_PATH,
   REPO_ROOT,

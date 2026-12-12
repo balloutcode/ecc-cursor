@@ -144,6 +144,17 @@ function textHasMultilineVariableCli(text) {
   return /([A-Za-z_][\w]*)\s*=\s*['"](?:claude|grok)['"][^\n]*\n[\s\S]{0,500}?(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen)\s*\(\s*\1\b[\s\S]{0,200}?['"]-p['"]/i.test(text);
 }
 
+/**
+ * Bare word Claude/claude/CLAUDE. A preceding `.` or `-` binds the token
+ * (`.claude` paths, `claude-sonnet`, `everything-claude-code`), so those stay
+ * on the path gate or out of this warning. `_` is a word character, so
+ * `CLAUDE_PROJECT_DIR` is not this warning.
+ */
+function lineHasBareClaudeWord(line) {
+  // A following dot-plus-letter is a hostname (claude.ai, claude.dev), not the word.
+  return /(?<![\w.-])claude(?![\w-]|\.[A-Za-z])/i.test(String(line));
+}
+
 /** Remove every allowlisted substring. A second path on the same line stays. */
 function stripAllowlisted(line, entries) {
   return (entries || []).reduce((rest, entry) => {
@@ -154,6 +165,7 @@ function stripAllowlisted(line, entries) {
 
 function scanClaudeBundle(root, allowlist) {
   const entries = Array.isArray(allowlist && allowlist.entries) ? allowlist.entries : [];
+  const words = Array.isArray(allowlist && allowlist.words) ? allowlist.words : [];
   const warnings = [];
   const hits = [];
   const files = walkBundleFiles(root);
@@ -178,16 +190,24 @@ function scanClaudeBundle(root, allowlist) {
     }
     textByRel.set(rel, text);
     const fileEntries = entries.filter(entry => entry && entry.path === rel);
+    const wordEntries = words.filter(entry => entry && entry.path === rel);
     const lines = text.split(/\n/);
     lines.forEach((line, index) => {
       const next = lines[index + 1] || '';
       const split = textHasSplitHeadless(`${line}\n${next}`);
-      if (!lineHasMarker(line) && !split) return;
-      hits.push({ rel, line: index + 1, text: line });
-      const residual = stripAllowlisted(line, fileEntries);
-      const residualNext = stripAllowlisted(next, fileEntries);
-      if (lineHasMarker(residual) || textHasSplitHeadless(`${residual}\n${residualNext}`)) {
-        warnings.push(`claude-path: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
+      if (lineHasMarker(line) || split) {
+        hits.push({ rel, line: index + 1, text: line });
+        const residual = stripAllowlisted(line, fileEntries);
+        const residualNext = stripAllowlisted(next, fileEntries);
+        if (lineHasMarker(residual) || textHasSplitHeadless(`${residual}\n${residualNext}`)) {
+          warnings.push(`claude-path: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
+        }
+      }
+      if (lineHasBareClaudeWord(line)) {
+        const residual = stripAllowlisted(stripAllowlisted(line, fileEntries), wordEntries);
+        if (lineHasBareClaudeWord(residual)) {
+          warnings.push(`bare-claude: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
+        }
       }
     });
     if (textHasMultilineVariableCli(text)) {
@@ -216,6 +236,26 @@ function scanClaudeBundle(root, allowlist) {
     }
   }
 
+  for (const entry of words) {
+    if (!entry || typeof entry.path !== 'string' || typeof entry.contains !== 'string') {
+      warnings.push('bare-claude allowlist entry is missing path or contains');
+      continue;
+    }
+    if (!lineHasBareClaudeWord(entry.contains)) {
+      warnings.push(`bare-claude allowlist entry is not a bare word: ${entry.path}`);
+      continue;
+    }
+    const text = textByRel.get(entry.path);
+    if (text === undefined) {
+      warnings.push(`bare-claude allowlist missing file: ${entry.path}`);
+      continue;
+    }
+    const found = text.split(entry.contains).length - 1;
+    if (found !== entry.count) {
+      warnings.push(`bare-claude allowlist count: ${entry.path} '${entry.contains}' found ${found}, expected ${entry.count}`);
+    }
+  }
+
   warnings.sort();
   return { files, hits, warnings };
 }
@@ -233,6 +273,7 @@ module.exports = {
   lineHasArgvCli,
   lineHasClaudeBinary,
   lineHasMarker,
+  lineHasBareClaudeWord,
   textHasSplitHeadless,
   textHasMultilineVariableCli,
   stripAllowlisted,

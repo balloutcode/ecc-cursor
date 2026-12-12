@@ -179,9 +179,12 @@ function runTests() {
     assert.ok(ganEval.includes('`playwright` MCP server'), 'gan-evaluator: playwright not named');
     assert.ok(ganEval.includes('docs/cursor-plugin/MCP.md'), 'gan-evaluator: MCP doc path missing');
     assert.ok(!/mcp__playwright/.test(ganEval), 'gan-evaluator: raw mcp__ tool leaked');
-    // Bash is rendered under its Cursor name
+    // Bash is rendered under its Grok Build name, without a source-tool gloss.
     const codeReviewer = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-code-reviewer.md'), 'utf8');
-    assert.ok(codeReviewer.includes('Shell (source `Bash`)'), 'code-reviewer: Bash not mapped to Shell');
+    const tools = codeReviewer.split('## Recommended tools')[1] || '';
+    assert.ok(tools.includes('Shell'), 'code-reviewer: Bash not mapped to Shell');
+    assert.ok(!tools.includes('source Claude'), 'code-reviewer tools section still names Claude');
+    assert.ok(!tools.includes('source `Bash`'), 'code-reviewer tools section still glosses the source tool');
   });
 
   // 5. agent-names.json: one entry per upstream agent, unique, in sync (drift)

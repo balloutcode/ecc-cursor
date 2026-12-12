@@ -14,6 +14,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -25,7 +26,7 @@ const R = require('../../scripts/lib/cursor-plugin/rules');
 const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
-const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
+const { checkLinks, unresolvedRelativeLinks } = require('../../scripts/cursor-plugin/check-links');
 const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 function runNode(args, options = {}) {
@@ -295,7 +296,9 @@ function runTests() {
       const built = fs.readFileSync(path.join(builtSkillsRoot, name, 'SKILL.md'), 'utf8');
       assert.ok(!/^allowed-tools:/m.test(built), `${name} still has allowed-tools key`);
       assert.ok(built.includes('\n\n## Recommended tools\n'), `${name} missing Recommended tools paragraph`);
-      assert.ok(!/\bBash\b/.test(built.split('## Recommended tools')[1]), `${name} restatement still says Bash`);
+      const restated = built.split('## Recommended tools')[1];
+      assert.ok(!/\bBash\b/.test(restated), `${name} restatement still says Bash`);
+      assert.ok(!restated.includes('AskUserQuestion'), `${name} restatement still lists AskUserQuestion`);
     }
   });
 
@@ -310,11 +313,23 @@ function runTests() {
     }
   });
 
+  t('relative markdown links with ../ are resolved, including a missing target', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-links-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'here.md'), 'See [gone](../missing.md) and [ok](./here.md).\n```\n[example](../path/to/related-entry.md)\n```\n');
+      const missing = unresolvedRelativeLinks(fs.readFileSync(path.join(dir, 'here.md'), 'utf8'), path.join(dir, 'here.md'), dir);
+      assert.deepStrictEqual(missing.map(hit => hit.target), ['../missing.md']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   t('check-links: excluded skills no longer broken; baseline does not grow', () => {
     const { broken, total } = checkLinks();
     assert.ok(!broken.skills.has('dmux-workflows'), 'dmux-workflows still a broken target');
     assert.ok(!broken.skills.has('hermes-imports'), 'hermes-imports still a broken target');
-    assert.strictEqual(total, 0, `broken targets remain: ${total}`);
+    const linkHits = [...(broken.links ? broken.links.keys() : [])].join(' | ');
+    assert.strictEqual(total, 0, `broken targets remain: ${total} ${linkHits}`);
   });
 
   t('every node script referenced from built skills resolves in the build (repo scripts/ or skill-local)', () => {

@@ -521,6 +521,8 @@ function runTests() {
     }
     assert.ok(init.includes('.cursor/hooks.json'), 'project-init does not read .cursor/hooks.json');
     assert.ok(init.includes('only a migration source'), 'project-init does not treat the legacy settings file as migration-only');
+    assert.ok(init.includes('Grok Build has no settings.local.json'), 'project-init does not say the file is absent');
+    assert.ok(!init.includes('Grok Build settings.local.json'), 'project-init glued the product name onto settings.local.json');
     assert.ok(!init.includes('.claude/'), 'project-init still names a .claude/ path');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
     assert.ok(!init.includes('exact dry-run command') && !init.includes('exact apply command'), 'project-init still asks for an installer command');

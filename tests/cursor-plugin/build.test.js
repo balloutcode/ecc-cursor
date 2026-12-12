@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { relativeRequireGaps, collectHooks } = require('../../scripts/cursor-plugin/build');
+const { relativeRequireGaps, collectHooks, packageCommandPaths } = require('../../scripts/cursor-plugin/build');
 const { generateHooksJson } = require('../../scripts/cursor-plugin/generate-hooks');
 const { authorKeyErrors, hookEntryKeyErrors, HOOK_ENTRY_KEYS } = require('../../scripts/cursor-plugin/validate');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
@@ -235,8 +235,38 @@ function runTests() {
       assert.ok(!files.includes(entry), `package.json files still lists ${entry}`);
     }
     assert.strictEqual(Object.prototype.hasOwnProperty.call(pkg.scripts, 'claw'), false);
-    assert.ok(!pkg.scripts.test.includes('validate-skill-host-compat.js'));
-    assert.ok(!pkg.scripts['test:validators'].includes('validate-skill-host-compat.js'));
+    if (pkg.scripts.test) assert.ok(!pkg.scripts.test.includes('validate-skill-host-compat.js'));
+    if (pkg.scripts['test:validators']) assert.ok(!pkg.scripts['test:validators'].includes('validate-skill-host-compat.js'));
+    assert.strictEqual(pkg.main, undefined, 'main still points outside the bundle');
+    assert.strictEqual(pkg.types, undefined, 'types still points outside the bundle');
+    const bannedPkg = ['.opencode/dist', 'scripts/ecc.js', 'scripts/control-pane.js', 'scripts/install-apply.js', 'scripts/memory-mcp.mjs', 'scripts/orchestrate-codex-worker.sh', 'scripts/build-opencode.js'];
+    const pkgText = JSON.stringify(pkg);
+    for (const banned of bannedPkg) {
+      assert.ok(!pkgText.includes(banned), `package.json still names ${banned}`);
+    }
+    const livePaths = [];
+    const pushPath = value => {
+      if (typeof value !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(value) || value.includes('*')) return;
+      const token = value.replace(/^\.\//, '').replace(/\/+$/, '');
+      if (token) livePaths.push(token);
+    };
+    pushPath(pkg.main);
+    pushPath(pkg.types);
+    const walkPkg = value => {
+      if (typeof value === 'string') pushPath(value);
+      else if (Array.isArray(value)) value.forEach(walkPkg);
+      else if (value && typeof value === 'object') Object.values(value).forEach(walkPkg);
+    };
+    walkPkg(pkg.exports);
+    walkPkg(pkg.bin);
+    walkPkg(pkg.files);
+    walkPkg(pkg.pi);
+    for (const command of Object.values(pkg.scripts || {})) {
+      for (const token of packageCommandPaths(command)) livePaths.push(token);
+    }
+    for (const token of livePaths) {
+      assert.ok(fs.existsSync(path.join(OUT_ROOT, token)), `package.json path missing from the bundle: ${token}`);
+    }
   });
 
   t('every package.json files entry exists in the bundle', () => {
@@ -250,6 +280,18 @@ function runTests() {
     for (const banned of ['scripts/config-health.py', 'scripts/gateguard-report.js', 'scripts/hooks/cost-tracker.js']) {
       assert.ok(!(pkg.files || []).includes(banned), `package.json files still lists ${banned}`);
     }
+  });
+
+  t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {
+    const gate = fs.readFileSync(path.join(OUT_ROOT, 'scripts/hooks/quality-gate.js'), 'utf8');
+    assert.ok(!gate.includes('already runs'), 'quality-gate still says post-edit-format already runs');
+    assert.ok(!gate.includes("['.ts', '.tsx', '.js', '.jsx'].includes(ext)"), 'quality-gate still returns early for JS/TS');
+    assert.ok(gate.includes("formatter === 'biome'"), 'quality-gate lost the Biome branch');
+    const audit = fs.readFileSync(path.join(OUT_ROOT, 'scripts/harness-audit.js'), 'utf8');
+    const block = audit.match(/id: 'consumer-hook-guardrails'[\s\S]*?pass: ([^\n]+)/);
+    assert.ok(block, 'consumer-hook-guardrails missing');
+    assert.ok(block[1].includes("projectHooks.includes('preToolUse') || projectHooks.includes('beforeSubmitPrompt')"));
+    assert.ok(!block[1].includes('fileExists'), 'event-name check is still OR-ed with file existence');
   });
 
   t('LICENSE is included', () => {

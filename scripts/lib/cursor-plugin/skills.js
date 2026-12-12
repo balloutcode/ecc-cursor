@@ -161,17 +161,24 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
 
 /** Restate a Claude allowed-tools list with Cursor-equivalent tool names. */
 function restateAllowedTools(raw, kind) {
-  const mapped = raw
+  const mapped = String(raw)
+    .replace(/\bAskUserQuestion\b/g, '')
     .replace(/\bBash\b/g, 'Shell')
     .replace(/\bMultiEdit\b/g, 'Edit')
     .replace(/\bNotebookEdit\b/g, 'Edit');
+  const unique = [];
+  for (const part of mapped.split(',')) {
+    const tool = part.trim();
+    if (!tool || unique.includes(tool)) continue;
+    unique.push(tool);
+  }
   const noun = kind === 'command' ? 'command' : 'skill';
   return [
     '',
     '',
     '## Recommended tools',
     '',
-    `The source ${noun} declared an \`allowed-tools\` list (a key Grok Build does not read). Treat it as guidance, not enforcement: ${mapped}.`,
+    `The source ${noun} declared an \`allowed-tools\` list (a key Grok Build does not read). Treat it as guidance, not enforcement: ${unique.join(', ')}.`,
     '',
   ].join('\n');
 }
@@ -288,6 +295,9 @@ function applyToolTokens(line) {
   while (prev !== out) {
     prev = out;
     out = out.replace(/Edit([/\\|])Edit/g, 'Edit$1');
+    out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
+    out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
+    out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');
   }
   return { out, replacements };
 }

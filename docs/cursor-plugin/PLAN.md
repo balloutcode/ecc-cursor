@@ -232,6 +232,7 @@ Orchestration-override влияет на граф: `orch-pipeline` (включё
 | `rules/common-performance.mdc` | 5.1 | effort, `MAX_THINKING_TOKENS` и документация Claude Code |
 | `rules/common-hooks.mdc` и остальные `rules/*-hooks.mdc`, кроме `rules/react-hooks.mdc` | 6 | готовый JSON и настройка PostToolUse; `common-hooks` ещё велит `permissions.allow` и `dangerously-skip-permissions` (разрешения — 6.1). `react-hooks.mdc` — это React `useState`/`useEffect`, он остаётся |
 | `skills/agent-self-evaluation/references/hook-integration.md` | 6 | готовый JSON хуков Stop и PostToolUse |
+| `skills/github-ops/references/ecc-release-checklist.md` | 8 | runbook велит `/plugin marketplace add` и установку из marketplace Claude Code; в Grok Build такой команды нет (установка этого плагина — Customize) |
 | `skills/cost-tracking/`, команда `cost-report`, `scripts/hooks/cost-tracker.js` | 6 | контракт лога (cache-токены, `CLAUDE_TRANSCRIPT_PATH`, `CLAUDE_SESSION_ID`) не совпадает со входом stop в Grok Build (`status`, `loop_count`; общее поле `transcript_path`) |
 
 - Скрипты: codex/, codex-git-hooks/, sync-ecc-to-codex.sh, orchestrate-codex-worker.sh, build-opencode.js, build-pi-core.js, *-adapt-agents.js, grok-install.js + scripts/lib {agent-emit-pi, antigravity-*, codex-*, grok-*, opencode-paths}.js — не попадают в runtime через require-граф автоматически.
