@@ -284,16 +284,30 @@ function isSkillCodeRel(rel) {
   return SKILL_CODE_EXTS.has(ext);
 }
 
-const TOOL_TOKEN_NAME = 'Edit|Write|Shell';
+// Word-bounded tool names. Bare `|` joins Edit|Write lists; spaced `| Edit |`
+// is markdown table syntax and must not be treated as a list separator.
+const TOOL_TOKEN = String.raw`\`?\b(?:Edit|Write|Shell)\b\`?`;
+const TOOL_SEP = String.raw`(?:\/|\\|(?<!\s)\|(?!\s)|,\s*|\s+or\s+)`;
 const TOOL_TOKEN_LIST_RE = new RegExp(
-  String.raw`(?:\`?(?:${TOOL_TOKEN_NAME})\`?)(?:\s*(?:[/\\|]|,\s*|\s+or\s+)\s*(?:\`?(?:${TOOL_TOKEN_NAME})\`?))+`,
+  String.raw`${TOOL_TOKEN}(?:\s*${TOOL_SEP}\s*${TOOL_TOKEN})+`,
   'g'
 );
+const TOOL_SEP_SPLIT_RE = /\s*(?:\/|\\|(?<!\s)\|(?!\s)|,\s*|\s+or\s+)\s*/;
 
 /** Collapse duplicate Edit/Write/Shell tokens in a delimited list. */
 function collapseToolTokenList(text) {
   return String(text).replace(TOOL_TOKEN_LIST_RE, (whole) => {
-    const sepMatch = whole.match(/[/\\|]/) || whole.match(/,\s*/) || whole.match(/\s+or\s+/);
+    const parts = whole.split(TOOL_SEP_SPLIT_RE).map(part => part.trim()).filter(Boolean);
+    const seen = new Set();
+    const unique = [];
+    for (const part of parts) {
+      if (seen.has(part)) continue;
+      seen.add(part);
+      unique.push(part);
+    }
+    // No duplicates: keep the original punctuation (e.g. Edit/Write, Shell).
+    if (unique.length === parts.length) return whole;
+    const sepMatch = whole.match(/(?<!\s)\|(?!\s)/) || whole.match(/[/\\]/) || whole.match(/,\s*/) || whole.match(/\s+or\s+/);
     const sep = sepMatch
       ? (sepMatch[0].includes('|')
         ? '|'
@@ -305,14 +319,6 @@ function collapseToolTokenList(text) {
               ? ', '
               : '/')
       : '/';
-    const parts = whole.split(/\s*(?:[/\\|]|,\s*|\s+or\s+)\s*/).map(part => part.trim()).filter(Boolean);
-    const seen = new Set();
-    const unique = [];
-    for (const part of parts) {
-      if (seen.has(part)) continue;
-      seen.add(part);
-      unique.push(part);
-    }
     return unique.join(sep);
   });
 }
@@ -330,7 +336,7 @@ function applyToolTokens(line) {
   while (prev !== out) {
     prev = out;
     // Edit|Edit / Edit/Edit must become Edit, not Edit| or Edit/
-    out = out.replace(/Edit([/\\|])Edit/g, 'Edit');
+    out = out.replace(/\bEdit([/\\|])Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');

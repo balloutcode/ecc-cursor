@@ -389,6 +389,11 @@ function runTests() {
     assert.strictEqual(applyToolTokens('Edit/MultiEdit').out, 'Edit');
     assert.strictEqual(applyToolTokens('Edit, MultiEdit, Write').out, 'Edit, Write');
     assert.strictEqual(applyToolTokens('Edit or MultiEdit').out, 'Edit');
+    // Non-tool / table / no-duplicate cases must stay unchanged.
+    assert.strictEqual(applyToolTokens('Edit, Editor settings').out, 'Edit, Editor settings');
+    assert.strictEqual(applyToolTokens('| Edit | Write |').out, '| Edit | Write |');
+    assert.strictEqual(applyToolTokens('| Shell | Shell |').out, '| Shell | Shell |');
+    assert.strictEqual(applyToolTokens('Edit/Write, Shell').out, 'Edit/Write, Shell');
   });
 
   t('check-links: excluded skills no longer broken; baseline does not grow', () => {

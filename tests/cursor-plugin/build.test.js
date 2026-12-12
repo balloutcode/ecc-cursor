@@ -455,6 +455,16 @@ function runTests() {
       'guardrails fix lacks docs.grok.com hooks link'
     );
     assert.ok(guardrails[1].includes('phase 6'), 'guardrails fix does not keep plugin hooks in phase 6');
+    const instructions = consumer.match(/id: 'consumer-instructions'[\s\S]*?pass: ([^\n]+)[\s\S]*?fix: '([^']+)'/);
+    assert.ok(instructions, 'consumer-instructions missing');
+    assert.ok(instructions[1].includes("fileExists(rootDir, 'AGENTS.md')"), 'instructions pass omits AGENTS.md');
+    assert.ok(instructions[1].includes("countFiles(rootDir, '.cursor/rules', '.mdc')"), 'instructions pass omits .cursor/rules/*.mdc');
+    assert.ok(!instructions[1].includes(".cursor/ecc"), 'instructions still scores .cursor/ecc as guidance');
+    assert.ok(instructions[2].includes('AGENTS.md') && instructions[2].includes('.cursor/rules'), 'instructions fix drifted');
+    const projectConfig = consumer.match(/id: 'consumer-project-config'[\s\S]*?path: '([^']+)'[\s\S]*?description: '([^']+)'/);
+    assert.ok(projectConfig, 'consumer-project-config missing');
+    assert.strictEqual(projectConfig[1], '.cursor/', 'project-config path should be .cursor/');
+    assert.ok(/MCP or hook configuration/i.test(projectConfig[2]), 'project-config description still MCP-only');
   });
 
   t('LICENSE is included', () => {

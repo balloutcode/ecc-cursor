@@ -602,6 +602,42 @@
         "match": "prefer `dmux-workflows` or the native `workflows/*.workflow.js` scripts instead",
         "replace": "prefer native Cursor `/multitask` (each subagent in its own environment) or worktrees instead",
         "note": "dmux-workflows is excluded (PLAN.md section 2)."
+      },
+      {
+        "id": "po-registry-not-shipped",
+        "match": "`docs/COMMAND-REGISTRY.json` is the generated index",
+        "replace": "`docs/COMMAND-REGISTRY.json` (generated index; not shipped in this plugin); prefer each command file's own argument docs",
+        "note": "COMMAND-REGISTRY.json is not in the plugin bundle."
+      },
+      {
+        "id": "po-registry-test-not-shipped",
+        "match": "`tests/skills/plan-orchestrate-registry.test.js` validates every command named here against `commands/<name>.md` and `docs/COMMAND-REGISTRY.json` and fails when they disagree.",
+        "replace": "The upstream registry test `tests/skills/plan-orchestrate-registry.test.js` (not shipped in this plugin) validates every command named here against `commands/<name>.md` and `docs/COMMAND-REGISTRY.json`.",
+        "note": "Registry test is not in the plugin bundle."
+      }
+    ],
+    "product-capability": [
+      {
+        "id": "pc-template-not-shipped",
+        "match": "If no capability manifest exists yet, create one using the template at:\n\n- `docs/examples/product-capability-template.md`",
+        "replace": "If no capability manifest exists yet, create one (for example `PRODUCT.md` or under `docs/product/`). The template `docs/examples/product-capability-template.md` is not shipped in this plugin.",
+        "note": "Example template is not in the plugin bundle."
+      }
+    ],
+    "vue-patterns": [
+      {
+        "id": "vue-typescript-patterns",
+        "match": "- `typescript` — TypeScript best practices applied to Vue projects",
+        "replace": "- `typescript-patterns` — TypeScript best practices applied to Vue projects",
+        "note": "The skill in this plugin is typescript-patterns, not typescript."
+      }
+    ],
+    "market-research": [
+      {
+        "id": "mr-mcp-configs-not-shipped",
+        "match": "When the `firecrawl` MCP server from `mcp-configs/mcp-servers.json` is configured, read public source pages with `firecrawl_scrape`. It returns the page as Markdown and handles pages that render with JavaScript. Send it public URLs only. Anything with embedded credentials (`user:pass@`), tokens or signed query parameters, a localhost or private-network host, or content behind a login goes through your harness's built-in page fetch (WebFetch in Claude Code) instead.",
+        "replace": "When the `firecrawl` MCP server is configured (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md; `mcp-configs/mcp-servers.json` is not shipped in this plugin), read public source pages with `firecrawl_scrape`. It returns the page as Markdown and handles pages that render with JavaScript. Send it public URLs only. Anything with embedded credentials (`user:pass@`), tokens or signed query parameters, a localhost or private-network host, or content behind a login goes through the harness built-in page fetch instead.",
+        "note": "mcp-configs is not in the plugin; WebFetch is not labeled as Claude Code."
       }
     ],
     "agent-runtime-gateway-smoke-test": [
@@ -676,14 +712,20 @@
         "match": "- `/security-scan`: inspect Claude/OpenCode configuration security",
         "replace": "- `/security-scan`: inspect project guidance and hook files. Other-harness config is out of scope for this plugin.",
         "note": "Does not send the user to inspect a Claude config as the current setup."
+      },
+      {
+        "id": "ecc-guide-repo-health-scripts",
+        "match": "```bash\nnpm run harness:audit -- --format text\nnpm run observability:ready\nnpm test\n```",
+        "replace": "```bash\nnpm run harness:audit -- --format text\n```",
+        "note": "Bundle package.json only ships harness:audit and harness:eval."
       }
     ],
     "unified-memory": [
       {
         "id": "um-ecc-cli",
-        "match": "`node scripts/ecc.js memory ...`",
-        "replace": "the memory CLI from a full ECC checkout",
-        "note": "scripts/ecc.js requires the installer graph, which is not part of this plugin."
+        "match": "A repository checkout may instead run the CLI as\n`node scripts/ecc.js memory ...`, but MCP configurations that name",
+        "replace": "A full ECC checkout can run the memory CLI from the repository instead, but MCP configurations that name",
+        "note": "scripts/ecc.js requires the installer graph, which is not part of this plugin. Avoid tautology after rewrite."
       },
       {
         "id": "um-target",
@@ -708,6 +750,12 @@
         "match": "- Hand work from Claude to Codex, Hermes to Claude, or any other harness pair.",
         "replace": "- Hand work from one harness to another.",
         "note": "The handoff is between harnesses."
+      },
+      {
+        "id": "um-mcp-configs-not-shipped",
+        "match": "After installing ECC, copy the `ecc-memory-vault` entry from\n`mcp-configs/mcp-servers.json` into each harness where tool access is useful.",
+        "replace": "After installing ECC, add the `ecc-memory-vault` MCP server from your harness docs. `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.",
+        "note": "mcp-configs is not in the plugin bundle."
       }
     ],
     "videodb": [
@@ -1160,8 +1208,8 @@
       {
         "id": "sec-no-pretool-finding",
         "match": "- Missing PreToolUse security hooks",
-        "replace": "- Plugin hooks are not registered until phase 6. Do not add a PreToolUse security hook.",
-        "note": "A missing PreToolUse hook is not a current finding."
+        "replace": "- A missing plugin PreToolUse hook is not a finding (plugin hooks are phase 6). Project `.cursor/hooks.json` with `preToolUse` is native Grok Build (see https://docs.grok.com/build/agents-window/hooks).",
+        "note": "A missing plugin PreToolUse hook is not a current finding; project hooks are allowed."
       },
       {
         "id": "sec-opus-external",
@@ -1506,6 +1554,18 @@
         "match": "- `plankton-code-quality` — write-time lint/format hooks",
         "replace": "- write-time lint hooks are not in this plugin (phase 5.2)",
         "note": "Related list does not offer the excluded skill."
+      },
+      {
+        "id": "codehealth-mcp-configs-optin",
+        "match": "**Opt-in (ECC):** The `codescene` block in `mcp-configs/mcp-servers.json` is a template only. ECC plugin installs do not auto-enable bundled MCP servers. Copy the entry into your config only if you want it. You can exclude it during ECC install/sync with `ECC_DISABLED_MCPS=codescene,...`.",
+        "replace": "**Opt-in:** Add the `codescene` MCP server yourself if you want it. `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md. This plugin does not auto-enable MCP servers.",
+        "note": "mcp-configs is not in the plugin bundle."
+      },
+      {
+        "id": "codehealth-mcp-configs-copy",
+        "match": "Copy the `codescene` entry from `mcp-configs/mcp-servers.json` into your harness MCP config.",
+        "replace": "Add the `codescene` MCP server to `~/.cursor/mcp.json` or `.cursor/mcp.json`. `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.",
+        "note": "mcp-configs is not in the plugin bundle."
       }
     ],
     "skill-scout": [
@@ -1870,8 +1930,8 @@
       {
         "id": "canary-no-post-hook",
         "match": "- Hooks: add as a PostToolUse hook on `git push` to auto-check after deploys",
-        "replace": "- After a deploy, run this check yourself. Do not add a PostToolUse hook. Hook registration is phase 6.",
-        "note": "Does not tell the user to install a hook."
+        "replace": "- After a deploy, run this check yourself. This plugin does not install a PostToolUse hook (plugin hooks are phase 6). A project `.cursor/hooks.json` is native Grok Build (see https://docs.grok.com/build/agents-window/hooks).",
+        "note": "Does not install a plugin hook; does not forbid project hooks.json."
       }
     ],
     "verification-loop": [
@@ -1884,10 +1944,16 @@
     ],
     "inherit-legacy-style": [
       {
+        "id": "inherit-soft-option",
+        "match": "| **1** Soft hook (recommended) | Write `@.ai-style-rules.md` reference into project `CLAUDE.md` |",
+        "replace": "| **1** Soft reference (recommended) | Tell the agent to read `.ai-style-rules.md` when needed. For every-session rules, paste the text into `AGENTS.md` or `.cursor/rules/*.mdc` with `alwaysApply: true` (a `@file` mention is not inlined; see https://docs.grok.com/build/agents-window/rules). |",
+        "note": "Grok Build does not auto-inline @file mentions into the prompt."
+      },
+      {
         "id": "inherit-no-hard-hook",
         "match": "| **2** Hard hook | Soft hook + `PreToolUse[Write\\|Edit\\|MultiEdit]` Hook in `settings.json` |",
-        "replace": "| **2** Hard hook | Not available until phase 6. Do not add a PreToolUse hook or a settings.json hook block. Use option 1 or 3. |",
-        "note": "The hard option is not a hook the user can install now."
+        "replace": "| **2** Hard hook | This plugin does not install a hard hook (plugin hooks are phase 6). A project `.cursor/hooks.json` with `preToolUse` is native Grok Build (see https://docs.grok.com/build/agents-window/hooks). |",
+        "note": "Plugin hooks stay phase 6; project hooks.json is native and available now."
       },
       {
         "id": "inherit-no-ask-tool",
@@ -1896,22 +1962,52 @@
         "note": "AskUserQuestion is not a Grok Build tool."
       },
       {
+        "id": "inherit-per-turn-context",
+        "match": "When `.ai-style-rules.md` is in context (loaded via CLAUDE.md), every code-writing task must open with a **compliance declaration**",
+        "replace": "When `.ai-style-rules.md` is in context (the agent reads it when needed; paste into AGENTS.md or an alwaysApply rule for every session), every code-writing task must open with a **compliance declaration**",
+        "note": "Does not promise @file auto-load every session."
+      },
+      {
+        "id": "inherit-per-turn-hooked",
+        "match": "- **Per-Turn Enforcement** — When hooked via `CLAUDE.md`, every code-writing task opens with a compliance declaration naming the exemplar followed and the DONTs avoided.",
+        "replace": "- **Per-Turn Enforcement** — When `.ai-style-rules.md` is available (by reference or inlined into AGENTS.md / alwaysApply rules), every code-writing task opens with a compliance declaration naming the exemplar followed and the DONTs avoided.",
+        "note": "Enforcement does not rely on Claude @file import."
+      },
+      {
+        "id": "inherit-output-agents",
+        "match": "- Optionally `CLAUDE.md` with `@.ai-style-rules.md` reference",
+        "replace": "- Optionally mention `.ai-style-rules.md` in `AGENTS.md`, or paste the rules into `AGENTS.md` / `.cursor/rules/*.mdc` with `alwaysApply: true`",
+        "note": "Output matches how Grok Build loads project guidance."
+      },
+      {
         "id": "inherit-no-hard-choice",
         "match": "- FAIL: Do NOT default to \"hard hook\" without asking — enforcement strength is the user's call",
-        "replace": "- FAIL: Do NOT install a hard hook. It is not available until phase 6. Use the AGENTS.md reference or no hook.",
-        "note": "A hard hook is not a choice in this build."
+        "replace": "- FAIL: Do NOT install a plugin hard hook. Plugin hooks are phase 6. Prefer reading `.ai-style-rules.md` when needed, or inlining into AGENTS.md / alwaysApply rules. A project `.cursor/hooks.json` is the user's choice, not this skill's install step.",
+        "note": "A plugin hard hook is not a choice in this build."
       },
       {
         "id": "inherit-soft-only",
         "match": "- The CLAUDE.md soft hook (`@.ai-style-rules.md`) is usually sufficient; hard hook only if the user wants mechanical enforcement",
-        "replace": "- The AGENTS.md reference (`@.ai-style-rules.md`) is the enforcement this plugin can install. A hard hook is not available until phase 6.",
-        "note": "Does not offer a hard hook the user can turn on."
+        "replace": "- Prefer pointing the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into AGENTS.md or `.cursor/rules/*.mdc` with `alwaysApply: true`. This plugin does not install a hard hook (phase 6); project `.cursor/hooks.json` is native Grok Build.",
+        "note": "Does not promise @file auto-load or a plugin hard hook."
+      },
+      {
+        "id": "inherit-related-skills",
+        "match": "- `init` — initialize a new CLAUDE.md with codebase documentation\n- `code-review` — review diffs for correctness and style issues\n- `simplify` — review code for reuse and simplification opportunities",
+        "replace": "- `code-review` — review diffs for correctness and style issues",
+        "note": "init and simplify are not skills in this plugin or upstream."
       },
       {
         "id": "inherit-example-no-hard",
         "match": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer hook strength (soft/hard/none).",
-        "replace": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer the AGENTS.md reference or no hook. A hard hook is phase 6.",
-        "note": "The example does not offer a hard hook."
+        "replace": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer a soft reference, AGENTS.md/alwaysApply inline, or no hook. Plugin hard hooks are phase 6.",
+        "note": "The example does not offer a plugin hard hook."
+      },
+      {
+        "id": "inherit-example-no-autoload",
+        "match": "- Action: Soft hook installed → `.ai-style-rules.md` auto-loaded every session → every code-writing task opens with compliance declaration, reusing exemplar patterns and avoiding DONTs.",
+        "replace": "- Action: Point the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into AGENTS.md or `.cursor/rules/*.mdc` with `alwaysApply: true`. Every code-writing task opens with a compliance declaration, reusing exemplar patterns and avoiding DONTs.",
+        "note": "Does not claim @file auto-load every session."
       }
     ],
     "i18n-sync": [
@@ -1952,6 +2048,12 @@
         "match": "The example records\nthat refusal and inspects source without executing or scoring it.",
         "replace": "There is no bundled example in this plugin.",
         "note": "The missing example does not record a refusal from this plugin."
+      },
+      {
+        "id": "eval-frameworks-doc-not-shipped",
+        "match": "fatal baseline rejection. See `docs/architecture/eval-harness-frameworks.md`.",
+        "replace": "fatal baseline rejection. See `docs/architecture/eval-harness-frameworks.md` (not shipped in this plugin).",
+        "note": "Architecture doc is not in the plugin bundle."
       }
     ],
     "cost-aware-llm-pipeline": [
@@ -2184,6 +2286,20 @@
     ]
   },
   "commandOverrides": {
+    "jira": [
+      {
+        "id": "jira-mcp-configs-template",
+        "match": "Add `jira` to your `mcpServers` config (see `mcp-configs/mcp-servers.json` for the template).",
+        "replace": "Add `jira` to your `mcpServers` config in `~/.cursor/mcp.json` or `.cursor/mcp.json`. `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.",
+        "note": "mcp-configs is not in the plugin bundle."
+      },
+      {
+        "id": "jira-mcp-configs-related",
+        "match": "- **MCP config:** `mcp-configs/mcp-servers.json` → `jira`",
+        "replace": "- **MCP config:** `~/.cursor/mcp.json` or `.cursor/mcp.json` (`mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md)",
+        "note": "mcp-configs is not in the plugin bundle."
+      }
+    ],
     "model-route": [
       {
         "id": "model-route-no-catalog",
@@ -2695,7 +2811,7 @@
       {
         "id": "harness-no-post-hook",
         "match": "Action: Define a Regression Eval for the existing hook tests, move the slow check to an async PostToolUse hook, then re-run the audit and `node tests/run-all.js`.",
-        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run `node scripts/harness-audit.js repo --format json` and compare `overall_score` plus each check `pass` against the Step 1 baseline. A missing ECC suite runner is not a regression failure.",
+        "replace": "Action: Record the latency finding. This plugin does not install a PostToolUse hook (plugin hooks are phase 6). A project `.cursor/hooks.json` is native Grok Build (see https://docs.grok.com/build/agents-window/hooks). Re-run `node scripts/harness-audit.js repo --format json` and compare `overall_score` plus each check `pass` against the Step 1 baseline. A missing ECC suite runner is not a regression failure.",
         "note": "The example does not tell the user to install a hook."
       },
       {
@@ -3004,7 +3120,7 @@
       "id": "harness-instructions",
       "file": "scripts/harness-audit.js",
       "match": "pass: fileExists(rootDir, 'AGENTS.md') || fileExists(rootDir, 'CLAUDE.md') || fileExists(rootDir, '.claude/CLAUDE.md'),\n      fix: 'Add AGENTS.md or CLAUDE.md so the harness has project-specific instructions.',",
-      "replace": "pass: fileExists(rootDir, 'AGENTS.md') || fileExists(rootDir, '.cursor/ecc'),\n      fix: 'Add AGENTS.md or notes under .cursor/ecc so the harness has project-specific instructions.',"
+      "replace": "pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0,\n      fix: 'Add AGENTS.md or .cursor/rules/*.mdc so the harness has project-specific instructions.',"
     },
     {
       "id": "harness-mcp",
@@ -3016,13 +3132,13 @@
       "id": "harness-mcp-path",
       "file": "scripts/harness-audit.js",
       "match": "path: '.mcp.json',\n      description: 'The project declares local MCP or Claude settings',",
-      "replace": "path: '.cursor/mcp.json',\n      description: 'The project declares local MCP settings',"
+      "replace": "path: '.cursor/',\n      description: 'The project declares local MCP or hook configuration',"
     },
     {
       "id": "harness-memory",
       "file": "scripts/harness-audit.js",
       "match": "      path: '.claude/memory.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, '.claude/memory.md') || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as .claude/memory.md or ADRs under docs/adr/.',",
-      "replace": "      path: 'AGENTS.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, 'AGENTS.md') || fileExists(rootDir, '.cursor/ecc') || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as AGENTS.md, .cursor/ecc, or ADRs under docs/adr/.',"
+      "replace": "      path: 'AGENTS.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0 || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as AGENTS.md, .cursor/rules/*.mdc, or ADRs under docs/adr/.',"
     },
     {
       "id": "harness-guardrails",

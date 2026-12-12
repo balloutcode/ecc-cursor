@@ -391,7 +391,8 @@ function runTests() {
       'if (!check || !check.pass) { console.error(JSON.stringify(check)); process.exit(2); }',
       'if (!String(check.path).includes(".cursor/plugins/local/ecc-cursor")) { console.error(check.path); process.exit(3); }',
       'const mcp = report.checks.find(item => item.id === "consumer-project-config");',
-      'if (!mcp || mcp.path !== ".cursor/mcp.json") { console.error(mcp && mcp.path); process.exit(4); }',
+      'if (!mcp || mcp.path !== ".cursor/") { console.error(mcp && mcp.path); process.exit(4); }',
+      'if (!mcp.description || !/MCP or hook configuration/i.test(mcp.description)) { console.error(mcp.description); process.exit(5); }',
     ].join('\n');
     const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
     assert.strictEqual(result.status, 0, `${result.stderr}\n${result.stdout}`);
