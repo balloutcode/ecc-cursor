@@ -97,17 +97,17 @@ function runTests() {
   }
 
   // 2. report counts match phase-1 expectations (PLAN.md section 11)
-  t('report counts: rules 121, agents 72, skills 321+3=324, commands 98+12=110', () => {
-    assert.strictEqual(report.counts.rules, 121);
+  t('report counts: rules 120, agents 72, skills 306+3=309, commands 97+12=109', () => {
+    assert.strictEqual(report.counts.rules, 120);
     assert.strictEqual(report.counts.agents, 72);
-    assert.strictEqual(report.counts.skills, 324);
+    assert.strictEqual(report.counts.skills, 309);
     assert.deepStrictEqual(report.contextSkills, ['ecc-context-dev', 'ecc-context-research', 'ecc-context-review']);
-    assert.strictEqual(report.rules.total, 121);
-    assert.strictEqual(report.rules.withNativeFrontmatter, 39);
-    assert.strictEqual(report.rules.alwaysApplyTrue, 10);
-    assert.strictEqual(report.counts.commands.upstream, 98);
+    assert.strictEqual(report.rules.total, 120);
+    assert.strictEqual(report.rules.withNativeFrontmatter, 38);
+    assert.strictEqual(report.rules.alwaysApplyTrue, 9);
+    assert.strictEqual(report.counts.commands.upstream, 97);
     assert.strictEqual(report.counts.commands.overrides, 12);
-    assert.strictEqual(report.counts.commands.total, 110);
+    assert.strictEqual(report.counts.commands.total, 109);
   });
 
   t('report: scripts closure stays under 200 files, no hook entries yet', () => {
@@ -209,6 +209,24 @@ function runTests() {
   });
 
   // 6. LICENSE in the build
+  t('bundled package.json omits excluded files and scripts', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'package.json'), 'utf8'));
+    const files = pkg.files || [];
+    const banned = [
+      'skills/skill-comply/',
+      'skills/autonomous-loops/',
+      'skills/nanoclaw-repl/',
+      'scripts/claw.js',
+      'scripts/ci/validate-skill-host-compat.js',
+    ];
+    for (const entry of banned) {
+      assert.ok(!files.includes(entry), `package.json files still lists ${entry}`);
+    }
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(pkg.scripts, 'claw'), false);
+    assert.ok(!pkg.scripts.test.includes('validate-skill-host-compat.js'));
+    assert.ok(!pkg.scripts['test:validators'].includes('validate-skill-host-compat.js'));
+  });
+
   t('LICENSE is included', () => {
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'LICENSE')));
   });

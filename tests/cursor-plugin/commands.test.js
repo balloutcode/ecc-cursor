@@ -24,7 +24,7 @@ const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-pl
 const COLLISIONS = [
   'ecc-guide', 'issue-review', 'marketing-campaign', 'orch-add-feature', 'orch-build-mvp',
   'orch-change-feature', 'orch-fix-defect', 'orch-refine-code', 'plan-canvas', 'security-scan',
-  'skill-host-compat', 'token-card',
+  'token-card',
 ];
 const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'orch-review', 'santa-loop'];
 const BODY_REPLACEMENTS = [...WRAPPER_COMMANDS, 'astra-review', 'auto-update', 'project-init'].sort();
@@ -244,10 +244,10 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 110 commands, 12 collisions, 12 shims, 10 replaced bodies, 15 argument hints', () => {
+  t('report: 109 commands, 11 collisions, 12 shims, 10 replaced bodies, 15 argument hints', () => {
     assert.strictEqual(report.phase, 5);
-    assert.strictEqual(report.counts.commands.total, 110);
-    assert.strictEqual(report.counts.commands.upstream, 98);
+    assert.strictEqual(report.counts.commands.total, 109);
+    assert.strictEqual(report.counts.commands.upstream, 97);
     assert.strictEqual(report.counts.commands.overrides, 12);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.from), COLLISIONS);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.to), COLLISIONS.map(name => `ecc-${name}`));
@@ -564,7 +564,7 @@ function runTests() {
   });
 
   t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
-    const names = ['instinct-status', 'skill-health', 'ecc-skill-host-compat'];
+    const names = ['instinct-status', 'skill-health'];
     for (const name of names) {
       const text = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
       assert.ok(!text.includes(')")""'), `${name} still has a doubled closing quote`);

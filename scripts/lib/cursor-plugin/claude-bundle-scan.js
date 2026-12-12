@@ -8,10 +8,14 @@
  * `CLAUDE.md`, `CLAUDE_CONFIG_DIR`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_SKILL_DIR`,
  * and `CLAUDE_PACKAGE_MANAGER`, or `claude` followed by whitespace (a CLI
  * invocation, including inside a longer token such as `continuous-claude`).
- * Headless forms are also hits: `grok -p`, `grok --model`, `grok --print`,
- * `grok agents`, a `--print` flag, `ExecStart=` that runs grok, argv arrays
- * whose first element is `claude` or `grok`, and `'claude'` / `"claude"` as
- * the binary of spawn, subprocess, or `command -v`.
+ * Those path and product markers are matched without case, so `~/.CLAUDE`,
+ * `CLAUDE CODE`, `claude.md`, `Claude subprocesses`, and `Continuous Claude`
+ * are hits. Headless forms are also hits: `grok -p`, `grok --model`,
+ * `grok --print`, `grok agents`, `Claude -p`, `Grok -p`, a `--print` flag,
+ * `ExecStart=` that runs grok, argv arrays whose first element is `claude`
+ * or `grok`, `'claude'` / `"claude"` as the binary of spawn, subprocess, or
+ * `command -v`, a `claude` / `-p` split across two lines, `'cla'+'ude'`,
+ * and `bin = "claude"` followed by `spawn(bin, ["-p"])`.
  * Allowlist entries name one file, the exact substring, and how many times it
  * occurs. They cover only a read of the legacy ~/.claude homunculus tree.
  * After those substrings are cut from the line, a hit must not remain.
@@ -58,12 +62,31 @@ function lineHasGrokCli(line) {
   return false;
 }
 
+function lineHasCaseFoldMarker(line) {
+  if (/(?:^|[^A-Za-z0-9_])\.claude(?=\/|\\|\.json\b|[^A-Za-z0-9_]|$)/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude code\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude\.md\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude subprocesses\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])continuous claude\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude[ \t]+-p\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+-p\b/i.test(line)) return true;
+  return false;
+}
+
+function lineHasConcatenatedBinary(line) {
+  return /['"]cla['"]\s*\+\s*['"]ude['"]/i.test(line);
+}
+
+function lineHasVariableCli(line) {
+  return /([A-Za-z_][\w]*)\s*=\s*['"](?:claude|grok)['"][^\n]{0,240}(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen)\s*\(\s*\1\b[^\n]{0,200}['"]-p['"]/i.test(line);
+}
+
 function lineHasPrintFlag(line) {
   return /(?:^|[^A-Za-z0-9_])--print\b/.test(line);
 }
 
 function lineHasArgvCli(line) {
-  return /\[\s*['"]claude['"]\s*,/.test(line) || /\[\s*['"]grok['"]\s*,/.test(line);
+  return /\[\s*['"]claude['"]\s*,/i.test(line) || /\[\s*['"]grok['"]\s*,/i.test(line);
 }
 
 function lineHasClaudeBinary(line) {
@@ -80,11 +103,22 @@ function lineHasLiteralMarker(line) {
 
 function lineHasMarker(line) {
   return lineHasLiteralMarker(line)
+    || lineHasCaseFoldMarker(line)
     || lineHasClaudeCli(line)
     || lineHasGrokCli(line)
     || lineHasPrintFlag(line)
     || lineHasArgvCli(line)
-    || lineHasClaudeBinary(line);
+    || lineHasClaudeBinary(line)
+    || lineHasConcatenatedBinary(line)
+    || lineHasVariableCli(line);
+}
+
+function textHasSplitHeadless(text) {
+  return /(?:^|[^A-Za-z0-9_])(?:claude|grok)[ \t]*\\?[ \t]*\r?\n[ \t]*-p\b/i.test(text);
+}
+
+function textHasMultilineVariableCli(text) {
+  return /([A-Za-z_][\w]*)\s*=\s*['"](?:claude|grok)['"][^\n]*\n[\s\S]{0,500}?(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen)\s*\(\s*\1\b[\s\S]{0,200}?['"]-p['"]/i.test(text);
 }
 
 /** Remove every allowlisted substring. A second path on the same line stays. */
@@ -123,13 +157,21 @@ function scanClaudeBundle(root, allowlist) {
     const fileEntries = entries.filter(entry => entry && entry.path === rel);
     const lines = text.split(/\n/);
     lines.forEach((line, index) => {
-      if (!lineHasMarker(line)) return;
+      const next = lines[index + 1] || '';
+      const split = textHasSplitHeadless(`${line}\n${next}`);
+      if (!lineHasMarker(line) && !split) return;
       hits.push({ rel, line: index + 1, text: line });
       const residual = stripAllowlisted(line, fileEntries);
-      if (lineHasMarker(residual)) {
+      const residualNext = stripAllowlisted(next, fileEntries);
+      if (lineHasMarker(residual) || textHasSplitHeadless(`${residual}\n${residualNext}`)) {
         warnings.push(`claude-path: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
       }
     });
+    if (textHasMultilineVariableCli(text)) {
+      const match = text.match(/[A-Za-z_][\w]*\s*=\s*['"](?:claude|grok)['"][^\n]*\n/i);
+      const at = match ? text.slice(0, match.index).split(/\n/).length : 1;
+      warnings.push(`claude-path: ${rel}:${at}: binary name assigned before spawn -p`);
+    }
   }
 
   for (const entry of entries) {
@@ -161,10 +203,15 @@ module.exports = {
   walkBundleFiles,
   lineHasClaudeCli,
   lineHasGrokCli,
+  lineHasCaseFoldMarker,
+  lineHasConcatenatedBinary,
+  lineHasVariableCli,
   lineHasPrintFlag,
   lineHasArgvCli,
   lineHasClaudeBinary,
   lineHasMarker,
+  textHasSplitHeadless,
+  textHasMultilineVariableCli,
   stripAllowlisted,
   scanClaudeBundle,
 };

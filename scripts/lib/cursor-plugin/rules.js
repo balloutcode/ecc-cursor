@@ -94,8 +94,6 @@ function transformRuleBody(body, namespace) {
   out = out.replace(/\]\(\.\.\/([\w-]+)\/([\w-]+\.md)\)/g, (m, ns, f) => `](${ns}-${f.replace(/\.md$/, '.mdc')})`);
   out = out.replace(/\]\(\.\/([\w-]+\.md)\)/g, (m, f) => `](${namespace}-${f.replace(/\.md$/, '.mdc')})`);
   out = out.replace(/\]\(\.\.\/\.\.\/skills\//g, '](../skills/');
-  out = out.replace(/code\.claude\.com/g, 'docs.grok.com');
-  out = out.replace(/platform\.claude\.com/g, 'docs.grok.com');
   out = out.replace(/~\/\.claude\/settings\.json/g, '~/.cursor/ecc/setup.json');
   out = out.replace(/(?<!~\/)`?\.claude\/settings\.json`?/g, '`.cursor/hooks.json`');
   out = out.replace(/`~\/\.claude\/agents\/`/g, "the plugin's `agents/` directory");

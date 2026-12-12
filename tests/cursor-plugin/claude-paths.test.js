@@ -102,6 +102,17 @@ function runTests() {
     assert.strictEqual(lineHasMarker("spawn('claude', ['-p', 'hi'])"), true);
     assert.strictEqual(lineHasMarker("subprocess.run(['claude', '-p', 'hi'])"), true);
     assert.strictEqual(lineHasMarker('command -v claude'), true);
+    assert.strictEqual(lineHasMarker('use ~/.CLAUDE'), true);
+    assert.strictEqual(lineHasMarker('CLAUDE CODE docs'), true);
+    assert.strictEqual(lineHasMarker('edit claude.md'), true);
+    assert.strictEqual(lineHasMarker('Claude -p "hi"'), true);
+    assert.strictEqual(lineHasMarker('Grok -p "hi"'), true);
+    assert.strictEqual(lineHasMarker('Claude subprocesses keep state'), true);
+    assert.strictEqual(lineHasMarker('Continuous Claude keeps state'), true);
+    assert.strictEqual(lineHasMarker("spawn('cla'+'ude', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker('bin = "claude"; spawn(bin, ["-p"])'), true);
+    assert.strictEqual(lineHasMarker('args = ["Claude", "-p"]'), true);
+    assert.strictEqual(lineHasMarker('args = ["Grok", "-p"]'), true);
   });
 
   t('each headless and Claude-instruction form is a bundle violation', () => {
@@ -126,6 +137,17 @@ function runTests() {
       ['spawn-claude.txt', "spawn('claude', ['-p', 'hi'])"],
       ['subprocess-claude.txt', "subprocess.run(['claude', '-p', 'hi'])"],
       ['command-v.txt', 'command -v claude'],
+      ['tilde-upper.txt', 'use ~/.CLAUDE'],
+      ['product-upper.txt', 'CLAUDE CODE docs'],
+      ['agents-lower.txt', 'edit claude.md'],
+      ['claude-p-case.txt', 'Claude -p "hi"'],
+      ['grok-p-case.txt', 'Grok -p "hi"'],
+      ['subprocesses.txt', 'Claude subprocesses keep state'],
+      ['continuous.txt', 'Continuous Claude keeps state'],
+      ['concat.txt', "spawn('cla'+'ude', ['-p'])"],
+      ['var-bin.txt', 'bin = "claude"; spawn(bin, ["-p"])'],
+      ['argv-claude-case.txt', 'args = ["Claude", "-p"]'],
+      ['argv-grok-case.txt', 'args = ["Grok", "-p"]'],
     ];
     for (const [name, line] of forms) {
       fs.writeFileSync(path.join(root, name), `${line}\n`, 'utf8');
@@ -143,6 +165,36 @@ function runTests() {
   t('scan warnings force a non-zero build exit', () => {
     assert.strictEqual(claudeScanExitCode([]), 0);
     assert.strictEqual(claudeScanExitCode(['claude-path: example']), 1);
+  });
+
+  t('build OK is printed only when there are no warnings', () => {
+    const { finishBuild } = require('../../scripts/cursor-plugin/build');
+    const lines = [];
+    const errors = [];
+    const out = { log: line => lines.push(line), error: line => errors.push(line) };
+    assert.strictEqual(finishBuild({ warnings: [] }, out), 0);
+    assert.ok(lines.some(line => line.startsWith('ecc-cursor build OK')));
+    assert.strictEqual(errors.length, 0);
+    const failed = { log: () => {}, error: line => errors.push(line) };
+    assert.strictEqual(finishBuild({ warnings: ['claude-path: example'] }, failed), 1);
+    assert.strictEqual(errors[0], 'claude-path: example');
+    assert.ok(errors.some(line => line.includes('ecc-cursor build failed')));
+  });
+
+  t('claude and -p split across lines is a bundle violation', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-claude-split-'));
+    fs.writeFileSync(path.join(root, 'split.txt'), 'claude\n-p "hi"\n', 'utf8');
+    const result = scanClaudeBundle(root, { entries: [] });
+    assert.ok(result.warnings.some(warning => warning.includes('split.txt')), result.warnings.join('\n'));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  t('a binary name in a variable spawned with -p is a bundle violation', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-claude-var-'));
+    fs.writeFileSync(path.join(root, 'var.txt'), 'bin = "claude"\nspawn(bin, ["-p"])\n', 'utf8');
+    const result = scanClaudeBundle(root, { entries: [] });
+    assert.ok(result.warnings.some(warning => warning.includes('var.txt')), result.warnings.join('\n'));
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   t('an allowlisted path does not hide a second Claude path on the same line', () => {

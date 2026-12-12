@@ -106,7 +106,7 @@ function resolveComposition() {
 // ---------------------------------------------------------------------------
 // collectors (each returns ops + report data)
 
-function collectRules(warnings, agentRefs, compiledRules) {
+function collectRules(warnings, agentRefs, compiledRules, options = {}) {
   const ops = [];
   const skipped = [];
   const rulesRoot = path.join(REPO_ROOT, 'rules');
@@ -114,6 +114,9 @@ function collectRules(warnings, agentRefs, compiledRules) {
   const usedNative = new Set();
   const stats = { total: 0, native: 0, upstream: 0, alwaysApplyTrue: 0, withGlobs: 0, withoutSourceFrontmatter: 0, renamedAgentRefs: 0, renamedAgentRefsStructured: 0 };
   const seen = new Map(); // destRel -> source path (collision guard)
+  const excludedRules = (options.exclusions && options.exclusions.rules) || {};
+  const ruleOverrides = options.ruleOverrides || {};
+  const skippedFlats = new Set();
   const entries = fs.readdirSync(rulesRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     if (entry.isFile()) {
@@ -128,6 +131,14 @@ function collectRules(warnings, agentRefs, compiledRules) {
         continue;
       }
       const srcAbs = path.join(rulesRoot, entry.name, rel);
+      const sourceRel = `rules/${entry.name}/${rel}`.split('\\').join('/');
+      const flatKey = flat.replace(/\.mdc$/, '');
+      const reason = excludedRules[sourceRel] || excludedRules[`rules/${flat}`] || excludedRules[flatKey];
+      if (reason) {
+        skipped.push({ path: sourceRel, reason });
+        skippedFlats.add(flatKey);
+        continue;
+      }
       const destRel = path.join('rules', flat);
       const prev = seen.get(destRel);
       if (prev) {
@@ -140,6 +151,14 @@ function collectRules(warnings, agentRefs, compiledRules) {
       const content = fs.readFileSync(srcAbs, 'utf8');
       const nativeContent = nativePath ? fs.readFileSync(nativePath, 'utf8') : null;
       const rendered = R.transformRule({ namespace: entry.name, relFile: rel, content, nativeContent, agentRefs });
+      const overrides = ruleOverrides[flatKey] || ruleOverrides[sourceRel] || [];
+      for (const ov of overrides) {
+        if (!ov || !ov.match || !rendered.content.includes(ov.match)) {
+          warnings.push(`rule override '${ov && ov.id}' did not match ${sourceRel}`);
+          continue;
+        }
+      }
+      rendered.content = applyScriptRewrites(rendered.content, overrides);
       rendered.content = S.applyPathRulesToDocument(rendered.content, compiledRules || []);
 
       stats.total += 1;
@@ -154,7 +173,7 @@ function collectRules(warnings, agentRefs, compiledRules) {
       ops.push(createOp(srcAbs, destRel, () => rendered.content));
     }
   }
-  const unmatchedNative = [...nativeRules.keys()].filter(n => !usedNative.has(n)).sort();
+  const unmatchedNative = [...nativeRules.keys()].filter(n => !usedNative.has(n) && !skippedFlats.has(n)).sort();
   if (unmatchedNative.length > 0) {
     warnings.push(`rules: ${unmatchedNative.length} native .cursor/rules copies match no upstream rule: ${unmatchedNative.join(', ')}`);
   }
@@ -282,7 +301,7 @@ function markdownSeedText(srcAbs) {
   return replacement || fs.readFileSync(srcAbs, 'utf8');
 }
 
-function prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs }) {
+function prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs, commandExclusions }) {
   const commandStats = {
     pathRewrites: 0,
     toolTokens: 0,
@@ -311,16 +330,18 @@ function prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs }) {
     agentRefs,
     renames,
   });
-  const commands = collectCommands(commandTransform, builtSkills, commandStats);
+  const commands = collectCommands(commandTransform, builtSkills, commandStats, commandExclusions);
   return { commands, commandStats };
 }
 
-function collectCommands(commandTransform, skillNames, stats) {
+function collectCommands(commandTransform, skillNames, stats, commandExclusions) {
   const ops = [];
   const seen = new Set();
   const collisions = [];
   const changed = new Set();
   const bodiesReplaced = new Set();
+  const skipped = [];
+  const excludedCommands = commandExclusions || {};
   const add = (srcAbs, stem, sourceKind) => {
     const pluginName = C.pluginCommandName(stem, skillNames);
     const destRel = `commands/${pluginName}.md`;
@@ -349,7 +370,12 @@ function collectCommands(commandTransform, skillNames, stats) {
   };
   const commandsRoot = path.join(REPO_ROOT, 'commands');
   for (const f of fs.readdirSync(commandsRoot).filter(f => f.endsWith('.md')).sort()) {
-    add(path.join(commandsRoot, f), f.slice(0, -3), 'upstream');
+    const stem = f.slice(0, -3);
+    if (excludedCommands[stem] || excludedCommands[`commands/${f}`]) {
+      skipped.push({ path: `commands/${f}`, reason: excludedCommands[stem] || excludedCommands[`commands/${f}`] });
+      continue;
+    }
+    add(path.join(commandsRoot, f), stem, 'upstream');
   }
   const upstreamCount = ops.length;
   const overrideRoot = path.join(LAYER_ROOT, 'overrides', 'commands');
@@ -367,6 +393,7 @@ function collectCommands(commandTransform, skillNames, stats) {
     collisions: collisions.sort((a, b) => a.from.localeCompare(b.from)),
     changed,
     bodiesReplaced,
+    skipped,
   };
 }
 
@@ -530,6 +557,59 @@ function claudeScanExitCode(scanWarnings) {
   return scanWarnings && scanWarnings.length ? 1 : 0;
 }
 
+function finishBuild(report, out = console) {
+  const warnings = report.warnings || [];
+  if (warnings.length > 0) {
+    for (const warning of warnings) out.error(warning);
+    out.error(`ecc-cursor build failed: ${warnings.length} warning(s)`);
+    return 1;
+  }
+  out.log('ecc-cursor build OK (phase 5: commands)');
+  return 0;
+}
+
+function sanitizeBundledPackageJson(text, exclusions) {
+  const pkg = JSON.parse(text);
+  const skillNames = Object.keys((exclusions && exclusions.skills) || {});
+  const scriptKeys = Object.keys((exclusions && exclusions.scripts) || {});
+  const platformKeys = Object.keys((exclusions && exclusions.platformDirs) || {});
+  const ruleKeys = Object.keys((exclusions && exclusions.rules) || {});
+  const bannedChain = ['validate-skill-host-compat.js', 'scripts/claw.js'];
+  const listed = entry => {
+    const norm = String(entry).replace(/\\/g, '/');
+    const trimmed = norm.replace(/\/+$/, '');
+    if (skillNames.some(name => trimmed === `skills/${name}` || norm.startsWith(`skills/${name}/`))) return true;
+    if (scriptKeys.some(key => {
+      const pattern = key.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (pattern.includes('*')) {
+        const prefix = pattern.slice(0, pattern.indexOf('*'));
+        return norm.startsWith(prefix);
+      }
+      return trimmed === pattern || norm.startsWith(`${pattern}/`);
+    })) return true;
+    if (platformKeys.some(key => {
+      const pattern = key.replace(/\\/g, '/').replace(/\/+$/, '');
+      return trimmed === pattern || norm.startsWith(`${pattern}/`);
+    })) return true;
+    if (ruleKeys.some(key => trimmed === key.replace(/\\/g, '/').replace(/\/+$/, ''))) return true;
+    if (norm.includes('validate-skill-host-compat.js') || trimmed === 'scripts/claw.js') return true;
+    return false;
+  };
+  if (Array.isArray(pkg.files)) pkg.files = pkg.files.filter(entry => !listed(entry));
+  if (pkg.scripts && typeof pkg.scripts === 'object') {
+    delete pkg.scripts.claw;
+    for (const key of ['test', 'test:validators']) {
+      if (typeof pkg.scripts[key] !== 'string') continue;
+      pkg.scripts[key] = pkg.scripts[key]
+        .split(' && ')
+        .map(part => part.trim())
+        .filter(part => !bannedChain.some(banned => part.includes(banned)))
+        .join(' && ');
+    }
+  }
+  return `${JSON.stringify(pkg, null, 2)}\n`;
+}
+
 function collectScripts(seedFiles, warnings, exclusions, scriptRewrites, compiledRules) {
   const scriptsRoot = path.join(REPO_ROOT, 'scripts');
   const included = new Map(); // absPath -> rel posix under scripts/
@@ -608,7 +688,8 @@ function collectScripts(seedFiles, warnings, exclusions, scriptRewrites, compile
       const transform = () => {
         const text = fs.readFileSync(abs, 'utf8');
         const rewritten = fileRewrites.length ? applyScriptRewrites(text, fileRewrites) : text;
-        return S.applyMarkedRules(rewritten, compiledRules);
+        const marked = S.applyMarkedRules(rewritten, compiledRules);
+        return rel === 'package.json' ? sanitizeBundledPackageJson(marked, exclusions) : marked;
       };
       return createOp(abs, rel === 'package.json' ? 'package.json' : path.join('scripts', rel), transform);
     })
@@ -650,7 +731,10 @@ function build() {
     ...contextIds,
   ]);
   const compiledRules = S.compilePathRules(pathMap, builtSkills);
-  const rules = collectRules(warnings, agentRefs, compiledRules);
+  const rules = collectRules(warnings, agentRefs, compiledRules, {
+    exclusions,
+    ruleOverrides: pathMap.ruleOverrides || {},
+  });
   const agents = collectAgents(warnings, ruleRefs, agentRefs, nameMap, pathMap.agentOverrides, compiledRules);
 
   // phase 4: skill transform (path-map, frontmatter allowlist, ecc-* refs)
@@ -670,9 +754,15 @@ function build() {
   const codeRewriter = S.createSkillCodeRewriter({ pathMap, builtSkills });
   const skills = collectSkills(composition.skillSet, exclusions, skillTransform, codeRewriter);
   const contexts = collectContexts();
-  const { commands, commandStats } = prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs });
+  const { commands, commandStats } = prepareCommands({
+    pathMap,
+    builtSkills,
+    ruleRefs,
+    agentRefs,
+    commandExclusions: exclusions.commands || {},
+  });
   const hooks = collectHooks(hookMap);
-  skipped.push(...rules.skipped, ...skills.skipped);
+  skipped.push(...rules.skipped, ...skills.skipped, ...(commands.skipped || []));
 
   // script refs from included markdown (roots 2-4) + hook entry points (root 1)
   const seedFiles = new Set();
@@ -847,6 +937,8 @@ function build() {
     },
     excluded: {
       skills: Object.fromEntries(Object.entries(exclusions.skills).sort((a, b) => a[0].localeCompare(b[0]))),
+      commands: Object.fromEntries(Object.entries(exclusions.commands || {}).sort((a, b) => a[0].localeCompare(b[0]))),
+      rules: Object.fromEntries(Object.entries(exclusions.rules || {}).sort((a, b) => a[0].localeCompare(b[0]))),
       platformDirsPresent,
       scripts: Object.keys(exclusions.scripts).sort(),
     },
@@ -868,8 +960,9 @@ function build() {
 
 if (require.main === module) {
   const report = build();
+  const code = finishBuild(report);
+  if (code !== 0) process.exit(code);
   const c = report.counts;
-  console.log('ecc-cursor build OK (phase 5: commands)');
   const agentRefTotal = report.rules.renamedAgentRefs + report.agents.renamedRefs + report.skills.agentRefsRenamed + report.commands.agentRefsRenamed;
   const agentRefStructured = report.rules.renamedAgentRefsStructured + report.agents.renamedRefsStructured + report.skills.agentRefsStructured + report.commands.agentRefsStructured;
   console.log(`  rules:    ${c.rules} (native frontmatter: ${report.rules.withNativeFrontmatter}/${report.rules.total}, alwaysApply true: ${report.rules.alwaysApplyTrue}, agent refs renamed: ${report.rules.renamedAgentRefs}, structured: ${report.rules.renamedAgentRefsStructured})`);
@@ -883,15 +976,17 @@ if (require.main === module) {
   console.log(`  warnings: ${report.warnings.length}`);
   console.log(`  -> ${path.relative(REPO_ROOT, OUT_ROOT)}`);
   console.log(`  report -> ${path.relative(REPO_ROOT, REPORT_PATH)}`);
-  if (report.claudeScanWarnings > 0) {
-    for (const warning of report.warnings) {
-      if (warning.startsWith('claude-') || warning.startsWith('bytecode cache')) {
-        console.error(warning);
-      }
-    }
-    console.error(`ecc-cursor build failed: ${report.claudeScanWarnings} claude-bundle scan warning(s)`);
-    process.exit(claudeScanExitCode(report.warnings.filter(warning => warning.startsWith('claude-') || warning.startsWith('bytecode cache'))));
-  }
 }
 
-module.exports = { build, extractScriptRefs, relativeRequireGaps, collectHooks, claudeScanExitCode, OUT_ROOT, REPORT_PATH, REPO_ROOT };
+module.exports = {
+  build,
+  extractScriptRefs,
+  relativeRequireGaps,
+  collectHooks,
+  claudeScanExitCode,
+  finishBuild,
+  sanitizeBundledPackageJson,
+  OUT_ROOT,
+  REPORT_PATH,
+  REPO_ROOT,
+};

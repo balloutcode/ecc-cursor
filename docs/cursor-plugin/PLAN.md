@@ -208,7 +208,29 @@ Orchestration-override влияет на граф: `orch-pipeline` (включё
 | `skills/skill-comply/` (SKILL.md, scripts, tests, prompts) | не портируется в Grok Build (нужен API-ключ): обёртка над headless CLI |
 | `scripts/claw.js` | не портируется в Grok Build (нужен API-ключ): REPL над headless CLI |
 | systemd-юнит, LaunchAgent и pm2-сервис в `skills/agentic-os` | не портируется в Grok Build (нужен API-ключ): сервис запускает headless CLI |
-| `scripts/ci/validate-skill-host-compat.js` | не портируется в Grok Build (нужен API-ключ): сканер хранит имена Claude-плейсхолдеров |
+| `scripts/ci/validate-skill-host-compat.js` | статический линтер плейсхолдеров Claude, в Grok Build не нужен |
+| `skills/nanoclaw-repl/` | не портируется в Grok Build: без `scripts/claw.js` рабочей функции нет |
+
+### Временно исключено (портируется позже)
+
+| Скилл / файл | Фаза | Причина |
+| --- | --- | --- |
+| `skills/autonomous-loops/` | 5.2 | описывает механизмы Claude Code (циклы и headless CLI) |
+| `skills/autonomous-agent-harness/` | 5.2 | scheduled tasks, headless CLI и dispatch |
+| `skills/gan-style-harness/` | 5.2 | запуск через headless CLI |
+| `skills/plankton-code-quality/` | 5.2 | хуки и запуск Claude Code |
+| `skills/team-builder/` | 5.2 | TeamCreate и `claude agents` |
+| `skills/agentic-os/` | 5.2 | cron, systemd и headless CLI; systemd/LaunchAgent/pm2 из таблицы выше не портируются |
+| `skills/skill-host-compat/` и команда `skill-host-compat` | 5.2 | плейсхолдеры Claude Code и исключённый линтер |
+| `skills/context-budget/` | 5.2 | счётчики контекста Claude Code |
+| `skills/prompt-caching-strategy/` | 5.2 | prompt caching Claude |
+| `skills/continuous-learning/` | 6 | Stop-hook extractor, хук не активен |
+| `skills/devfleet/` | 5.2 | оркестрация Claude DevFleet |
+| `skills/gateguard/` | 6 | детекторы хуков ещё не подключены |
+| `skills/delivery-gate/` | 6 | Stop-хук ещё не активен |
+| `skills/safety-guard/` | 6.1 | синтаксис разрешений `Bash(...)` |
+| `rules/common-performance.mdc` | 5.1 | effort, `MAX_THINKING_TOKENS` и документация Claude Code |
+
 - Скрипты: codex/, codex-git-hooks/, sync-ecc-to-codex.sh, orchestrate-codex-worker.sh, build-opencode.js, build-pi-core.js, *-adapt-agents.js, grok-install.js + scripts/lib {agent-emit-pi, antigravity-*, codex-*, grok-*, opencode-paths}.js — не попадают в runtime через require-граф автоматически.
 - Тесты чужих платформ (78–196 файлов) — остаются: `npm test` upstream должен быть зелёным.
 
