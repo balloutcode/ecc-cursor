@@ -992,6 +992,20 @@
         "note": "repo-scan installs under ~/.cursor/skills, which Grok Build reads."
       }
     ],
+    "dynamic-workflow-mode": [
+      {
+        "id": "dwm-description",
+        "match": "for Claude dynamic workflow mode and other adaptive agent harnesses",
+        "replace": "for adaptive agent harnesses",
+        "note": "Grok Build documents dynamic workflows, not a mode named dynamic workflow mode. The skill still designs a task-local harness."
+      },
+      {
+        "id": "dwm-activate",
+        "match": "- The user mentions dynamic workflows, custom harnesses, harness-per-task, adaptive workflows, or Claude Code dynamic workflow mode.",
+        "replace": "- The user mentions dynamic workflows, custom harnesses, harness-per-task, or adaptive workflows. Grok Build documents dynamic workflows as JavaScript modules under `.grok/workflows/` ([Workflows](https://docs.grok.com/build/features/workflows)), not a mode named dynamic workflow mode. This skill designs a task-local harness and does not replace `/create-workflow`.",
+        "note": "The activation line must not rename Claude Code dynamic workflow mode into a Grok Build mode."
+      }
+    ],
     "docker-patterns": [
       {
         "id": "docker-workspace",
