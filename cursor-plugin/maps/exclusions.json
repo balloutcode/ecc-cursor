@@ -48,13 +48,39 @@
     "safety-guard": "портируется в фазе 6.1: синтаксис разрешений Bash(...) не является механизмом Grok Build",
     "nanoclaw-repl": "не портируется в Grok Build: без scripts/claw.js рабочей функции нет",
     "continuous-learning": "портируется в фазе 6: Stop-hook extractor, хук не активен",
-    "devfleet": "портируется в фазе 5.2: оркестрация Claude DevFleet, не механизм Grok Build"
+    "devfleet": "портируется в фазе 5.2: оркестрация Claude DevFleet, не механизм Grok Build",
+    "cost-tracking": "портируется в фазе 6: скилл описывает лог stop:cost-tracker и схему cache-токенов Claude, хук не зарегистрирован"
   },
   "commands": {
-    "skill-host-compat": "портируется в фазе 5.2: команда запускает исключённый линтер плейсхолдеров Claude"
+    "skill-host-compat": "портируется в фазе 5.2: команда запускает исключённый линтер плейсхолдеров Claude",
+    "cost-report": "портируется в фазе 6: команда читает лог cost-tracker и описывает схему cache-токенов Claude"
   },
   "rules": {
-    "rules/common/performance.md": "портируется в фазе 5.1: правило описывает effort, MAX_THINKING_TOKENS и документацию Claude Code"
+    "rules/common/performance.md": "портируется в фазе 5.1: правило описывает effort, MAX_THINKING_TOKENS и документацию Claude Code",
+    "rules/common/hooks.md": "портируется в фазе 6: alwaysApply-правило велит настраивать permissions.allow и dangerously-skip-permissions и хуки, которых в Grok Build нет (разрешения — фаза 6.1)",
+    "rules/angular/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/arkts/hooks.md": "портируется в фазе 6: готовый JSON хуков PostToolUse, хуки плагина не зарегистрированы",
+    "rules/cpp/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/csharp/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/dart/hooks.md": "портируется в фазе 6: готовый JSON PostToolUse с $CLAUDE_FILE_PATHS, схема Claude Code",
+    "rules/fsharp/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/golang/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/java/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/kotlin/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/nuxt/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/perl/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/php/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/python/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/react-native/hooks.md": "портируется в фазе 6: рекомендует PostToolUse-автоматизацию, хуки плагина не зарегистрированы",
+    "rules/ruby/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/rust/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/swift/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
+    "rules/typescript/hooks.md": "портируется в фазе 6: заголовок Configure in setup.json без оговорки, что хуки не активны",
+    "rules/vue/hooks.md": "портируется в фазе 6: цели PostToolUse, хуки плагина не зарегистрированы",
+    "rules/web/hooks.md": "портируется в фазе 6: готовый JSON hooks.PostToolUse, схема Claude Code"
+  },
+  "files": {
+    "skills/agent-self-evaluation/references/hook-integration.md": "портируется в фазе 6: готовый JSON хуков Stop и PostToolUse"
   },
   "scripts": {
     "scripts/codex": "Codex scripts",
@@ -106,7 +132,8 @@
     "scripts/lib/install/opencode-legacy-migration.js": "platform install logic (pruned)",
     "scripts/lib/install/opencode-script-boundary.js": "platform install logic (pruned)",
     "scripts/claw.js": "не портируется в Grok Build (нужен API-ключ): REPL around a headless CLI",
-    "scripts/ci/validate-skill-host-compat.js": "статический линтер плейсхолдеров Claude, в Grok Build не нужен"
+    "scripts/ci/validate-skill-host-compat.js": "статический линтер плейсхолдеров Claude, в Grok Build не нужен",
+    "scripts/hooks/cost-tracker.js": "портируется в фазе 6: контракт Stop (cache-токены, CLAUDE_TRANSCRIPT_PATH, CLAUDE_SESSION_ID) не совпадает с хуками Grok Build"
   },
   "note": "Script exclusions are belt-and-braces: the require-closure (PLAN.md section 2) never reaches them from hooks/skills/commands/agents roots. Listed explicitly for the drift test and for report.json."
 }

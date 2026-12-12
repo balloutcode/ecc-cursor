@@ -113,6 +113,22 @@ function runTests() {
     assert.strictEqual(lineHasMarker('bin = "claude"; spawn(bin, ["-p"])'), true);
     assert.strictEqual(lineHasMarker('args = ["Claude", "-p"]'), true);
     assert.strictEqual(lineHasMarker('args = ["Grok", "-p"]'), true);
+    assert.strictEqual(lineHasMarker('Grok agents'), true);
+    assert.strictEqual(lineHasMarker('Grok --model haiku'), true);
+    assert.strictEqual(lineHasMarker('Claude agents'), true);
+    assert.strictEqual(lineHasMarker('Claude --model haiku'), true);
+    assert.strictEqual(lineHasMarker('echo $claude_config_dir'), true);
+    assert.strictEqual(lineHasMarker('echo $claude_plugin_root'), true);
+    assert.strictEqual(lineHasMarker('echo $claude_skill_dir'), true);
+    assert.strictEqual(lineHasMarker('echo $claude_package_manager'), true);
+    assert.strictEqual(lineHasMarker('foo.CLAUDE/bar'), true);
+    assert.strictEqual(lineHasMarker('foo.CLAUDE_CONFIG_DIR'), true);
+    assert.strictEqual(lineHasMarker('env.claude_config_dir'), true);
+    assert.strictEqual(lineHasMarker('env.CLAUDE_CONFIG_DIR and foo.CLAUDE/bar'), true);
+    assert.strictEqual(lineHasMarker('env.CLAUDE_CONFIG_DIR'), false);
+    assert.strictEqual(lineHasMarker('process.env.CLAUDE_PLUGIN_ROOT'), false);
+    assert.strictEqual(lineHasMarker('process.env.CLAUDE_SKILL_DIR'), false);
+    assert.strictEqual(lineHasMarker('process.env.CLAUDE_PACKAGE_MANAGER'), false);
   });
 
   t('each headless and Claude-instruction form is a bundle violation', () => {
@@ -148,6 +164,18 @@ function runTests() {
       ['var-bin.txt', 'bin = "claude"; spawn(bin, ["-p"])'],
       ['argv-claude-case.txt', 'args = ["Claude", "-p"]'],
       ['argv-grok-case.txt', 'args = ["Grok", "-p"]'],
+      ['grok-agents-case.txt', 'Grok agents'],
+      ['grok-model-case.txt', 'Grok --model haiku'],
+      ['claude-agents-case.txt', 'Claude agents'],
+      ['claude-model-case.txt', 'Claude --model haiku'],
+      ['config-dir-lower.txt', 'echo $claude_config_dir'],
+      ['plugin-root-lower.txt', 'echo $claude_plugin_root'],
+      ['skill-dir-lower.txt', 'echo $claude_skill_dir'],
+      ['package-manager-lower.txt', 'echo $claude_package_manager'],
+      ['dot-claude-prefix.txt', 'foo.CLAUDE/bar'],
+      ['env-name-prefix.txt', 'foo.CLAUDE_CONFIG_DIR'],
+      ['env-lower.txt', 'env.claude_config_dir'],
+      ['mixed-env-and-path.txt', 'env.CLAUDE_CONFIG_DIR and foo.CLAUDE/bar'],
     ];
     for (const [name, line] of forms) {
       fs.writeFileSync(path.join(root, name), `${line}\n`, 'utf8');
@@ -159,6 +187,22 @@ function runTests() {
         `missing violation for ${name}:\n${result.warnings.join('\n')}`,
       );
     }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  t('exact env.CLAUDE_<NAME> property access is not a bundle violation', () => {
+    for (const line of [
+      'env.CLAUDE_CONFIG_DIR',
+      'process.env.CLAUDE_PLUGIN_ROOT',
+      'process.env.CLAUDE_SKILL_DIR',
+      'process.env.CLAUDE_PACKAGE_MANAGER',
+    ]) {
+      assert.strictEqual(lineHasMarker(line), false, line);
+    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-claude-env-'));
+    fs.writeFileSync(path.join(root, 'env-only.txt'), 'process.env.CLAUDE_CONFIG_DIR\n', 'utf8');
+    const result = scanClaudeBundle(root, { entries: [] });
+    assert.deepStrictEqual(result.warnings, []);
     fs.rmSync(root, { recursive: true, force: true });
   });
 

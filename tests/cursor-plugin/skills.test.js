@@ -118,9 +118,9 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 306 upstream skills, 68 lang skills with paths, 48 path rules, 1 allowlisted', () => {
-    assert.strictEqual(report.skills.total, 306);
-    assert.strictEqual(report.counts.skills, 309); // 306 + 3 context skills
+  t('report.skills: 305 upstream skills, 68 lang skills with paths, 48 path rules, 1 allowlisted', () => {
+    assert.strictEqual(report.skills.total, 305);
+    assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
     assert.strictEqual(report.skills.pathMapRules, 48);
@@ -136,7 +136,7 @@ function runTests() {
     .filter(d => d.isDirectory()).map(d => d.name);
 
   t('every built skill: SKILL.md with name == folder and description', () => {
-    assert.strictEqual(builtSkillDirs.length, 309);
+    assert.strictEqual(builtSkillDirs.length, 308);
     for (const name of builtSkillDirs) {
       const file = path.join(builtSkillsRoot, name, 'SKILL.md');
       assert.ok(fs.existsSync(file), `SKILL.md missing for ${name}`);
@@ -244,13 +244,17 @@ function runTests() {
   // 6. per-skill overrides
   t('every skill override fires on the source and lands in the build', () => {
     const pathMap = S.loadPathMap(REPO_ROOT);
+    const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
     for (const [skill, overrides] of Object.entries(pathMap.skillOverrides)) {
       const srcDir = path.join(REPO_ROOT, 'skills', skill);
       const srcFiles = walkMd(srcDir);
       for (const ov of overrides) {
         const srcHit = srcFiles.find(file => fs.readFileSync(file, 'utf8').includes(ov.match));
         assert.ok(srcHit, `override ${ov.id}: match not found in source skills/${skill} (upstream drift)`);
+        if (exclusions.skills[skill]) continue;
         const rel = path.relative(srcDir, srcHit);
+        const repoRel = `skills/${skill}/${rel.split('\\').join('/')}`;
+        if (exclusions.files && exclusions.files[repoRel]) continue;
         const built = fs.readFileSync(path.join(builtSkillsRoot, skill, rel), 'utf8');
         assert.ok(!built.includes(ov.match), `override ${ov.id}: match survived in the build`);
         if (ov.replace) assert.ok(built.includes(ov.replace), `override ${ov.id}: replacement not in the build`);

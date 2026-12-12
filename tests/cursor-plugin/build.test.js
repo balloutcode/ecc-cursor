@@ -97,17 +97,17 @@ function runTests() {
   }
 
   // 2. report counts match phase-1 expectations (PLAN.md section 11)
-  t('report counts: rules 120, agents 72, skills 306+3=309, commands 97+12=109', () => {
-    assert.strictEqual(report.counts.rules, 120);
+  t('report counts: rules 99, agents 72, skills 305+3=308, commands 96+12=108', () => {
+    assert.strictEqual(report.counts.rules, 99);
     assert.strictEqual(report.counts.agents, 72);
-    assert.strictEqual(report.counts.skills, 309);
+    assert.strictEqual(report.counts.skills, 308);
     assert.deepStrictEqual(report.contextSkills, ['ecc-context-dev', 'ecc-context-research', 'ecc-context-review']);
-    assert.strictEqual(report.rules.total, 120);
-    assert.strictEqual(report.rules.withNativeFrontmatter, 38);
-    assert.strictEqual(report.rules.alwaysApplyTrue, 9);
-    assert.strictEqual(report.counts.commands.upstream, 97);
+    assert.strictEqual(report.rules.total, 99);
+    assert.strictEqual(report.rules.withNativeFrontmatter, 31);
+    assert.strictEqual(report.rules.alwaysApplyTrue, 8);
+    assert.strictEqual(report.counts.commands.upstream, 96);
     assert.strictEqual(report.counts.commands.overrides, 12);
-    assert.strictEqual(report.counts.commands.total, 109);
+    assert.strictEqual(report.counts.commands.total, 108);
   });
 
   t('report: scripts closure stays under 200 files, no hook entries yet', () => {
@@ -135,6 +135,18 @@ function runTests() {
     }
     for (const rel of Object.keys(exclusions.platformDirs)) {
       assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded platform path present: ${rel}`);
+    }
+    for (const rel of Object.keys(exclusions.rules || {})) {
+      const parts = rel.split('/');
+      if (parts.length < 3 || parts[0] !== 'rules') continue;
+      const flat = `${parts[1]}-${parts.slice(2).join('-').replace(/\.md$/, '')}.mdc`;
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', flat)), `excluded rule present: ${flat}`);
+    }
+    for (const rel of Object.keys(exclusions.files || {})) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, rel)), `excluded file present: ${rel}`);
+    }
+    for (const stem of Object.keys(exclusions.commands || {})) {
+      assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'commands', `${stem}.md`)), `excluded command present: ${stem}`);
     }
     const all = listRel(OUT_ROOT);
     for (const rel of all) {
@@ -225,6 +237,19 @@ function runTests() {
     assert.strictEqual(Object.prototype.hasOwnProperty.call(pkg.scripts, 'claw'), false);
     assert.ok(!pkg.scripts.test.includes('validate-skill-host-compat.js'));
     assert.ok(!pkg.scripts['test:validators'].includes('validate-skill-host-compat.js'));
+  });
+
+  t('every package.json files entry exists in the bundle', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, 'package.json'), 'utf8'));
+    const missing = [];
+    for (const entry of pkg.files || []) {
+      const rel = String(entry).replace(/\\/g, '/').replace(/\/+$/, '');
+      if (!fs.existsSync(path.join(OUT_ROOT, rel))) missing.push(entry);
+    }
+    assert.deepStrictEqual(missing, []);
+    for (const banned of ['scripts/config-health.py', 'scripts/gateguard-report.js', 'scripts/hooks/cost-tracker.js']) {
+      assert.ok(!(pkg.files || []).includes(banned), `package.json files still lists ${banned}`);
+    }
   });
 
   t('LICENSE is included', () => {

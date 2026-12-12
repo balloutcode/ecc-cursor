@@ -510,6 +510,12 @@
         "match": "Older Claude Code docs may call this `Task(...)`; use the current agent/subagent\ntool name exposed by the active harness.",
         "replace": "Use the agent or subagent tool in this session.",
         "note": "Does not invent an older Grok Build name for Task."
+      },
+      {
+        "id": "search-no-agent-call",
+        "match": "```\nAgent(subagent_type=\"general-purpose\", prompt=\"\n  Research existing tools for: [DESCRIPTION]\n  Language/framework: [LANG]\n  Constraints: [ANY]\n\n  Search: npm/PyPI, MCP servers, Claude Code skills, GitHub\n  Return: Structured comparison with recommendation\n\")\n```",
+        "replace": "Delegate to a subagent in this session. Ask it to research existing tools for [DESCRIPTION] in [LANG] under [ANY] constraints: registries, MCP servers, skills in this plugin, and GitHub. Ask for a structured comparison and a recommendation.\n\n",
+        "note": "No Agent(subagent_type=...) tool call."
       }
     ],
     "blueprint": [
@@ -543,7 +549,7 @@
         "id": "er-user-commands",
         "match": "\"$HOME\"/.claude/commands; do",
         "replace": "\"$HOME\"/.cursor/commands; do",
-        "note": "TODO(verify): whether Cursor reads a user-level ~/.cursor/commands directory is not documented; kept as a harmless fallback candidate after $ECC_PLUGIN_ROOT/commands."
+        "note": "User commands are ~/.cursor/commands (https://docs.grok.com/build/agents-window/customize-cursor). Project commands are .cursor/commands (https://docs.grok.com/build/agents-window/reference/deeplinks). Plugin commands are commands/."
       },
       {
         "id": "recipes-learning-v2",
@@ -616,6 +622,18 @@
         "match": "- `.claude/`, `.cursor/`, `.codex/`, `.gemini/`, `.opencode/`, `.codebuddy/`, `.joycode/`, or `.qwen/`",
         "replace": "- `.cursor/`, `AGENTS.md`, and `~/.cursor/ecc`",
         "note": "Troubleshooting looks at the Grok Build surfaces."
+      },
+      {
+        "id": "guide-no-hooks-json",
+        "match": "- `hooks/README.md`, `hooks/hooks.json`, `scripts/hooks/`: hook behavior and safety gates",
+        "replace": "- Hook registration is phase 6. This build does not ship `hooks/hooks.json`.",
+        "note": "The repository map does not point at a missing hooks file."
+      },
+      {
+        "id": "guide-troubleshoot-hooks",
+        "match": "- `hooks/hooks.json`",
+        "replace": "- Hook registration is phase 6. This build has no `hooks/hooks.json`.",
+        "note": "Troubleshooting does not inspect a missing hooks file."
       }
     ],
     "unified-memory": [
@@ -728,13 +746,13 @@
       {
         "id": "compact-no-native-window",
         "match": "- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` — Claude Code's native auto-compact trigger, which may be smaller than the model's context window. For context-window resolution, ECC uses it only as a last-resort fallback, after an explicit ECC override, a `[1m]` model marker, a known large-window model family, and inference from observed tokens above 200k. It is not an exact model-capacity declaration.",
-        "replace": "- Grok Build has no `CLAUDE_CODE_AUTO_COMPACT_WINDOW` setting. Set `ECC_CONTEXT_WINDOW_TOKENS` when you know the window. Do not treat a compact trigger as model capacity.",
+        "replace": "- There is no native auto-compact window setting in this build. Set `ECC_CONTEXT_WINDOW_TOKENS` when you know the window. Do not treat a compact trigger as model capacity.",
         "note": "The Claude compact env var is not a Grok Build setting."
       },
       {
         "id": "compact-no-todo-version",
         "match": "> Claude Code **2.1.233 removed the todo/task tools by default** on Opus 4.8, Sonnet 5,\n> Fable 5, Mythos 5 and newer models (`TodoWrite`, `TaskCreate/Get/Update/List`).\n> `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` brings them back, but that is a per-machine\n> environment setting — **it does not travel with this skill**, so you cannot assume the\n> reader has it.",
-        "replace": "> The agent task list may be unavailable. There is no release switch that removes it, and `CLAUDE_CODE_ENABLE_TODO_TOOLS` is not a Grok Build setting. Do not assume a task list survives compaction.",
+        "replace": "> The agent task list may be unavailable. There is no Grok Build setting that turns it on. Do not assume a task list survives compaction.",
         "note": "Does not attribute a Claude Code release to Grok Build."
       },
       {
@@ -748,6 +766,30 @@
         "match": "- `continuous-learning` skill — Extracts patterns before session ends",
         "replace": "- Session pattern extraction is not active until phase 7",
         "note": "The v1 stop-hook skill is excluded."
+      },
+      {
+        "id": "compact-how-manual",
+        "match": "## How It Works\n\nThe `suggest-compact.js` script runs on PreToolUse (Edit/Write) and combines two signals:\n\n1. **Context size (primary)** — Reads the latest `usage` record from the session transcript (`transcript_path` in the hook payload) and sums `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` (the true context size of the turn). Suggests `/compact` at a window-scaled threshold — 160k tokens on a 200k window, 250k on a 1M window (detected from a `[1m]` model marker, or inferred when observed tokens already exceed 200k) — and re-reminds after every additional 60k tokens of context growth. A valid native compaction budget can lower the default reminder threshold to 80% of that budget; model-capacity percentages still use the resolved model window\n2. **Tool-call count (secondary)** — Counts tool invocations in session; suggests at a configurable threshold (default: 50 calls), then every 25 calls after\n\nTool count alone is a weak proxy for window pressure: a few large file reads or MCP responses can fill the window in very few calls, while many tiny calls can cross 50 with a near-empty window. The context-size signal fires when it actually matters.",
+        "replace": "## How It Works\n\n`suggest-compact.js` is not registered. Hook registration is phase 6, so the script does not run on edit or write in this build. Compact manually at the boundaries in the decision guide below. Do not count the window from a model-id marker, cache-token fields, or a native auto-compact fallback. When you know the window, set `ECC_CONTEXT_WINDOW_TOKENS`.",
+        "note": "The suggestion script is not a running PreToolUse hook."
+      },
+      {
+        "id": "compact-window-manual",
+        "match": "- `ECC_CONTEXT_WINDOW_TOKENS` — Explicit context-window size, in tokens, overriding auto-detection. Set this for large-window models whose reported id lacks a `[1m]` marker (e.g. 400k Opus 4.x, or a new 1M-window model family) so the threshold scales to the real window instead of defaulting to 200k and overstating context usage.",
+        "replace": "- `ECC_CONTEXT_WINDOW_TOKENS` — Set this when you know the context window. This build does not detect the window from a model id.",
+        "note": "No model-id marker is a Grok Build window detector."
+      },
+      {
+        "id": "compact-precedence-manual",
+        "match": "> Window precedence is: `ECC_CONTEXT_WINDOW_TOKENS`, then the `[1m]` marker, a known large-window model family, observed tokens above 200k, the native auto-compact fallback, and finally the inferred 200k default. Set `ECC_CONTEXT_WINDOW_TOKENS` when you know the actual window and automatic detection lacks that information; do not treat the native compact trigger as proof of model capacity.",
+        "replace": "> Until phase 6, compact manually. If you know the window, set `ECC_CONTEXT_WINDOW_TOKENS`. Do not infer it from a model marker, cache-token fields, or a native auto-compact fallback.",
+        "note": "Window detection is not active."
+      },
+      {
+        "id": "compact-scheduler-manual",
+        "match": "The Stop-hook summary scheduler protects resume state before compaction. It uses the earlier of confirmed capacity and a valid native compaction budget. When capacity is inferred, it uses only a valid native budget, or treats the remaining budget as unknown if none is provided. Model-capacity resolution remains separate. The default `/compact` reminder threshold independently uses the earlier of its window-scaled default and 80% of a valid native compaction budget. An explicit `COMPACT_CONTEXT_THRESHOLD`, including `0`, remains authoritative.",
+        "replace": "The Stop-hook summary scheduler is not active until phase 6. Compact manually at the boundaries below.",
+        "note": "The scheduler hook is not registered."
       }
     ],
     "ck": [
@@ -792,7 +834,7 @@
       {
         "id": "clv-observe-phase7",
         "match": "### 1. Enable Observation Hooks\n\n**If installed as a plugin** (recommended):\n\nNo extra `settings.json` hook block is required. Claude Code v2.1+ auto-loads the plugin `hooks/hooks.json`, and `observe.sh` is already registered there.\n\nIf you previously copied `observe.sh` into `~/.claude/settings.json`, remove that duplicate `PreToolUse` / `PostToolUse` block. Duplicating the plugin hook causes double execution and `${CLAUDE_PLUGIN_ROOT}` resolution errors because that variable is only available inside plugin-managed `hooks/hooks.json` entries.\n\n**If installed manually** to `~/.claude/skills`, add this to your `~/.claude/settings.json`:\n\n```json\n{\n  \"hooks\": {\n    \"PreToolUse\": [{\n      \"matcher\": \"*\",\n      \"hooks\": [{\n        \"type\": \"command\",\n        \"command\": \"~/.claude/skills/continuous-learning-v2/hooks/observe.sh\"\n      }]\n    }],\n    \"PostToolUse\": [{\n      \"matcher\": \"*\",\n      \"hooks\": [{\n        \"type\": \"command\",\n        \"command\": \"~/.claude/skills/continuous-learning-v2/hooks/observe.sh\"\n      }]\n    }]\n  }\n}\n```",
-        "replace": "### 1. Enable Observation Hooks\n\nObservation is not active in Grok Build. The node port of `observe.sh` is phase 7, and the plugin hook registration is phase 6. Neither is active in this build.\nDo not copy `observe.sh` into a Claude settings file and do not add a manual PreToolUse or PostToolUse block.",
+        "replace": "### 1. Enable Observation Hooks\n\nObservation is not active in Grok Build. The node port of `observe.sh` is phase 7, and the plugin hook registration is phase 6. Neither is active in this build.\nDo not copy `observe.sh` into a settings file and do not add a manual PreToolUse or PostToolUse block.",
         "note": "observe.sh stays a bash script until phase 7. Do not tell the user to install it in a settings file."
       },
       {
@@ -812,6 +854,42 @@
         "match": "${XDG_DATA_HOME:-$HOME/.local/share}/ecc-homunculus",
         "replace": "${ECC_AGENT_DATA_HOME:-$HOME/.cursor/ecc}/homunculus",
         "note": "The bash mkdir uses a path the shell can open. Angle brackets would redirect."
+      },
+      {
+        "id": "clv-project-dir",
+        "match": "1. **`CLAUDE_PROJECT_DIR` env var** (highest priority) -- honored as an explicit override even when the directory is not a git repo (hashed by its absolute path)",
+        "replace": "1. **`CURSOR_PROJECT_DIR`** when set (the workspace root) -- honored even when the directory is not a git repo",
+        "note": "CURSOR_PROJECT_DIR is the documented workspace root. CLAUDE_PROJECT_DIR is not read."
+      },
+      {
+        "id": "clv-observation-row",
+        "match": "| Observation | Stop hook (session end) | PreToolUse/PostToolUse (100% reliable) |",
+        "replace": "| Observation | not in this plugin | not active until phase 7 |",
+        "note": "The comparison does not present hook observation as working."
+      },
+      {
+        "id": "clv-analysis-row",
+        "match": "| Analysis | Main context | Background agent (Haiku) |",
+        "replace": "| Analysis | not in this plugin | not active until phase 7 |",
+        "note": "Background analysis is not running."
+      },
+      {
+        "id": "clv-diagram-hooks",
+        "match": "| Hooks capture prompts + tool use (100% reliable)",
+        "replace": "| Observation is not active until phase 7. Run the instinct commands manually.",
+        "note": "The diagram does not claim hooks are capturing."
+      },
+      {
+        "id": "clv-diagram-haiku",
+        "match": "| Observer agent reads (background, Haiku)",
+        "replace": "| Instinct commands are manual until phase 7",
+        "note": "No background observer is running."
+      },
+      {
+        "id": "clv-observe-detects",
+        "match": "### Observer platform support\n\nThe background observer requires WSL2, Linux, or macOS. On native Windows\n(Git Bash / MSYS2) it starts and reports success, but the process is killed\nwhen the spawning hook exits and its Job Object closes, so no analysis ever\nruns — setting `observer.enabled: true` there is effectively a no-op\n(see issue #2489).\n\n`observe.sh` detects this on the following hook invocation and writes an\nexplanatory warning to `observer-start.log` once the observer has failed to\nsurvive several times in a row.\n\n| Env var | Default | Description |\n|---------|---------|-------------|\n| `ECC_OBSERVER_NOSURVIVE_WARN_AFTER` | `3` | Consecutive non-survivals before the warning is logged |",
+        "replace": "### Observer platform support\n\n`observe.sh` does not record observations in this build. The background observer is phase 7 and is not running. Do not set `observer.enabled: true` expecting capture.\n\n",
+        "note": "The Windows job-object story described a hook that is not active."
       }
     ],
     "security-scan": [
@@ -854,20 +932,32 @@
       {
         "id": "sec-table",
         "match": "| `CLAUDE.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `settings.json` | Overly permissive allow lists, missing deny lists, dangerous bypass flags |\n| `mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `hooks/` | Command injection via interpolation, data exfiltration, silent error suppression |\n| `agents/*.md` | Unrestricted tool access, prompt injection surface, missing model specs |",
-        "replace": "| `AGENTS.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `.cursor/hooks.json` | Permissions and sandbox settings that are too broad, missing deny lists |\n| `.cursor/mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `agents/` | Unrestricted tool access, prompt injection surface |\n| `~/.cursor/ecc` | Agent data home permissions and cached state |",
+        "replace": "| `AGENTS.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `.cursor/hooks.json` | Hook commands are not registered in this plugin until phase 6 |\n| `.cursor/mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `agents/` | Unrestricted tool access, prompt injection surface |\n| `~/.cursor/ecc` | Cached state under the agent data home |",
         "note": "The scan table names Grok Build files: hooks, MCP, AGENTS.md, agents/, and the agent data home."
       },
       {
         "id": "sec-bash-star",
         "match": "- `Bash(*)` in the allow list (unrestricted shell access)",
-        "replace": "- Unrestricted shell access in Grok Build permissions or sandbox settings",
-        "note": "Grok Build permissions and sandbox replace a Bash(*) allow entry."
+        "replace": "- There is no shell allow-list in this build. Do not add one.",
+        "note": "Grok Build has no permissions.allow list. The Bash(*) entry is not retargeted onto a permissions schema."
       },
       {
         "id": "sec-autorun",
         "match": "- Auto-run instructions in CLAUDE.md (prompt injection vector)",
         "replace": "- Auto-run instructions in AGENTS.md (prompt injection vector)",
         "note": "Project guidance is AGENTS.md."
+      },
+      {
+        "id": "sec-no-deny-list",
+        "match": "- Missing deny lists in permissions",
+        "replace": "- There is no permissions deny list in this build",
+        "note": "Does not invent a permissions schema."
+      },
+      {
+        "id": "sec-no-pretool-finding",
+        "match": "- Missing PreToolUse security hooks",
+        "replace": "- Plugin hooks are not registered until phase 6. Do not add a PreToolUse security hook.",
+        "note": "A missing PreToolUse hook is not a current finding."
       }
     ],
     "workspace-surface-audit": [
@@ -914,7 +1004,7 @@
       {
         "id": "hookify-intro",
         "match": "Rules are stored in `.claude/hookify.{rule-name}.local.md` files.",
-        "replace": "Rules are stored in `.cursor/hookify.{rule-name}.local.md` files. In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
+        "replace": "Rules are stored in `.cursor/hookify.{rule-name}.local.md` files.\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Intro line matches the file organization section."
       },
       {
@@ -956,6 +1046,18 @@
         "match": "| Source | `~/.claude/metrics/costs.jsonl`, written by ECC's `stop:cost-tracker` hook | The agents' own session logs |",
         "replace": "| Source | `~/.cursor/ecc/metrics/costs.jsonl` after `stop:cost-tracker` is registered in phase 6 | The agents' own session logs |",
         "note": "The cost log is not present until the phase 6 hook is registered."
+      },
+      {
+        "id": "token-card-no-cost-command",
+        "match": "Use `/cost-report` instead when the question is \"what did I spend this week\". The two read\ndifferent sources and produce different things:",
+        "replace": "Spend reports from the cost log are not in this plugin until phase 6. Token Card reads the agents' own session logs:",
+        "note": "cost-report is excluded until phase 6."
+      },
+      {
+        "id": "token-card-header",
+        "match": "| | `/cost-report` | Token Card |",
+        "replace": "| | Cost log (phase 6) | Token Card |",
+        "note": "Does not link the excluded command."
       }
     ],
     "skill-stocktake": [
@@ -1016,9 +1118,15 @@
     ],
     "configure-ecc": [
       {
+        "id": "cfg-drop-intro",
+        "match": "Run a conversational wizard inside the current harness. Inventory first, collect\nonly supported choices, preview, confirm once, apply non-interactively, verify,\nand show the welcome only after success. Never clone ECC into a temporary\ndirectory or copy plugin components by hand.\n\nFor a human-operated terminal, the canonical entry points are `ecc setup` and\n`npx ecc-universal setup`. Inside a harness, use the explicit non-interactive\ncommands below instead.\n\n## Route by the current harness\n\n- In Claude Code, use the full scope-and-hook wizard below.\n- In Codex, use Codex's native plugin lifecycle. Do not offer Claude scopes or\n  map ECC's four Claude hook profiles onto Codex.\n- In Kimi, install the project surface under `./.kimi-code`. Kimi does not\n  provide ECC's Claude lifecycle-hook profiles.\n- If the harness is uncertain, state the detected evidence and ask which\n  harness to configure before running a mutating command.\n\nThis skill is a post-install reconfiguration path. It cannot intercept or\nreplace a provider's built-in first-install UI.",
+        "replace": "Install or update `ecc-cursor` from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart.\n\n- In Grok Build, install or update ecc-cursor from Customize → Plugins, or run `node scripts/cursor-plugin/install-local.js`, then fully restart. Hook profiles are not active until phase 6.\n\nDo not run `ecc setup` or `npx ecc-universal setup`. Do not collect an install scope or a hook profile. Installers for other harnesses are not part of this plugin.",
+        "note": "The wizard, ecc setup, and other-harness routes are not Grok Build procedures."
+      },
+      {
         "id": "cfg-description",
-        "match": "collect scope (user/project/local) and hook mode (off/minimal/standard/strict) in Claude Code, use Codex's native plugin lifecycle, or install the project surface under ./.kimi-code, then preview, apply, and verify.",
-        "replace": "install or update ecc-cursor from Customize or install-local. Hook profiles are not active until phase 6. Installers for other harnesses are outside this plugin.",
+        "match": "Run the conversational ECC setup wizard inside the current harness: inventory the install, collect scope (user/project/local) and hook mode (off/minimal/standard/strict) in Claude Code, use Codex's native plugin lifecycle, or install the project surface under ./.kimi-code, then preview, apply, and verify. Use when installing, updating, reconfiguring, or repairing an ECC installation, changing hook profiles, or moving ECC between install scopes.",
+        "replace": "Install or update ecc-cursor from Customize or install-local, then fully restart. Hook profiles are not active until phase 6. Do not run a setup wizard, ecc setup, or npx ecc-universal setup, and do not change install scope or a hook profile.",
         "note": "The description no longer offers Claude scope or hook modes."
       },
       {
@@ -1032,6 +1140,12 @@
         "match": "## Claude Code: run the full conversational wizard\n\n### 1. Inventory without changing anything\n\nRun both commands and summarize the installed ECC scope, enabled state, and\nmarketplace source:\n\n```bash\nclaude plugin list --json\nclaude plugin marketplace list --json\n```\n\nTreat a single existing `ecc@ecc` installation as a reconfiguration. Do not\ninterpret Claude's provider-owned \"Open home page\" control as installation\nevidence. Stop and report the recovery returned by setup for multiple ECC\nscopes, a legacy/manual install, malformed settings, or a marketplace collision;\nnever guess which state to delete.\n\n### 2. Collect exactly two choices\n\nAsk exactly one scope question and require one value:\n\n- `user | project | local`\n- `user` is global for this user.\n- `project` is shared through repository settings.\n- `local` is private to the current project.\n\nVisually mark only the selected scope as selected or installing. If the user\nchooses a different scope from a single existing install, describe it as a\nscope migration and include `--move-scope` in the commands below.\n\nAsk exactly one hook-mode question and require one value:\n\n- `off | minimal | standard | strict`\n- `off` keeps skills and commands but disables ECC hook automation.\n- `minimal` enables the lightest lifecycle and safety automation.\n- `standard` balances quality and safety automation.\n- `strict` enables the strongest checks and reminders.\n\nHook preference is personal Claude plugin configuration; it does not follow\nthe selected install scope.\n\n### 3. Preview and confirm once\n\nPrefer the plugin-bundled setup script. Substitute the two selected values and\ninclude `--move-scope` only for a scope migration:\n\n```bash\nnode \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json\n```\n\nIf `$CLAUDE_PLUGIN_ROOT` is unavailable, use the published npm package:\n\n```bash\nnpx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json\n```\n\nShow exactly one confirmation summary containing the planned action, one scope,\none hook mode, marketplace action, and any source-to-destination migration.\nAsk one yes/no question. Do not run a bare interactive `ecc setup` through a\nharness shell tool because that shell is commonly non-TTY.\n\n### 4. Apply the explicit choices\n\nAfter confirmation, rerun the same route without `--dry-run`. Keep every choice\nexplicit and request JSON so success can be checked deterministically:\n\n```bash\nnode \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json\n```\n\nFallback:\n\n```bash\nnpx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json\n```\n\n### 5. Verify, then render the welcome\n\nRequire a zero exit status and a setup result whose `scope` and `hooks` equal\nthe selected values. Then independently run:\n\n```bash\nclaude plugin list --json\n```\n\nContinue only when exactly one enabled `ecc@ecc` entry exists at the selected\nscope. When `$CLAUDE_PLUGIN_ROOT` is available, pass the successful setup\n`action` (`installed`, `updated`, `migrated`, `resumed`, or\n`already-migrated`) to the bundled renderer:\n\nBefore invoking it, require the provider-reported version to match\n`ECC_VERSION_PATTERN` from `scripts/lib/terminal-welcome.js`. Reject unexpected\nversion text instead of interpolating it into a shell command.\n\n```bash\nnode -e 'const { renderTerminalWelcome } = require(process.env.CLAUDE_PLUGIN_ROOT + \"/scripts/lib/terminal-welcome\"); process.stdout.write(renderTerminalWelcome({ action: process.argv[1], version: process.argv[2], color: process.stdout.isTTY }));' \"<action>\" \"<installed-version>\"\n```\n\nRender the welcome exactly once. On failure, dry-run, cancellation, a scope or\nhook mismatch, or unverifiable state, do not render it; report the error and\nrecovery instead. After verified changes, tell the user to run\n`/reload-plugins` or restart Claude Code.\n",
         "replace": "## Grok Build install\n\nHook profiles are not active until phase 6. Do not collect a user, project, or local scope, and do not collect a hook mode.\n\nInstall or update `ecc-cursor` from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart Grok Build.\n",
         "note": "The Claude scope-and-hook wizard is not a Grok Build procedure."
+      },
+      {
+        "id": "cfg-drop-other-harnesses",
+        "match": "## Codex: use the native plugin lifecycle\n\nInventory with `codex plugin marketplace list --json` and\n`codex plugin list --available --json`. Codex's native plugin command has no\nClaude-style `user | project | local` selector. Codex native plugins do support\nprovider-specific hooks, but Codex requires explicit trust for them. Let Codex\nshow that trust decision; do not ask the Claude four-profile hook question or\nclaim those profiles map to Codex.\n\nIf the ECC marketplace is missing, add it. Otherwise refresh its snapshot:\n\n```bash\ncodex plugin marketplace add affaan-m/ECC\ncodex plugin marketplace upgrade ecc --json\n```\n\nAsk for one confirmation, then install or idempotently refresh the installed\ncache and verify it:\n\n```bash\ncodex plugin add ecc@ecc --json\ncodex plugin list --json\n```\n\nContinue only when the JSON reports ECC installed and provides its\n`installedPath`. Then render the verified bundle's welcome:\n\nUse only the exact absolute `installedPath` returned by Codex JSON. Reject\ncontrol characters and require the installed version to match\n`ECC_VERSION_PATTERN`. Invoke `node` directly with this argument array; this is\na tool API invocation, not a shell command:\n\n```text\n[\"<installedPath>/scripts/welcome.js\", \"--action\", \"configured\", \"--version\", \"<installed-version>\"]\n```\n\nIf the current harness cannot invoke an executable with a separate argument\narray, skip the welcome. Never construct a shell command from Codex JSON values.\n\nNever claim that Claude's `off | minimal | standard | strict` profiles were\napplied to Codex.\n\n## Kimi: install the project surface\n\nState the capability summary before confirmation: destination\n`./.kimi-code`; `hooks=unsupported` for ECC lifecycle hooks. Do not ask the\nClaude scope or hook-mode questions. Preview first:\n\n```bash\nnpx --yes --package ecc-universal ecc install --profile core --target kimi --dry-run\n```\n\nShow one confirmation for that project destination, then apply the identical\ncommand without `--dry-run`. Verify with:\n\n```bash\nnpx --yes --package ecc-universal ecc doctor --target kimi\n```\n\nOnly after doctor succeeds and the installed instructions and skills remain\ninside `./.kimi-code`, render:\n\n```bash\nnpx --yes --package ecc-universal ecc welcome --action configured\n```\n\nDo not claim that Kimi installed or configured ECC lifecycle hooks.",
+        "replace": "Other harness installers are not part of this plugin.",
+        "note": "Codex and Kimi install procedures are outside this plugin."
       }
     ],
     "laravel-plugin-discovery": [
@@ -1186,6 +1300,12 @@
         "match": "## Companion Claude Code Hook: freeze guard\n\nThe project ships a Claude Code plugin, [`platform-factory-guard`](https://github.com/CYPT71/platform-factory/tree/main/integrations/claude-code), that runs next to ECC's own hooks:\n\n| Event | Trigger | Behavior |\n|-------|---------|----------|\n| `PostToolUse` | `Edit`/`Write`/`MultiEdit` on a dependency manifest | Reminds you to run `pf project freeze` |\n| `PreToolUse` | `Bash` running `pf build\\|publish\\|launch\\|deploy` | Warns when a manifest is newer than the freeze lock; denies if `PF_GUARD_STRICT=1` |\n\nIt never executes `pf`, recognizes project configuration such as `pf.yaml` as well as `.platform-factory/`, ignores the per-user plugin directory as a project marker, and fails open. Disable with `PF_GUARD=off`.\n\nInstall it as a plugin (requires Node.js 18+):\n\n```text\n/plugin marketplace add CYPT71/platform-factory\n/plugin install platform-factory-guard@platform-factory\n```\n",
         "replace": "## Freeze guard\n\nThe upstream freeze guard is not part of this plugin. Hook registration is phase 6 and is not active. After a dependency manifest edit, run `pf project freeze` yourself.\n",
         "note": "Does not install or describe a Grok Build companion hook."
+      },
+      {
+        "id": "pf-description",
+        "match": "and keep its freeze lock in sync with a companion Claude Code hook.",
+        "replace": "The freeze-guard hook is not part of this plugin.",
+        "note": "The description must not promise a companion hook."
       }
     ],
     "loop-design-check": [
@@ -1299,6 +1419,146 @@
         "replace": "Estimate the prompt's token count mentally:\n",
         "note": "The heuristics stay in this skill. The excluded skill is not linked."
       }
+    ],
+    "opensource-pipeline": [
+      {
+        "id": "oss-no-agent-opensource-forker",
+        "match": "Agent(\n  description=\"Fork {PROJECT} for open-source\",\n  subagent_type=\"opensource-forker\",\n  prompt=\"\"\"",
+        "replace": "Task for the ecc-opensource-forker subagent:",
+        "note": "Delegates without an Agent() tool call."
+      },
+      {
+        "id": "oss-no-agent-opensource-sanitizer",
+        "match": "Agent(\n  description=\"Verify {PROJECT} sanitization\",\n  subagent_type=\"opensource-sanitizer\",\n  prompt=\"\"\"",
+        "replace": "Task for the ecc-opensource-sanitizer subagent:",
+        "note": "Delegates without an Agent() tool call."
+      },
+      {
+        "id": "oss-no-agent-opensource-packager",
+        "match": "Agent(\n  description=\"Package {PROJECT} for open-source\",\n  subagent_type=\"opensource-packager\",\n  prompt=\"\"\"",
+        "replace": "Task for the ecc-opensource-packager subagent:",
+        "note": "Delegates without an Agent() tool call."
+      },
+      {
+        "id": "oss-close-prompt",
+        "match": "\"\"\"\n)",
+        "replace": "",
+        "note": "Drops the Agent() call closer. The task text stays."
+      },
+      {
+        "id": "oss-verify-short",
+        "match": "```\nAgent(\n  subagent_type=\"opensource-sanitizer\",\n  prompt=\"Verify sanitization of: {resolved_path}. Run all 7 scan categories and generate SANITIZATION_REPORT.md.\"\n)\n```",
+        "replace": "Delegate to the ecc-opensource-sanitizer subagent: verify sanitization of {resolved_path}, run all 7 scan categories, and write SANITIZATION_REPORT.md.\n\n",
+        "note": "Short verify step has no Agent() call."
+      },
+      {
+        "id": "oss-package-short",
+        "match": "```\nAgent(\n  subagent_type=\"opensource-packager\",\n  prompt=\"Package: {resolved_path} ...\"\n)\n```",
+        "replace": "Delegate to the ecc-opensource-packager subagent to package {resolved_path}.\n\n",
+        "note": "Short package step has no Agent() call."
+      }
+    ],
+    "santa-method": [
+      {
+        "id": "santa-no-agent-spawn",
+        "match": "```python\n# Spawn reviewers in parallel (Claude Code subagents)\nreview_b = Agent(prompt=REVIEWER_PROMPT.format(...), description=\"Santa Reviewer B\")\nreview_c = Agent(prompt=REVIEWER_PROMPT.format(...), description=\"Santa Reviewer C\")\n\n# Both run concurrently — neither sees the other\n```",
+        "replace": "Delegate two reviewers at the same time. Each is a separate subagent and neither sees the other.\n\n",
+        "note": "Does not show an Agent() tool call."
+      },
+      {
+        "id": "santa-no-agent-pattern",
+        "match": "### Pattern A: Claude Code Subagents (Recommended)\n\nSubagents provide true context isolation. Each reviewer is a separate process with no shared state.\n\n```bash\n# In a Claude Code session, use the Agent tool to spawn reviewers\n# Both agents run in parallel for speed\n```\n\n```python\n# Pseudocode for Agent tool invocation\nreviewer_b = Agent(\n    description=\"Santa Review B\",\n    prompt=f\"Review this output for quality...\\n\\nRUBRIC:\\n{rubric}\\n\\nOUTPUT:\\n{output}\"\n)\nreviewer_c = Agent(\n    description=\"Santa Review C\",\n    prompt=f\"Review this output for quality...\\n\\nRUBRIC:\\n{rubric}\\n\\nOUTPUT:\\n{output}\"\n)\n```",
+        "replace": "### Pattern A: Separate subagents (recommended)\n\nSubagents provide true context isolation. Each reviewer is a separate process with no shared state. Delegate both reviewers in this session with the same rubric and output, and do not share one reviewer's notes with the other. There is no Agent() tool parameter to pass.\n\n",
+        "note": "Pattern A does not invent an Agent tool."
+      },
+      {
+        "id": "santa-loop-no-agent",
+        "match": "    review_b = Agent(prompt=REVIEWER_PROMPT.format(output=output, ...))\n    review_c = Agent(prompt=REVIEWER_PROMPT.format(output=output, ...))",
+        "replace": "    # Delegate two fresh reviewer subagents on the fixed output. Neither sees the other.",
+        "note": "The convergence loop does not call Agent()."
+      }
+    ],
+    "plan-canvas": [
+      {
+        "id": "plan-canvas-no-background-flag",
+        "match": "So **run `await` as a background task** when your harness supports one (in\nClaude Code, a Bash call with `run_in_background: true`). It exits the moment\nfeedback arrives and the harness hands you the JSON, which keeps the loop alive\nacross turns instead of dying with the foreground call. A foreground `await`\nworks too, but only until the harness time-limits it.",
+        "replace": "Run `ecc-plan-canvas await` and leave it running until feedback arrives. Grok Build has no `run_in_background` tool parameter. If the turn ends first, queued feedback stays on disk; check it with `ecc-plan-canvas pending`.\n",
+        "note": "run_in_background is a Claude Code tool parameter."
+      },
+      {
+        "id": "plan-canvas-stop-not-active",
+        "match": "- The `stop:plan-canvas-pending` hook blocks your turn from ending while canvas\n  feedback is undelivered, and hands you the messages. If you are reading\n  feedback from that hook, you stopped listening too early.",
+        "replace": "- `stop:plan-canvas-pending` is not active until phase 6. It does not block the turn in this build. Use `ecc-plan-canvas pending` to see queued feedback.",
+        "note": "The stop hook is not registered."
+      }
+    ],
+    "living-docs-governance": [
+      {
+        "id": "living-docs-agents-once",
+        "match": "`AGENTS.md`, `CLAUDE.md`",
+        "replace": "`AGENTS.md`",
+        "note": "CLAUDE.md and AGENTS.md are the same file after the rename."
+      }
+    ],
+    "story-lifecycle": [
+      {
+        "id": "story-agents-once",
+        "match": "`CLAUDE.md`,\n   `AGENTS.md`",
+        "replace": "`AGENTS.md`",
+        "note": "One project guidance file."
+      }
+    ],
+    "docs-governance": [
+      {
+        "id": "docs-map-role",
+        "match": "| `map` | `CLAUDE_MAP.md` |",
+        "replace": "| `map` | `docs/architecture.md` |",
+        "note": "The contract example already uses docs/architecture.md as the map fallback."
+      }
+    ],
+    "agent-self-evaluation": [
+      {
+        "id": "ase-no-hook-link",
+        "match": "- At the end of any session Stop hook (if configured — see the [hook integration guide](references/hook-integration.md))",
+        "replace": "- After a long task, before you hand the result back. A Stop hook does not run this check. Hook registration is phase 6.",
+        "note": "The hook integration note is excluded until phase 6."
+      },
+      {
+        "id": "ase-no-hook-file",
+        "match": "- [Hook integration](references/hook-integration.md) — opt-in Stop and PostToolUse reminders\n",
+        "replace": "",
+        "note": "The reference file is excluded until phase 6."
+      }
+    ],
+    "canary-watch": [
+      {
+        "id": "canary-no-post-hook",
+        "match": "- Hooks: add as a PostToolUse hook on `git push` to auto-check after deploys",
+        "replace": "- After a deploy, run this check yourself. Do not add a PostToolUse hook. Hook registration is phase 6.",
+        "note": "Does not tell the user to install a hook."
+      }
+    ],
+    "verification-loop": [
+      {
+        "id": "verify-no-post-hook",
+        "match": "This skill complements PostToolUse hooks but provides deeper verification.\nHooks catch issues immediately; this skill provides comprehensive review.",
+        "replace": "Run this review yourself. Plugin hooks are not active until phase 6, and this skill does not depend on them.",
+        "note": "Does not present PostToolUse hooks as already catching issues."
+      }
+    ],
+    "inherit-legacy-style": [
+      {
+        "id": "inherit-no-hard-hook",
+        "match": "| **2** Hard hook | Soft hook + `PreToolUse[Write\\|Edit\\|MultiEdit]` Hook in `settings.json` |",
+        "replace": "| **2** Hard hook | Not available until phase 6. Do not add a PreToolUse hook or a settings.json hook block. Use option 1 or 3. |",
+        "note": "The hard option is not a hook the user can install now."
+      },
+      {
+        "id": "inherit-no-ask-tool",
+        "match": "Ask the user for enforcement strength (use `AskUserQuestion`):",
+        "replace": "Ask the user which enforcement strength they want:",
+        "note": "AskUserQuestion is not a Grok Build tool."
+      }
     ]
   },
   "commandOverrides": {
@@ -1366,13 +1626,19 @@
         "match": "This avoids the divergence that happens when `CLAUDE_PLUGIN_ROOT` is unset\nwhile a legacy `~/.claude/skills/continuous-learning-v2/` directory still\nexists (#2037).",
         "replace": "Resolve the plugin root from `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`, then the installed plugin copy.",
         "note": "Drops the legacy Claude skill-directory sentence. The installed copy is the plugin skill."
+      },
+      {
+        "id": "instinct-status-no-hooks-json",
+        "match": "Run the instinct CLI, resolving the active ECC plugin root the same way\n`hooks/hooks.json` and the other slash commands (`/sessions`, `/skill-health`)\ndo — env var → standard install → known plugin roots → plugin cache → fallback.",
+        "replace": "Run the instinct CLI. Resolve the plugin root from `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`. `hooks/hooks.json` is not in this build.",
+        "note": "Does not describe hooks/hooks.json as the root resolver."
       }
     ],
     "hookify": [
       {
         "id": "hookify-create-phase6",
         "match": "For each approved rule, create a file at `.claude/hookify.{name}.local.md`:",
-        "replace": "For each approved rule, create a file at `.cursor/hookify.{name}.local.md`: In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
+        "replace": "For each approved rule, create a file at `.cursor/hookify.{name}.local.md`.\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
       },
       {
@@ -1386,7 +1652,7 @@
       {
         "id": "hookify-list-phase6",
         "match": "1. Find all `.claude/hookify.*.local.md` files",
-        "replace": "1. Find all `.cursor/hookify.*.local.md` files In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
+        "replace": "1. Find all `.cursor/hookify.*.local.md` files.\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
       }
     ],
@@ -1394,7 +1660,7 @@
       {
         "id": "hookify-configure-phase6",
         "match": "1. Find all `.claude/hookify.*.local.md` files",
-        "replace": "1. Find all `.cursor/hookify.*.local.md` files In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
+        "replace": "1. Find all `.cursor/hookify.*.local.md` files.\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
       }
     ],
@@ -1402,7 +1668,7 @@
       {
         "id": "hookify-help-phase6",
         "match": "Files are stored as `.claude/hookify.{name}.local.md`:",
-        "replace": "Files are stored as `.cursor/hookify.{name}.local.md`: In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
+        "replace": "Files are stored as `.cursor/hookify.{name}.local.md`.\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
       },
       {
@@ -1446,6 +1712,44 @@
         "match": "Operator entry point for the formatter quality gate that normally runs as the\n`post:quality-gate` PostToolUse hook (`scripts/hooks/quality-gate.js`).",
         "replace": "Operator entry point for `scripts/hooks/quality-gate.js`. In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "The formatter hook is not registered."
+      },
+      {
+        "id": "quality-gate-no-dispatcher",
+        "match": "Hook wiring enters through the async PostToolUse dispatcher in\n`hooks/hooks.json`. Its internal registry preserves the `post:quality-gate`\nID and the `standard`/`strict` profiles.",
+        "replace": "Hook wiring is phase 6. This build has no `hooks/hooks.json`, no PostToolUse dispatcher, and no `standard` or `strict` hook profiles. Run the script manually with the stdin JSON above.",
+        "note": "The dispatcher and profiles are not in this build."
+      }
+    ],
+    "sessions": [
+      {
+        "id": "sessions-no-cost-tracker",
+        "match": "- For command-center style monitoring, combine `/sessions info`, `git diff --stat`, and the cost metrics emitted by `scripts/hooks/cost-tracker.js`.",
+        "replace": "- For command-center style monitoring, combine `/sessions info` and `git diff --stat`. The cost log is not in this plugin until phase 6.",
+        "note": "cost-tracker.js is excluded until phase 6."
+      }
+    ],
+    "ecc-guide": [
+      {
+        "id": "ecc-guide-no-hooks-json",
+        "match": "- `hooks/README.md` and `hooks/hooks.json` for hook behavior",
+        "replace": "- Hook registration is phase 6. This build does not ship `hooks/hooks.json`.",
+        "note": "The command map does not point at a missing hooks file."
+      }
+    ],
+    "harness-audit": [
+      {
+        "id": "harness-audit-no-hooks-json",
+        "match": "2) [Security Guardrails] Add prompt/tool preflight security guards in hooks/hooks.json. (hooks/hooks.json)",
+        "replace": "2) [Security Guardrails] Plugin hooks are not registered until phase 6. Project hooks, when you add them later, live in `.cursor/hooks.json` or `~/.cursor/hooks.json`.",
+        "note": "The sample action does not point at a missing plugin hooks file."
+      }
+    ],
+    "learn": [
+      {
+        "id": "learn-no-active-hooks",
+        "match": "continuous-learning-v2 is a separate, configurable Stop/PreToolUse/PostToolUse hook-observation and instinct-evolution system (background observer disabled by default) and is not an automatic equivalent of this command.",
+        "replace": "continuous-learning-v2 can evolve instincts when you run its commands. Observation hooks are not active until phase 7 and are not an automatic equivalent of this command.",
+        "note": "Does not present CLv2 hooks as the working system."
       }
     ]
   },
@@ -1469,6 +1773,18 @@
         "match": "- [Claude Code](https://docs.anthropic.com/en/docs/claude-code)",
         "replace": "- [Grok Build](https://docs.grok.com/build)",
         "note": "The reference link is Grok Build documentation."
+      },
+      {
+        "id": "cos-checklist-manual",
+        "match": "This checklist is enforced by a `PostToolUse` hook that blocks completion until all steps are done. The hook intercepts `gmail send` / `conversations_add_message` and injects the checklist as a system reminder.",
+        "replace": "Work through this checklist yourself before moving on. A PostToolUse hook does not enforce it. Hook registration is phase 6 and is not active.",
+        "note": "The checklist is manual until phase 6."
+      },
+      {
+        "id": "cos-hooks-not-enforced",
+        "match": "- **Hooks over prompts for reliability**: LLMs forget instructions ~20% of the time. `PostToolUse` hooks enforce checklists at the tool level — the LLM physically cannot skip them.",
+        "replace": "- **Write the checklist down**: a PostToolUse hook does not enforce it in this build (phase 6). Do not skip the steps because nothing blocks completion.",
+        "note": "Nothing blocks completion until phase 6."
       }
     ],
     "opensource-packager": [
@@ -1507,6 +1823,28 @@
         "match": ".claude/settings.json\nsessions/",
         "replace": ".cursor/mcp.json\n.cursor/hooks.json\nsessions/\n\nFiles under ~/.cursor/ecc are live agent state outside the project tree. They are not copied into the public copy.\n\nDo not exclude .cursor/rules.",
         "note": "FAIL list does not include ~/.cursor/ecc. Those files are not part of the public copy. MCP and hooks stay."
+      }
+    ],
+    "vue-reviewer": [
+      {
+        "id": "vue-no-hooks-rule",
+        "match": "`rules/vue/coding-style.md`, `rules/vue/hooks.md`, `rules/vue/patterns.md`",
+        "replace": "`rules/vue/coding-style.md`, `rules/vue/patterns.md`",
+        "note": "vue/hooks.md is excluded until phase 6."
+      }
+    ],
+    "harness-optimizer": [
+      {
+        "id": "harness-no-post-hook",
+        "match": "Action: Define a Regression Eval for the existing hook tests, move the slow check to an async PostToolUse hook, then re-run the audit and `node tests/run-all.js`.",
+        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run the audit and `node tests/run-all.js`.",
+        "note": "The example does not tell the user to install a hook."
+      },
+      {
+        "id": "harness-example-title",
+        "match": "### Example: Slow PreToolUse hook flagged by the audit\n\nInput: `node scripts/harness-audit.js repo --format json` reports a PreToolUse hook exceeding the 200ms budget.",
+        "replace": "### Example: Slow check flagged by the audit\n\nInput: `node scripts/harness-audit.js repo --format json` reports a slow check. Plugin hooks are not registered until phase 6.",
+        "note": "The example does not describe a live PreToolUse hook."
       }
     ]
   },
@@ -1985,6 +2323,126 @@
       "match": "// Same rule as Claude Code: every non-alphanumeric character becomes '-'.",
       "replace": "// Replace every non-alphanumeric character with '-'. This is not a Grok Build path rule.",
       "note": "The encoder is local to this script."
+    },
+    {
+      "id": "clv-detect-project-dir",
+      "file": "skills/continuous-learning-v2/scripts/detect-project.sh",
+      "match": "CLAUDE_PROJECT_DIR",
+      "replace": "CURSOR_PROJECT_DIR",
+      "note": "CURSOR_PROJECT_DIR is the documented workspace root."
+    },
+    {
+      "id": "clv-instinct-project-dir",
+      "file": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "match": "CLAUDE_PROJECT_DIR",
+      "replace": "CURSOR_PROJECT_DIR",
+      "note": "Same detection order as detect-project.sh."
+    },
+    {
+      "id": "clv-test-project-dir",
+      "file": "skills/continuous-learning-v2/scripts/test_parse_instinct.py",
+      "match": "CLAUDE_PROJECT_DIR",
+      "replace": "CURSOR_PROJECT_DIR",
+      "note": "Bundled tests follow the rewritten detector."
+    },
+    {
+      "id": "observe-inactive-phase7",
+      "file": "skills/continuous-learning-v2/hooks/observe.sh",
+      "match": "#!/usr/bin/env bash",
+      "replaceEntireFile": true,
+      "replace": "#!/usr/bin/env bash\n# Observation is not active until phase 7. This plugin does not register hooks.\necho \"continuous-learning-v2 observation is not active until phase 7\" >&2\nexit 0\n",
+      "note": "The hook script must not read CLAUDE_* or record observations."
+    },
+    {
+      "id": "agent-home-no-claude-project-dir",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "    process.env.CURSOR_PROJECT_DIR,\n    process.env.CLAUDE_PROJECT_DIR,\n    process.cwd(),",
+      "replace": "    process.env.CURSOR_PROJECT_DIR,\n    process.cwd(),",
+      "note": "Project dir is CURSOR_PROJECT_DIR, then the working directory."
+    },
+    {
+      "id": "agent-home-rename-default-dir",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "DEFAULT_CLAUDE_DIR_NAME",
+      "replace": "DEFAULT_CURSOR_DIR_NAME",
+      "note": "The constant name no longer says CLAUDE_. The value is already .cursor."
+    },
+    {
+      "id": "agent-home-warning",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "within the default Cursor or Claude data directories. Use ",
+      "replace": "within the default Cursor data directory. Use ",
+      "note": "The warning does not name a Claude data directory."
+    },
+    {
+      "id": "utils-no-claude-session",
+      "file": "scripts/lib/utils.js",
+      "match": " * Get short session ID from CLAUDE_SESSION_ID environment variable\n * Returns last 8 characters, falls back to a sanitized project name then 'default'.\n */\nfunction getSessionIdShort(fallback = 'default') {\n  const sessionId = process.env.CLAUDE_SESSION_ID;",
+      "replace": " * Get short session ID from ECC_SESSION_ID when set.\n * Returns last 8 characters, falls back to a sanitized project name then 'default'.\n */\nfunction getSessionIdShort(fallback = 'default') {\n  const sessionId = process.env.ECC_SESSION_ID;",
+      "note": "No Claude session variable. ECC_SESSION_ID is the plugin's own name."
+    },
+    {
+      "id": "bridge-no-claude-session",
+      "file": "scripts/lib/session-bridge.js",
+      "match": "const raw = process.env.ECC_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';",
+      "replace": "const raw = process.env.ECC_SESSION_ID || '';",
+      "note": "Session id comes only from ECC_SESSION_ID."
+    },
+    {
+      "id": "bridge-no-post-writers",
+      "file": "scripts/lib/session-bridge.js",
+      "match": " * writers (e.g. PostToolUse `ecc-metrics-bridge` and the background\n * `ecc-statusline`, both writing to the same session bridge) do not\n",
+      "replace": " * writers do not\n",
+      "note": "The comment does not name a PostToolUse writer."
+    },
+    {
+      "id": "bridge-no-post-race",
+      "file": "scripts/lib/session-bridge.js",
+      "match": " * window that fires reliably under our PostToolUse + statusline concurrency.\n",
+      "replace": " * window on Windows when two processes rename the same target.\n",
+      "note": "The comment does not describe PostToolUse concurrency."
+    },
+    {
+      "id": "provenance-no-claude-session",
+      "file": "skills/taste-application/scripts/tasteforge/provenance.py",
+      "match": "CLAUDE_SESSION_ID",
+      "replace": "REDACTED_SESSION_ID",
+      "note": "The constant is a redacted placeholder, not a Claude env var."
+    },
+    {
+      "id": "docs-map-default",
+      "file": "skills/docs-governance/scripts/audit-docs.py",
+      "match": "\"map\": \"CLAUDE_MAP.md\"",
+      "replace": "\"map\": \"docs/architecture.md\"",
+      "note": "Same fallback as the role contract example."
+    },
+    {
+      "id": "audit-no-hooks-read",
+      "file": "scripts/harness-audit.js",
+      "match": "  const hooksJson = safeRead(rootDir, 'hooks/hooks.json');\n",
+      "replace": "",
+      "note": "The audit does not read a Claude hooks file."
+    },
+    {
+      "id": "audit-no-create-hooks",
+      "file": "scripts/harness-audit.js",
+      "match": "path: 'hooks/hooks.json',\n      description: 'Hook configuration file exists',\n      pass: fileExists(rootDir, 'hooks/hooks.json'),\n      fix: 'Create hooks/hooks.json and define baseline hook events.',",
+      "replace": "path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "The audit does not tell the user to create a Claude hooks file."
+    },
+    {
+      "id": "audit-no-pretool-fix",
+      "file": "scripts/harness-audit.js",
+      "match": "path: 'hooks/hooks.json',\n      description: 'Hooks include prompt submission guardrail event references',\n      pass: hooksJson.includes('beforeSubmitPrompt') || hooksJson.includes('PreToolUse'),\n      fix: 'Add prompt/tool preflight security guards in hooks/hooks.json.',",
+      "replace": "path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not add hook guards. Plugin hook registration is phase 6.',",
+      "note": "The check does not look for a Claude PreToolUse event."
+    },
+    {
+      "id": "quality-not-pretool-header",
+      "file": "scripts/hooks/pre-bash-commit-quality.js",
+      "match": " * PreToolUse Hook: Pre-commit Quality Check",
+      "replace": " * Manual pre-commit quality check. Hook registration is phase 6. This file is not a registered hook.",
+      "note": "The script can be run by hand. It is not an active PreToolUse hook."
     }
   ],
   "ruleOverrides": {
@@ -2016,6 +2474,14 @@
         "match": "This file extends [common/performance.md](common-performance.mdc) with web-specific performance content.",
         "replace": "Common performance notes are not in this plugin until phase 5.1. The web notes below stand on their own.",
         "note": "Does not link to the excluded common-performance rule."
+      }
+    ],
+    "kotlin-coding-style": [
+      {
+        "id": "kotlin-no-hooks-rule",
+        "match": "- Auto-formatting via **ktfmt** or **ktlint** (configured in `kotlin-hooks.md`)",
+        "replace": "- Auto-formatting via **ktfmt** or **ktlint**",
+        "note": "kotlin-hooks.mdc is excluded until phase 6."
       }
     ]
   }

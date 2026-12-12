@@ -331,12 +331,15 @@ function rewriteUnshippedCommandScripts(content) {
 
 function rewriteCostReportProse(content) {
   if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
-  const explained = '`~/.cursor/ecc/metrics/costs.jsonl` after `stop:cost-tracker` is registered in phase 6. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`';
+  const pathText = '`~/.cursor/ecc/metrics/costs.jsonl`';
+  const note = 'The file appears after `stop:cost-tracker` is registered in phase 6. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`.';
   return content
     .split('to\n`~/.claude/metrics/costs.jsonl`.')
-    .join(`to ${explained}.`)
+    .join(`to ${pathText}.\n${note}`)
     .split('Check that `~/.claude/metrics/costs.jsonl` exists.')
-    .join(`Check that ${explained} exists.`);
+    .join(`Check that ${pathText} exists. ${note}`)
+    .split('Enable the stop:cost-tracker hook and finish a session first.')
+    .join('The cost log is not written until phase 6.');
 }
 
 const ARGV_NOTE = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';

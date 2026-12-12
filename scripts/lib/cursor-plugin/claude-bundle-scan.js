@@ -3,12 +3,18 @@
 /**
  * Bundle gate for Claude paths, Claude Code instructions, and headless CLIs.
  *
- * A hit is any `.claude` substring — including before `}`, a quote, end of
- * line, `.json`, and `~/.claude.json` — the instruction markers `Claude Code`,
- * `CLAUDE.md`, `CLAUDE_CONFIG_DIR`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_SKILL_DIR`,
- * and `CLAUDE_PACKAGE_MANAGER`, or `claude` followed by whitespace (a CLI
- * invocation, including inside a longer token such as `continuous-claude`).
- * Those path and product markers are matched without case, so `~/.CLAUDE`,
+ * A hit is any `.claude` path — including before `}`, a quote, end of
+ * line, `.json`, and `~/.claude.json`, and `.claude/` or `.CLAUDE/` no matter
+ * what character precedes the dot (`foo.CLAUDE/bar` is a path). The only
+ * property access that is not a path is the exact `env.CLAUDE_<NAME>` form.
+ * Instruction markers are `Claude Code` and `CLAUDE.md`. The env names
+ * `CLAUDE_CONFIG_DIR`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_SKILL_DIR`, and
+ * `CLAUDE_PACKAGE_MANAGER` match in any case (`$claude_config_dir` is a hit)
+ * after exact `env.CLAUDE_<NAME>` accesses are removed. `claude` followed by
+ * whitespace is a CLI invocation, including inside a longer token such as
+ * `continuous-claude`. `Claude agents`, `Claude --model`, `Grok agents`, and
+ * `Grok --model` are hits; other prose that merely starts with `Claude ` is not.
+ * Path and product markers are matched without case, so `~/.CLAUDE`,
  * `CLAUDE CODE`, `claude.md`, `Claude subprocesses`, and `Continuous Claude`
  * are hits. Headless forms are also hits: `grok -p`, `grok --model`,
  * `grok --print`, `grok agents`, `Claude -p`, `Grok -p`, a `--print` flag,
@@ -28,11 +34,14 @@ const LITERAL_MARKERS = [
   '.claude',
   'Claude Code',
   'CLAUDE.md',
+  '~/.claude.json',
+];
+
+const ENV_MARKERS = [
   'CLAUDE_CONFIG_DIR',
   'CLAUDE_PLUGIN_ROOT',
   'CLAUDE_SKILL_DIR',
   'CLAUDE_PACKAGE_MANAGER',
-  '~/.claude.json',
 ];
 
 const MARKERS = LITERAL_MARKERS;
@@ -56,14 +65,27 @@ function lineHasClaudeCli(line) {
 }
 
 function lineHasGrokCli(line) {
-  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+(?:-p\b|--print\b|--model\b|agents\b)/.test(line)) return true;
-  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+--[A-Za-z0-9]/.test(line)) return true;
-  if (/ExecStart=[^\n]*\bgrok\b/.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+(?:-p\b|--print\b|--model\b|agents\b)/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+--[A-Za-z0-9]/i.test(line)) return true;
+  if (/ExecStart=[^\n]*\bgrok\b/i.test(line)) return true;
   return false;
 }
 
+function lineHasDotClaudePath(line) {
+  if (/\.claude(?=\/|\\)/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])\.claude(?=\.json\b|[^A-Za-z0-9_/\\]|$)/i.test(line)) return true;
+  return false;
+}
+
+function lineHasEnvMarker(line) {
+  const stripped = line.replace(/\benv\.CLAUDE_[A-Za-z0-9_]+\b/g, '');
+  return ENV_MARKERS.some(name => new RegExp(`(?:^|[^A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'i').test(stripped));
+}
+
 function lineHasCaseFoldMarker(line) {
-  if (/(?:^|[^A-Za-z0-9_])\.claude(?=\/|\\|\.json\b|[^A-Za-z0-9_]|$)/i.test(line)) return true;
+  if (lineHasDotClaudePath(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude[ \t]+agents\b/i.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])claude[ \t]+--[A-Za-z0-9]/i.test(line)) return true;
   if (/(?:^|[^A-Za-z0-9_])claude code\b/i.test(line)) return true;
   if (/(?:^|[^A-Za-z0-9_])claude\.md\b/i.test(line)) return true;
   if (/(?:^|[^A-Za-z0-9_])claude subprocesses\b/i.test(line)) return true;
@@ -103,6 +125,7 @@ function lineHasLiteralMarker(line) {
 
 function lineHasMarker(line) {
   return lineHasLiteralMarker(line)
+    || lineHasEnvMarker(line)
     || lineHasCaseFoldMarker(line)
     || lineHasClaudeCli(line)
     || lineHasGrokCli(line)

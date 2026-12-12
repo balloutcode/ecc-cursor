@@ -74,9 +74,9 @@ function runTests() {
   });
 
   // 1. every built rule has valid Cursor frontmatter
-  t('120 rules, all with description + alwaysApply, globs iff not alwaysApply', () => {
+  t('99 rules, all with description + alwaysApply, globs iff not alwaysApply', () => {
     const files = listBuiltRules();
-    assert.strictEqual(files.length, 120, `expected 120 rules, got ${files.length}`);
+    assert.strictEqual(files.length, 99, `expected 99 rules, got ${files.length}`);
     for (const f of files) {
       const content = fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8');
       const fm = T.splitFrontmatter(content).frontmatter;
@@ -123,12 +123,24 @@ function runTests() {
   });
 
   // 4. native .cursor/rules copies are used verbatim (frontmatter match)
-  t('native .cursor/rules copies are used except excluded common-performance', () => {
+  t('native .cursor/rules copies are used except excluded common-performance and hook rules', () => {
     const native = R.listNativeRules(REPO_ROOT);
+    const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
+    const excludedFlats = new Set();
+    for (const key of Object.keys(exclusions.rules || {})) {
+      const parts = key.split('/');
+      if (parts[0] !== 'rules' || parts.length < 3) continue;
+      excludedFlats.add(`${parts[1]}-${parts.slice(2).join('-').replace(/\.md$/, '')}`);
+    }
     assert.strictEqual(native.size, 39, `expected 39 native rules, found ${native.size}`);
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', 'common-performance.mdc')));
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', 'common-hooks.mdc')));
+    assert.ok(fs.existsSync(path.join(OUT_ROOT, 'rules', 'react-hooks.mdc')), 'react-hooks is React hooks, not harness hooks');
     for (const [name, absPath] of native) {
-      if (name === 'common-performance') continue;
+      if (excludedFlats.has(name)) {
+        assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', `${name}.mdc`)), `excluded native rule shipped: ${name}`);
+        continue;
+      }
       const builtPath = path.join(OUT_ROOT, 'rules', `${name}.mdc`);
       assert.ok(fs.existsSync(builtPath), `native rule missing in build: ${name}`);
       const nativeFm = T.splitFrontmatter(fs.readFileSync(absPath, 'utf8')).frontmatter;
@@ -138,12 +150,12 @@ function runTests() {
   });
 
   // 5. alwaysApply: true exactly on the 10 common rules (PLAN.md section 2)
-  t('alwaysApply: true on exactly the 9 shipped common rules', () => {
+  t('alwaysApply: true on exactly the 8 shipped common rules', () => {
     const always = listBuiltRules().filter(f => {
       const fm = T.splitFrontmatter(fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8')).frontmatter;
       return T.getFrontmatterField(fm, 'alwaysApply') === 'true';
     });
-    assert.strictEqual(always.length, 9, `expected 9, got ${always.length}: ${always.join(', ')}`);
+    assert.strictEqual(always.length, 8, `expected 8, got ${always.length}: ${always.join(', ')}`);
     for (const f of always) assert.ok(f.startsWith('common-'), `${f} not a common rule`);
   });
 

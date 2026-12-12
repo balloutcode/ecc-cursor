@@ -244,16 +244,16 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 109 commands, 11 collisions, 12 shims, 10 replaced bodies, 15 argument hints', () => {
+  t('report: 108 commands, 11 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
     assert.strictEqual(report.phase, 5);
-    assert.strictEqual(report.counts.commands.total, 109);
-    assert.strictEqual(report.counts.commands.upstream, 97);
+    assert.strictEqual(report.counts.commands.total, 108);
+    assert.strictEqual(report.counts.commands.upstream, 96);
     assert.strictEqual(report.counts.commands.overrides, 12);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.from), COLLISIONS);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.to), COLLISIONS.map(name => `ecc-${name}`));
     assert.deepStrictEqual(report.commands.legacyShims, SHIMS);
     assert.deepStrictEqual(report.commands.bodiesReplaced, BODY_REPLACEMENTS);
-    assert.strictEqual(report.commands.argumentHintsFolded, 15);
+    assert.strictEqual(report.commands.argumentHintsFolded, 14);
     assert.ok(report.commands.argumentsRewritten > 0, 'no $ARGUMENTS rewrites');
     assert.ok(report.commands.pathRewrites > 0, 'no path rewrites');
     assert.ok(report.commands.agentRefsRenamed > 0, 'no agent refs');
@@ -424,8 +424,9 @@ function runTests() {
     const orchestrate = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'plan-orchestrate', 'SKILL.md'), 'utf8');
     const tdd = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'tdd-workflow', 'SKILL.md'), 'utf8');
     assert.ok(prompt.includes('ecc-planner, ecc-tdd-guide, ecc-code-reviewer'), 'prompt-optimizer table not rewritten');
-    assert.ok(!pipeline.includes('subagent_type="opensource-forker"'), 'bare subagent_type survived');
-    assert.ok(pipeline.includes('subagent_type="ecc-opensource-forker"'));
+    assert.ok(!pipeline.includes('subagent_type='), 'Agent(subagent_type=...) survived');
+    assert.ok(!pipeline.includes('Agent('), 'Agent() tool call survived');
+    assert.ok(pipeline.includes('ecc-opensource-forker'));
     assert.ok(brown.includes('ecc-planner (scope the row)'));
     assert.ok(orch.includes('ecc-security-reviewer'));
     assert.ok(orchestrate.includes('ecc-tdd-guide') && orchestrate.includes('ecc-python-reviewer'));
@@ -464,11 +465,9 @@ function runTests() {
     assert.ok(learn.includes('`.cursor/skills/<pattern-name>/SKILL.md` in current project'), 'learn-eval project skills path');
     assert.ok(created.includes('`.cursor/skills/`'), 'skill-create project root');
     assert.ok(!learn.includes('.ecc/skills/') && !created.includes('.ecc/skills/'), 'project skills became .ecc/skills');
-    const cost = read('cost-report');
-    assert.ok(cost.includes('resolveAgentDataHome'), 'cost-report snippet does not call resolveAgentDataHome');
-    assert.ok(cost.includes('/scripts/lib/agent-data-home'), 'cost-report snippet does not load the bundled resolver');
-    assert.ok(!cost.includes('".cursor","ecc"'), 'cost-report snippet still hardcodes the Cursor data directory');
-    assert.ok(!cost.includes('".claude"'), 'cost-report snippet still joins .claude');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'hooks', 'cost-tracker.js')), 'cost-tracker.js is excluded until phase 6');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', 'cost-tracking')), 'cost-tracking is excluded until phase 6');
     const quoted = /['"]\.claude['"]/;
     const slashCollision = /(?:^|[\s`"(])\/(?:plan-canvas|ecc-guide)(?![\w-])/m;
     for (const file of walkMd(commandsDir)) {
@@ -512,12 +511,8 @@ function runTests() {
     const loopScript = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'loop-status.js'), 'utf8');
     assert.ok(loopScript.includes("path.join(getClaudeDir(), 'projects')"), 'bundled loop-status does not call getClaudeDir()');
     assert.ok(!loopScript.includes("'.claude'"), 'bundled loop-status still joins .claude');
-    const cost = read('cost-report');
-    assert.ok(cost.includes('~/.cursor/ecc/metrics/costs.jsonl'), 'cost-report prose does not name the Cursor cost log');
-    assert.ok(cost.includes('phase 6') && cost.includes('ECC_AGENT_DATA_HOME') && cost.includes('~/.cursor/ecc'), 'cost-report prose does not describe resolveAgentDataHome');
-    assert.ok(!cost.includes('~/.claude') && !cost.includes('legacy config directory'), 'cost-report still names a legacy directory');
-    assert.ok(cost.includes('resolveAgentDataHome()'), 'cost-report snippet does not call the bundled resolver');
-    assert.ok(!cost.includes('<ECC_AGENT_DATA_HOME>'), 'cost-report prose still uses an angle-bracket path');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
+    assert.ok(!read('sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');

@@ -243,10 +243,16 @@ function collectSkills(skillSet, exclusions, skillTransform, codeRewriter) {
   // in sets (their sizes are read by the report after the write loop)
   const changedSkills = new Set();
   const pathSkills = new Set();
+  const excludedFiles = (exclusions && exclusions.files) || {};
   for (const name of included) {
     const skillDir = path.join(REPO_ROOT, 'skills', name);
     for (const rel of listFilesRecursive(skillDir)) {
       if (rel.split('/').includes('__pycache__') || rel.endsWith('.pyc')) continue;
+      const repoRel = `skills/${name}/${rel.split('\\').join('/')}`;
+      if (excludedFiles[repoRel]) {
+        skipped.push({ path: repoRel, reason: excludedFiles[repoRel] });
+        continue;
+      }
       const isMarkdown = rel.endsWith('.md');
       const isCode = Boolean(codeRewriter) && S.isSkillCodeRel(rel);
       let rendered = null;
@@ -568,6 +574,25 @@ function finishBuild(report, out = console) {
   return 0;
 }
 
+function packageEntryExists(entry, present) {
+  const norm = String(entry).replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!norm || norm.split('/').includes('..')) return false;
+  if (present.has(norm)) return true;
+  const prefix = `${norm}/`;
+  for (const rel of present) {
+    if (rel.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+function filterPackageJsonToBundle(text, present) {
+  const pkg = JSON.parse(text);
+  if (Array.isArray(pkg.files)) {
+    pkg.files = pkg.files.filter(entry => packageEntryExists(entry, present));
+  }
+  return `${JSON.stringify(pkg, null, 2)}\n`;
+}
+
 function sanitizeBundledPackageJson(text, exclusions) {
   const pkg = JSON.parse(text);
   const skillNames = Object.keys((exclusions && exclusions.skills) || {});
@@ -824,6 +849,16 @@ function build() {
   const allOps = [...rules.ops, ...agents.ops, ...skills.ops, ...contexts.ops, ...commands.ops, ...hooks.ops, ...scripts.ops, ...staticOps]
     .sort((a, b) => a.destRel.localeCompare(b.destRel));
 
+  const present = new Set(allOps.map(op => T.toPosix(op.destRel)));
+  present.add('.cursor-plugin/plugin.json');
+  if (hooks.hooksJson) present.add('hooks/hooks.json');
+  if (mcpJson) present.add('mcp.json');
+  for (const op of allOps) {
+    if (T.toPosix(op.destRel) !== 'package.json' || typeof op.transform !== 'function') continue;
+    const inner = op.transform;
+    op.transform = () => filterPackageJsonToBundle(inner(), present);
+  }
+
   // Replace the bundle so a previous hooks/hooks.json cannot survive an empty entries map.
   fs.rmSync(OUT_ROOT, { recursive: true, force: true });
   fs.mkdirSync(OUT_ROOT, { recursive: true });
@@ -986,6 +1021,8 @@ module.exports = {
   claudeScanExitCode,
   finishBuild,
   sanitizeBundledPackageJson,
+  filterPackageJsonToBundle,
+  packageEntryExists,
   OUT_ROOT,
   REPORT_PATH,
   REPO_ROOT,
