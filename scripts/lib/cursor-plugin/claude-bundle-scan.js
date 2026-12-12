@@ -29,6 +29,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { lineHasBashToolName } = require('./tool-map');
 
 const LITERAL_MARKERS = [
   '.claude',
@@ -145,14 +146,17 @@ function textHasMultilineVariableCli(text) {
 }
 
 /**
- * Bare word Claude/claude/CLAUDE. A preceding `.` or `-` binds the token
- * (`.claude` paths, `claude-sonnet`, `everything-claude-code`), so those stay
- * on the path gate or out of this warning. `_` is a word character, so
- * `CLAUDE_PROJECT_DIR` is not this warning.
+ * Bare word Claude/claude/CLAUDE. A preceding `.` still binds `.claude` paths.
+ * A hyphen is not a boundary: `Claude-style`, `non-Claude`, `claude-project`,
+ * and `claude-in-chrome` are the word. A following dot is not a hostname
+ * exception: `claude.dev` and `Claude.The` are the word. Known foreign ids
+ * stay on the word allowlist as an exact substring and count, not as a
+ * general hyphen or dot exception. `_` and other word characters still bind,
+ * so `CLAUDE_PROJECT_DIR`, `getClaudeDir`, `ClaudeBot`, and `claude_session`
+ * are not this warning.
  */
 function lineHasBareClaudeWord(line) {
-  // A following dot-plus-letter is a hostname (claude.ai, claude.dev), not the word.
-  return /(?<![\w.-])claude(?![\w-]|\.[A-Za-z])/i.test(String(line));
+  return /(?<![\w.])claude(?![\w])/i.test(String(line));
 }
 
 /** Remove every allowlisted substring. A second path on the same line stays. */
@@ -208,6 +212,9 @@ function scanClaudeBundle(root, allowlist) {
         if (lineHasBareClaudeWord(residual)) {
           warnings.push(`bare-claude: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
         }
+      }
+      if (lineHasBashToolName(line)) {
+        warnings.push(`bash-tool: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
       }
     });
     if (textHasMultilineVariableCli(text)) {
@@ -274,6 +281,7 @@ module.exports = {
   lineHasClaudeBinary,
   lineHasMarker,
   lineHasBareClaudeWord,
+  lineHasBashToolName,
   textHasSplitHeadless,
   textHasMultilineVariableCli,
   stripAllowlisted,

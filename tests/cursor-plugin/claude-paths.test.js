@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { scanClaudeBundle, walkBundleFiles, lineHasMarker, lineHasBareClaudeWord } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const { scanClaudeBundle, walkBundleFiles, lineHasMarker, lineHasBareClaudeWord, lineHasBashToolName } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 const { claudeScanExitCode } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -71,9 +71,35 @@ function runTests() {
     assert.strictEqual(lineHasBareClaudeWord('Ask Claude to review the diff.'), true);
     assert.strictEqual(lineHasBareClaudeWord('CLAUDE_PROJECT_DIR is set'), false);
     assert.strictEqual(lineHasBareClaudeWord('read ~/.claude/homunculus'), false);
-    assert.strictEqual(lineHasBareClaudeWord('model claude-sonnet'), false);
-    assert.strictEqual(lineHasBareClaudeWord('https://claude.dev/blog'), false);
+    assert.strictEqual(lineHasBareClaudeWord('model claude-sonnet'), true);
+    assert.strictEqual(lineHasBareClaudeWord('https://claude.dev/blog'), true);
+    assert.strictEqual(lineHasBareClaudeWord('Claude-style'), true);
+    assert.strictEqual(lineHasBareClaudeWord('non-Claude'), true);
+    assert.strictEqual(lineHasBareClaudeWord('claude-project'), true);
+    assert.strictEqual(lineHasBareClaudeWord('claude-in-chrome'), true);
+    assert.strictEqual(lineHasBareClaudeWord('Claude.The next'), true);
+    assert.strictEqual(lineHasBareClaudeWord('getClaudeDir()'), false);
+    assert.strictEqual(lineHasBareClaudeWord('ClaudeBot'), false);
+    assert.strictEqual(lineHasBareClaudeWord('claude_session'), false);
     assert.strictEqual(lineHasBareClaudeWord('Ask Claude.'), true);
+    assert.strictEqual(lineHasBashToolName('The `Bash` tool is granted'), true);
+    assert.strictEqual(lineHasBashToolName('Read, Write, Edit, Bash, Grep, and Glob tools'), true);
+    assert.strictEqual(lineHasBashToolName("tool.name === 'Bash'"), true);
+    assert.strictEqual(lineHasBashToolName('Use Bash only for read-only inspection'), true);
+    assert.strictEqual(lineHasBashToolName('triggers on Bash tool use'), true);
+    assert.strictEqual(lineHasBashToolName('### Bash Tool Constraints'), true);
+    assert.strictEqual(lineHasBashToolName('any Bash command that attempts a write'), true);
+    assert.strictEqual(lineHasBashToolName('adjusts the stale Bash'), true);
+    assert.strictEqual(lineHasBashToolName('When Bash is necessary, quote the data'), true);
+    assert.strictEqual(lineHasBashToolName('one Bash invocation'), true);
+    assert.strictEqual(lineHasBashToolName('The shell scripts require Bash, Node.js, and jq'), false);
+    assert.strictEqual(lineHasBashToolName('Always expand ~ as $HOME in Bash calls.'), false);
+    assert.strictEqual(lineHasBashToolName('Windows/Git-Bash detection'), false);
+    assert.strictEqual(lineHasBashToolName('Git Bash / MSYS2'), false);
+    assert.strictEqual(lineHasBashToolName('```bash'), false);
+    assert.strictEqual(lineHasBashToolName('as Bash decodes them'), false);
+    assert.strictEqual(lineHasBashToolName('Bash 3.2 joins words the same way'), false);
+    assert.strictEqual(lineHasBashToolName('lowercase bash scripts'), false);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-claude-'));
     try {
       fs.writeFileSync(path.join(dir, 'note.md'), 'Ask Claude to review the diff.\n');
@@ -84,10 +110,34 @@ function runTests() {
     }
     const bare = scan.warnings.filter(warning => warning.startsWith('bare-claude:'));
     assert.deepStrictEqual(bare, [], bare.join('\n'));
+    const bashHits = scan.warnings.filter(warning => warning.startsWith('bash-tool:'));
+    assert.deepStrictEqual(bashHits, [], bashHits.join('\n'));
     assert.ok(allowlist.words && allowlist.words.length > 0, 'word allowlist is empty');
     for (const entry of allowlist.words) {
-      assert.ok(entry.path.startsWith('skills/ecc-contribution-review/'), entry.path);
       assert.ok(lineHasBareClaudeWord(entry.contains), entry.contains);
+      assert.strictEqual(typeof entry.count, 'number');
+      assert.ok(!/^claude$/i.test(entry.contains), entry.contains);
+    }
+    const bashDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bash-tool-'));
+    try {
+      fs.writeFileSync(path.join(bashDir, 'note.md'), 'The `Bash` tool is granted.\nGit Bash / MSYS2 stays.\n');
+      const bashScan = scanClaudeBundle(bashDir, { version: 1, entries: [], words: [] });
+      assert.ok(bashScan.warnings.some(warning => warning.startsWith('bash-tool:')), bashScan.warnings.join('\n'));
+      assert.strictEqual(bashScan.warnings.filter(warning => warning.startsWith('bash-tool:')).length, 1);
+    } finally {
+      fs.rmSync(bashDir, { recursive: true, force: true });
+    }
+    const residualDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-residual-'));
+    try {
+      fs.writeFileSync(path.join(residualDir, 'note.md'), 'See claude-project and Ask Claude.\n');
+      const residual = scanClaudeBundle(residualDir, {
+        version: 1,
+        entries: [],
+        words: [{ path: 'note.md', contains: 'claude-project', count: 1 }],
+      });
+      assert.ok(residual.warnings.some(warning => warning.includes('Ask Claude')), residual.warnings.join('\n'));
+    } finally {
+      fs.rmSync(residualDir, { recursive: true, force: true });
     }
   });
 

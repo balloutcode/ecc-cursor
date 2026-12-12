@@ -77,9 +77,58 @@ function neutralizeMcpRefs(content) {
   return content.replace(/`?mcp__([a-z0-9-]+)__([a-z0-9_-]+)`?/gi, (m, server, tool) => `\`${tool}\` (\`${server}\` MCP)`);
 }
 
+const BASH_TOOL_NEIGHBOR = 'Grep|Glob|Read|Write|Edit|PowerShell|MultiEdit|NotebookEdit|Task|WebFetch|WebSearch|LS';
+
+/**
+ * Capital-B `Bash` as the Claude tool name. Git Bash, lowercase bash
+ * (scripts, ```bash fences, /bin/bash), and shell-grammar comments
+ * ("Bash expands", "Bash 3.2") are not this warning.
+ */
+function lineHasBashToolName(line) {
+  const text = String(line).replace(/\bGit Bash\b/g, '');
+  if (!/\bBash\b/.test(text)) return false;
+  if (/`Bash`/.test(text)) return true;
+  if (/\bBash [Tt]ool\b/.test(text)) return true;
+  if (new RegExp(`\\bBash\\s*,\\s*(?:${BASH_TOOL_NEIGHBOR})\\b`).test(text)) return true;
+  if (new RegExp(`\\b(?:${BASH_TOOL_NEIGHBOR})\\s*,\\s*Bash\\b`).test(text)) return true;
+  if (/(?:tool\.name|tool_name)\s*===?\s*['"]Bash['"]/.test(text)) return true;
+  if (/['"]tool['"]\s*:\s*['"]Bash['"]/.test(text)) return true;
+  if (/\bUse Bash only\b/.test(text)) return true;
+  if (/\bBash must stay\b/.test(text)) return true;
+  if (/\btriggers on Bash\b/.test(text)) return true;
+  if (/\bpending Bash\b/.test(text)) return true;
+  if (/\bBash waits\b/.test(text)) return true;
+  if (/\bBash result\b/.test(text)) return true;
+  if (/\bover Bash\b/.test(text)) return true;
+  if (/\bvia Bash\b/.test(text)) return true;
+  if (/\bBash cat\b/.test(text)) return true;
+  if (/\bMatch Bash command\b/.test(text)) return true;
+  if (/\bBash commands\b/.test(text)) return true;
+  if (/\bmatching Bash\b/.test(text)) return true;
+  if (/\bBash for\b/.test(text)) return true;
+  if (/\btool=Bash\b/.test(text)) return true;
+  if (/\bBash command that\b/.test(text)) return true;
+  if (/\bstale Bash\b/.test(text)) return true;
+  if (/\bWhen Bash is\b/.test(text)) return true;
+  if (/\bBash gate\b/.test(text)) return true;
+  if (/\bBash access\b/.test(text)) return true;
+  if (/\bBash invocation\b/.test(text)) return true;
+  return false;
+}
+
+/** Replace a tool-name Bash on this line with Shell. Git Bash stays. */
+function rewriteBashToolLine(line) {
+  if (!lineHasBashToolName(line)) return String(line);
+  const token = '\u0000GITBASH\u0000';
+  const protectedLine = String(line).replace(/\bGit Bash\b/g, token);
+  return protectedLine.replace(/\bBash\b/g, 'Shell').split(token).join('Git Bash');
+}
+
 module.exports = {
   TOOL_MAP,
   mapTool,
   isReadonlyToolset,
   neutralizeMcpRefs,
+  lineHasBashToolName,
+  rewriteBashToolLine,
 };

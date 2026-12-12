@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Path entries: only continuous-learning-v2 reads of the legacy homunculus tree may keep a Claude path. Each entry is one bundle file, the exact substring, and how many times that substring occurs. Word entries: the bare word Claude is allowed only where it names another product, not the current agent. Homunculus paths are not word entries.",
+  "comment": "Path entries: only continuous-learning-v2 reads of the legacy homunculus tree may keep a Claude path. Each entry is one bundle file, the exact substring, and how many times that substring occurs. Word entries: a bare or hyphenated Claude token is allowed only as an exact foreign id (another product, a legacy package name, or a third-party URL), with that substring and its count. A hyphen is not a general exception. Homunculus paths are not word entries.",
   "entries": [
     {
       "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
@@ -87,6 +87,48 @@
       "contains": "parity:claude",
       "count": 1,
       "reason": "Fixture evidence id for the other harness."
+    },
+    {
+      "path": "scripts/harness-audit.js",
+      "contains": "everything-claude-code",
+      "count": 9,
+      "reason": "Legacy package and plugin ids. The audit still recognizes older checkouts by that name."
+    },
+    {
+      "path": "scripts/lib/session-aliases.js",
+      "contains": "claude-settings-lock",
+      "count": 1,
+      "reason": "Module filename scripts/lib/install/claude-settings-lock.js. The require path is the file, not a product name."
+    },
+    {
+      "path": "skills/agent-eval/SKILL.md",
+      "contains": "claude-code",
+      "count": 2,
+      "reason": "Comparison-harness agent id in the sample command and the results table. It is another product, not this agent."
+    },
+    {
+      "path": "skills/benchmark-optimization-loop/references/sources.md",
+      "contains": "- [How we made claude.ai 3x faster in two weeks](https://claude.dev/blog/how-we-made-claude-ai-faster/)",
+      "count": 1,
+      "reason": "Citation of a third-party post. The hostname and the post slug are that site, not this agent."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "everything-claude-code",
+      "count": 2,
+      "reason": "Fixture repo root name for the upstream repository identity check."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "everything-claude-code",
+      "count": 3,
+      "reason": "Synthetic fixture names the upstream repository, not this agent."
+    },
+    {
+      "path": "skills/token-budget-advisor/SKILL.md",
+      "contains": "https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-",
+      "count": 1,
+      "reason": "Third-party repository URL. The link text does not call that project this agent."
     }
   ]
 }

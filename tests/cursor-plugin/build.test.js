@@ -235,6 +235,9 @@ function runTests() {
       assert.ok(!files.includes(entry), `package.json files still lists ${entry}`);
     }
     assert.strictEqual(Object.prototype.hasOwnProperty.call(pkg.scripts, 'claw'), false);
+    assert.ok(!Object.keys(pkg.scripts).some(name => name.startsWith('catalog:')), 'catalog scripts still run the upstream catalog');
+    if (pkg.scripts.test) assert.ok(!pkg.scripts.test.includes('catalog:check'));
+    if (pkg.scripts['test:validators']) assert.ok(!pkg.scripts['test:validators'].includes('catalog:check'));
     if (pkg.scripts.test) assert.ok(!pkg.scripts.test.includes('validate-skill-host-compat.js'));
     if (pkg.scripts['test:validators']) assert.ok(!pkg.scripts['test:validators'].includes('validate-skill-host-compat.js'));
     assert.strictEqual(pkg.main, undefined, 'main still points outside the bundle');

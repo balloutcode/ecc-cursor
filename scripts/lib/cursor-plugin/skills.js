@@ -30,7 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const T = require('./transforms');
 const R = require('./rules');
-const { neutralizeMcpRefs } = require('./tool-map');
+const { neutralizeMcpRefs, rewriteBashToolLine } = require('./tool-map');
 
 const FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
 const ARGUMENTS_REPLACEMENT = 'the text after the skill name';
@@ -273,7 +273,7 @@ function createSkillCodeRewriter({ pathMap, builtSkills }) {
     const lines = applyListedRewrites(String(content), fileRewrites).split('\n');
     for (let i = 0; i < lines.length; i += 1) {
       if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
-      lines[i] = applyPathRulesToLine(lines[i], rules, { code: true }).out;
+      lines[i] = rewriteBashToolLine(applyPathRulesToLine(lines[i], rules, { code: true }).out);
     }
     return lines.join('\n');
   };
@@ -285,8 +285,10 @@ function isSkillCodeRel(rel) {
 }
 
 function applyToolTokens(line) {
-  let out = line;
-  let replacements = 0;
+  const bashRewritten = rewriteBashToolLine(line);
+  let out = bashRewritten;
+  let replacements = line.split('Bash').length - bashRewritten.split('Bash').length;
+  if (replacements < 0) replacements = 0;
   out = out.replace(/\bTodoWrite\b/g, () => { replacements += 1; return 'the agent task list'; });
   out = out.replace(/\bNotebookEdit\b/g, () => { replacements += 1; return 'Edit'; });
   out = out.replace(/\bMultiEdit\b/g, () => { replacements += 1; return 'Edit'; });
@@ -438,6 +440,7 @@ module.exports = {
   applyPathRulesToDocument,
   applyMarkedRules,
   applyToolTokens,
+  rewriteBashToolLine,
   lineSkippedByAllowlist,
   createSkillTransform,
   createSkillCodeRewriter,

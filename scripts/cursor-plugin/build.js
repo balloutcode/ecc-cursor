@@ -160,6 +160,7 @@ function collectRules(warnings, agentRefs, compiledRules, options = {}) {
       }
       rendered.content = applyScriptRewrites(rendered.content, overrides);
       rendered.content = S.applyPathRulesToDocument(rendered.content, compiledRules || []);
+      rendered.content = rendered.content.split('\n').map(line => S.rewriteBashToolLine(line)).join('\n');
 
       stats.total += 1;
       stats[rendered.meta.source] += 1;
@@ -197,14 +198,15 @@ function applyAgentOverrides(body, groups, agentId) {
 function collectAgents(warnings, ruleRefs, agentRefs, nameMap, agentOverrides, compiledRules) {
   const irs = parseAllAgents(path.join(REPO_ROOT, 'agents')).map(ir => ({
     ...ir,
-    description: S.applyPathRulesToLine(ir.description || '', compiledRules || []).out,
+    description: S.rewriteBashToolLine(S.applyPathRulesToLine(ir.description || '', compiledRules || []).out),
   }));
   let renamedRefs = 0;
   let structuredRefs = 0;
   const transformBody = (body, ir) => {
     const overridden = applyAgentOverrides(body, agentOverrides, ir && ir.id);
     const rewritten = S.applyPathRulesToDocument(overridden, compiledRules || []);
-    const renamed = agentRefs(ruleRefs(rewritten));
+    const tooled = rewritten.split('\n').map(line => S.rewriteBashToolLine(line)).join('\n');
+    const renamed = agentRefs(ruleRefs(tooled));
     renamedRefs += renamed.replacements;
     structuredRefs += renamed.structuredReplacements || 0;
     return T.stripClaudeModelPins(renamed.content);
@@ -644,6 +646,11 @@ function filterPackageScripts(scripts, present) {
   const next = {};
   for (const [name, command] of Object.entries(scripts)) {
     if (typeof command !== 'string') continue;
+    // catalog.js reads the upstream repository catalog (README.md, AGENTS.md,
+    // SOUL.md, .gemini, zh-CN docs, marketplace.json). Those files are not in
+    // this plugin, so the script exits 1 from the bundle root. The file itself
+    // can still be present because ecc-guide references it.
+    if (name.startsWith('catalog:')) continue;
     const missing = packageCommandPaths(command).filter(token => !packageEntryExists(token, present));
     if (missing.length === 0) next[name] = command;
   }

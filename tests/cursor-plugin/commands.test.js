@@ -520,8 +520,10 @@ function runTests() {
       assert.ok(text.includes('process.env.ECC_AGENT_DATA_HOME') && text.includes('~/.cursor/ecc'), `${path.basename(file)} has an unexplained agent-data placeholder`);
     }
     assert.ok(init.includes('.cursor/hooks.json'), 'project-init does not read .cursor/hooks.json');
-    assert.ok(init.includes('only a migration source'), 'project-init does not treat the legacy settings file as migration-only');
-    assert.ok(init.includes('Grok Build has no settings.local.json'), 'project-init does not say the file is absent');
+    assert.ok(init.includes('Third-Party Imports'), 'project-init does not name the third-party import switch');
+    assert.ok(init.includes('https://docs.grok.com/build/agents-window/reference/third-party-hooks'), 'project-init does not cite third-party hooks');
+    assert.ok(!init.includes('only a migration source'), 'project-init still calls settings.local.json migration-only');
+    assert.ok(!init.includes('Grok Build has no settings.local.json'), 'project-init still denies settings.local.json');
     assert.ok(!init.includes('Grok Build settings.local.json'), 'project-init glued the product name onto settings.local.json');
     assert.ok(!init.includes('.claude/'), 'project-init still names a .claude/ path');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');

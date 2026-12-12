@@ -526,6 +526,18 @@
     ],
     "blueprint": [
       {
+        "id": "bp-no-model-tier",
+        "match": "Assigns dependency edges, parallel/serial ordering, model tier (strongest vs default), and rollback strategy per step.",
+        "replace": "Assigns dependency edges, parallel/serial ordering, and a rollback strategy per step. This plugin does not assign a model tier.",
+        "note": "The design phase does not route work onto a stronger model."
+      },
+      {
+        "id": "bp-no-opus",
+        "match": "Delegates adversarial review to a strongest-model sub-agent (e.g., Opus) against a checklist and anti-pattern catalog.",
+        "replace": "Delegates adversarial review to a subagent against a checklist and anti-pattern catalog. Keep the model the session already uses.",
+        "note": "Review does not name a Claude model."
+      },
+      {
         "id": "bp-vendoring",
         "match": "`~/.claude/skills/blueprint/SKILL.md`",
         "replace": "`~/.cursor/skills/blueprint/SKILL.md`",
@@ -616,6 +628,12 @@
         "match": "node scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --list-components --json",
         "replace": "# This plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window.",
         "note": "The catalog fence must not seed scripts/install-plan.js. Cursor updates the plugin from Customize or install-local."
+      },
+      {
+        "id": "ecc-guide-no-catalog-script",
+        "match": "node scripts/ci/catalog.js --json\n",
+        "replace": "# scripts/ci/catalog.js reads the upstream repository catalog and exits from this plugin root.\n# Count skills, commands, and agents with the find commands below.\n",
+        "note": "catalog.js reads README, AGENTS.md, and translated docs that are not in this plugin."
       },
       {
         "id": "ecc-guide-install-commands",
@@ -900,6 +918,12 @@
         "match": "plus a SessionStart hook that injects a compact project brief.",
         "replace": "SessionStart injection is not active until phase 6.",
         "note": "The description does not claim the hook already injects a brief."
+      },
+      {
+        "id": "ck-hook-present-tense",
+        "match": "The hook injects ~100 tokens per session (compact 5-line summary). It also detects\nunsaved sessions, git activity since last save, and goal mismatches vs CLAUDE.md.\n",
+        "replace": "When the hook is active it injects a compact project brief and can detect unsaved sessions. It is not active until phase 6.\n",
+        "note": "The present-tense repeat is conditional, matching the phase-6 sentence above."
       }
     ],
     "continuous-learning-v2": [
@@ -1010,6 +1034,36 @@
         "match": "When a user's follow-up message corrects Claude's previous action:",
         "replace": "When a user's follow-up message corrects the agent's previous action:",
         "note": "Observer notes describe the current agent."
+      },
+      {
+        "id": "clv-heading-one-line",
+        "match": "# Continuous Learning v2.1 - Instinct\n-Based Architecture",
+        "replace": "# Continuous Learning v2.1 - Instinct-Based Architecture",
+        "note": "The upstream line break renders the second line as a list. Upstream stays split."
+      },
+      {
+        "id": "clv-project-dirs-manual",
+        "match": "# Project directories are auto-created when the hook first runs in a git repo",
+        "replace": "# Project directories are created when you run the instinct commands. No hook creates them in this build.",
+        "note": "Observation is not active. A manual command creates the directories."
+      },
+      {
+        "id": "clv-observer-description",
+        "match": "description: Background agent that analyzes session observations to detect patterns and create instincts. Uses Haiku for cost-efficiency. v2.1 adds project-scoped instincts.",
+        "replace": "description: Manual instinct notes until phase 7. The background observer is not running in this build. v2.1 adds project-scoped instincts.",
+        "note": "The observer file does not name a Claude model or claim a background pass."
+      },
+      {
+        "id": "clv-observer-not-scheduled",
+        "match": "# Observer Agent\n\nA background agent that analyzes observations from Claude Code sessions to detect patterns and create instincts.\n\n## When to Run\n\n- After enough observations accumulate (configurable, default 20)\n- On a scheduled interval (configurable, default 5 minutes)\n- When triggered on demand via SIGUSR1 to the observer process",
+        "replace": "# Observer Agent\n\nManual analysis until phase 7. The background observer is not running, and this file does not start one. There is no scheduled interval in this build.\n\n## When to Run\n\nRun the instinct commands yourself. Do not wait for a background pass, a timer, or a signal to an observer process. Observation hooks are phase 7 and are not active.",
+        "note": "The observer agent is not a running background job and does not name Haiku."
+      },
+      {
+        "id": "clv-observer-config-not-live",
+        "match": "Edit `config.json` to control the background observer:\n\n```json\n{\n  \"version\": \"2.1\",\n  \"observer\": {\n    \"enabled\": false,\n    \"run_interval_minutes\": 5,\n    \"min_observations_to_analyze\": 20\n  }\n}\n```\n\n| Key | Default | Description |\n|-----|---------|-------------|\n| `observer.enabled` | `false` | Enable the background observer agent |\n| `observer.run_interval_minutes` | `5` | How often the observer analyzes observations |\n| `observer.min_observations_to_analyze` | `20` | Minimum observations before analysis runs |",
+        "replace": "The background observer is not active until phase 7. Do not edit `config.json` to enable it, and do not expect a run interval. Observation hooks are not registered in this build.",
+        "note": "The config table does not describe a live observer interval."
       }
     ],
     "security-scan": [
@@ -1078,6 +1132,12 @@
         "match": "- Missing PreToolUse security hooks",
         "replace": "- Plugin hooks are not registered until phase 6. Do not add a PreToolUse security hook.",
         "note": "A missing PreToolUse hook is not a current finding."
+      },
+      {
+        "id": "sec-opus-external",
+        "match": "### Opus 4.6 Deep Analysis\n\nRun the adversarial three-agent pipeline for deeper analysis:\n\n```bash\n# Requires ANTHROPIC_API_KEY\nexport ANTHROPIC_API_KEY=your-key\nnpx ecc-agentshield scan --opus --stream\n```",
+        "replace": "### External AgentShield analysis\n\nThis option is AgentShield calling an external API. It is not a Grok Build model. Documented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)).\n\n```bash\nnpx ecc-agentshield scan --opus --stream\n```\n\nThe `--opus` flag belongs to that external scanner. Do not put an API key in the command.",
+        "note": "The deep-analysis flag is an external scanner, not a model of this agent."
       }
     ],
     "workspace-surface-audit": [
@@ -1278,10 +1338,10 @@
     ],
     "docker-patterns": [
       {
-        "id": "docker-workspace",
-        "match": "outside `/workspace/project/.claude`",
-        "replace": "outside `/workspace/project/.cursor`",
-        "note": "The confined project directory in the harness example is .cursor."
+        "id": "docker-harness-not-in-plugin",
+        "match": "The dry run executes the current public command contract:\n\n```bash\necc install --profile core --target claude-project --dry-run --json\n```\n\nBefore that command runs, the container creates a locally packed npm artifact\nfrom the read-only checkout with `npm pack --ignore-scripts`. It extracts the\nself-created tarball under `/tmp`, validates the `ecc-universal` package name,\nrequired install manifests, and the confined `package.json` `bin.ecc` mapping,\nthen invokes the extracted `ecc` executable. The runtime stays on\n`network_mode: none`, does not execute package lifecycle scripts, and does not\nrely on host `node_modules`; its exact pinned production dependencies are\nalready present in the image.\n\nThe harness rejects an empty plan, a non-`claude-project` target, any operation\noutside `/workspace/project/.claude`, or any dry run that creates the target\ndirectory. `install` performs the isolated apply twice, checks its managed\ninstall state, lists the installed target, and runs `doctor`.",
+        "replace": "The upstream plugin-setup harness is not part of this plugin. It is a test harness in the ECC repository, not an install contract for Grok Build. Do not run `ecc install`, and do not pass a project target name from that harness.\n\nThis plugin is installed from Customize → Plugins, or from an ECC checkout with `node scripts/cursor-plugin/install-local.js`, then a full restart.",
+        "note": "The claude-project target and the confined harness are not in this plugin."
       }
     ],
     "configure-ecc": [
@@ -1448,6 +1508,24 @@
         "match": "a `CLAUDE.md`",
         "replace": "an `AGENTS.md`",
         "note": "Backticked AGENTS.md takes \"an\"."
+      },
+      {
+        "id": "prompt-model-table",
+        "match": "**Model recommendation** (include in output):\n\n| Scope | Recommended Model | Rationale |\n|-------|------------------|-----------|\n| TRIVIAL-LOW | Sonnet 5 | Fast, cost-efficient for simple tasks |\n| MEDIUM | Sonnet 5 | Best coding model for standard work |\n| HIGH | Sonnet 5 (main) + Opus 5 (planning) | Opus for architecture, Sonnet for implementation |\n| EPIC | Opus 5 (blueprint) + Sonnet 5 (execution) | Deep reasoning for multi-session planning |",
+        "replace": "**Session model** (include in output):\n\nDocumented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task. Keep the model the session already uses.\n\n| Scope | Workflow |\n|-------|----------|\n| TRIVIAL-LOW | One short prompt |\n| MEDIUM | Plan, then implement |\n| HIGH | Plan, then implement in phases |\n| EPIC | Blueprint, then one phase per session |",
+        "note": "The recommendation table does not name Claude model families."
+      },
+      {
+        "id": "prompt-model-row",
+        "match": "| Model | Sonnet 5 | Recommended for this scope |",
+        "replace": "| Session | Current model | Keep the model already selected for the session |",
+        "note": "The component table does not recommend a Claude model."
+      },
+      {
+        "id": "prompt-opus-example",
+        "match": "Recommended: Opus 5 for blueprint planning, Sonnet 5 for phase execution.",
+        "replace": "Use the model already selected for the session. This plugin does not switch models per phase.",
+        "note": "The example prompt does not name Claude model families."
       }
     ],
     "issue-review": [
@@ -1822,6 +1900,18 @@
         "match": "- Any application calling Claude, OpenAI, or similar LLM APIs",
         "replace": "- Any application calling an LLM API",
         "note": "Same."
+      },
+      {
+        "id": "cost-external-example",
+        "match": "```python\nMODEL_SONNET = \"claude-sonnet-5\"\nMODEL_HAIKU = \"claude-haiku-4-5-20251001\"\n\n_SONNET_TEXT_THRESHOLD = 10_000  # chars\n_SONNET_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Select model based on task complexity.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _SONNET_TEXT_THRESHOLD or item_count >= _SONNET_ITEM_THRESHOLD:\n        return MODEL_SONNET  # Complex task\n    return MODEL_HAIKU  # Simple task (3-4x cheaper)\n```",
+        "replace": "Example of an external API. These ids are not Grok Build models. Documented Grok Build models are `grok-build` and `grok-4.7`.\n\n```python\nEXTERNAL_MODEL_STANDARD = \"external-model-standard\"\nEXTERNAL_MODEL_FAST = \"external-model-fast\"\n\n_STANDARD_TEXT_THRESHOLD = 10_000  # chars\n_STANDARD_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Example of an external API. Not a Grok Build model id.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _STANDARD_TEXT_THRESHOLD or item_count >= _STANDARD_ITEM_THRESHOLD:\n        return EXTERNAL_MODEL_STANDARD\n    return EXTERNAL_MODEL_FAST\n```",
+        "note": "The working example does not paste Claude model ids into code."
+      },
+      {
+        "id": "cost-price-sheet",
+        "match": "## Pricing Reference (2026)",
+        "replace": "## External API prices (2026)\n\nThese rows are an external API price sheet. They are not Grok Build models. Documented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task.",
+        "note": "The price table stays as an external reference. The old heading does not remain."
       }
     ],
     "council": [
@@ -1938,6 +2028,62 @@
         "match": "**Wrong:** a repo review automatically scans user-level Claude, Cursor, or VS Code configuration.",
         "replace": "**Wrong:** a repo review automatically scans user-level editor configuration outside the repository.",
         "note": "Same."
+      }
+    ],
+    "agentic-engineering": [
+      {
+        "id": "agentic-no-claude-models",
+        "match": "## Model Routing\n\n- Haiku: classification, boilerplate transforms, narrow edits\n- Sonnet: implementation and refactors\n- Opus: architecture, root-cause analysis, multi-file invariants",
+        "replace": "## Model Routing\n\nDocumented Grok Build models are `grok-build` (the default for coding and agent sessions) and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task. Keep the model the session already uses.",
+        "note": "Task routing does not name Claude model families."
+      }
+    ],
+    "browser-qa": [
+      {
+        "id": "browser-no-chrome-server",
+        "match": "(claude-in-chrome, Playwright, or Puppeteer)",
+        "replace": "(Playwright, Puppeteer, or a browser MCP server you configure)",
+        "note": "Does not name claude-in-chrome as a browser tool."
+      },
+      {
+        "id": "browser-no-mcp-prefix",
+        "match": "Works with any browser MCP:\n- `mcp__claude-in-chrome__*` tools (preferred — uses your actual Chrome)\n- Playwright via `mcp__browserbase__*`\n- Direct Puppeteer scripts",
+        "replace": "Works with a browser MCP server you have configured, or with a local browser driver:\n- Name the browser MCP by its server name. This plugin does not prefer one Chrome integration.\n- Playwright, including a browserbase MCP server when that server is configured\n- Direct Puppeteer scripts",
+        "note": "No mcp__ tool prefix and no preferred claude-in-chrome server."
+      }
+    ],
+    "regex-vs-llm-structured-text": [
+      {
+        "id": "regex-external-model",
+        "match": "        model=\"claude-haiku-4-5-20251001\",  # Cheapest model for validation",
+        "replace": "        model=\"external-model-fast\",  # Example of an external API. Not a Grok Build model id.",
+        "note": "The validator example does not use a Claude model id."
+      },
+      {
+        "id": "regex-no-haiku-class",
+        "match": "- **Use the cheapest LLM** for validation (Haiku-class models are sufficient)",
+        "replace": "- **Use a fast external model** for validation. That id is not a Grok Build model.",
+        "note": "The validation tip does not name a Claude model class."
+      }
+    ],
+    "token-budget-advisor": [
+      {
+        "id": "tba-third-party-url",
+        "match": "Standalone skill from [TBA — Token Budget Advisor for Claude Code](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-).",
+        "replace": "Standalone skill from [TBA — Token Budget Advisor](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-). The project name in that URL is a third-party repository. It is not this agent.",
+        "note": "Link text is not rewritten into a Grok Build product name. The URL stays and is allowlisted."
+      },
+      {
+        "id": "tba-before-reply",
+        "match": "Intercept the response flow to offer the user a choice about response depth **before** Claude answers.",
+        "replace": "Intercept the response flow to offer the user a choice about response depth **before** the reply.",
+        "note": "The depth choice is before the reply. It does not name Claude as this agent."
+      },
+      {
+        "id": "tba-no-context-budget",
+        "match": "Use the repository's canonical context-budget heuristics to estimate the prompt's token count mentally.\n\nUse the same calibration guidance as [context-budget](../context-budget/SKILL.md):",
+        "replace": "Estimate the prompt's token count mentally. The separate context-counter skill is not in this plugin until phase 5.2. Use these heuristics:",
+        "note": "Does not link to the excluded context-budget skill."
       }
     ]
   },
@@ -2086,6 +2232,18 @@
         "match": "- stop rules are skipped when `stop_hook_active` is already true to prevent loops",
         "replace": "- Grok Build stop input is `status` and `loop_count`. There is no `stop_hook_active` field. The stop event is not registered until phase 6.",
         "note": "The field is not in the hook reference."
+      },
+      {
+        "id": "hookify-help-block-not-active",
+        "match": "- `block` denies matching shell/file actions before execution\n- `block` on prompt, post-tool, or stop events uses that event's structured block decision",
+        "replace": "- `block` is not active until phase 6. This build has no deny for shell or file actions, and no structured block-decision API.\n- `stop` has no deny decision. Its output in this build is only `followup_message`.",
+        "note": "block is not a working action. Stop cannot deny."
+      },
+      {
+        "id": "hookify-help-bash-event",
+        "match": "- `bash`: triggers on Bash tool use and matches command patterns",
+        "replace": "- `bash`: matches a shell command. The tool in this plugin is Shell. No hook is registered until phase 6, so this does not fire yet.",
+        "note": "The event name stays bash. The tool is not named Bash, and the hook is not active."
       }
     ],
     "pm2": [
@@ -2150,6 +2308,12 @@
         "match": "- `/security-scan` for Claude/OpenCode configuration security review",
         "replace": "- `/security-scan` for project guidance and hook files",
         "note": "Does not point the command at another harness config."
+      },
+      {
+        "id": "ecc-guide-no-catalog-script",
+        "match": "- `scripts/ci/catalog.js --json` for live catalog counts when running inside ECC",
+        "replace": "- Count skills, commands, and agents by listing those directories. `scripts/ci/catalog.js` reads the upstream repository catalog and does not succeed from this plugin root.",
+        "note": "catalog.js exits 1 in the bundle because the upstream catalog files are absent."
       }
     ],
     "harness-audit": [
@@ -2183,9 +2347,9 @@
       },
       {
         "id": "learn-eval-families",
-        "match": "including the Claude 5 families",
-        "replace": "including later model families",
-        "note": "Does not name another product as the current model family."
+        "match": "Modern frontier models (Opus 4.6+, including the Claude 5 families)",
+        "replace": "Current models",
+        "note": "The rubric does not name a Claude model family."
       },
       {
         "id": "learn-eval-directory",
@@ -2819,6 +2983,48 @@
       "replace": "# The observer loop is not active until phase 7 (/loop)."
     },
     {
+      "id": "start-observer-header",
+      "file": "skills/continuous-learning-v2/agents/start-observer.sh",
+      "match": "# Continuous Learning v2 - Observer Agent Launcher\n#\n# Starts the background observer agent that analyzes observations\n# and creates instincts. Uses Haiku model for cost efficiency.",
+      "replace": "# Continuous Learning v2 - Observer notes\n#\n# Manual analysis until phase 7. This script does not start a background observer\n# and does not select a model."
+    },
+    {
+      "id": "loop-status-shell-tool",
+      "file": "scripts/loop-status.js",
+      "match": "tool.name === 'Bash'",
+      "replace": "tool.name === 'Shell'"
+    },
+    {
+      "id": "loop-status-pending-shell",
+      "file": "scripts/loop-status.js",
+      "match": "Age before a pending Bash call is stale",
+      "replace": "Age before a pending Shell call is stale"
+    },
+    {
+      "id": "loop-status-stale-shell",
+      "file": "scripts/loop-status.js",
+      "match": "the Bash result appears stale",
+      "replace": "the Shell result appears stale"
+    },
+    {
+      "id": "loop-status-shell-waits",
+      "file": "scripts/loop-status.js",
+      "match": "No stale ScheduleWakeup or Bash waits detected.",
+      "replace": "No stale ScheduleWakeup or Shell waits detected."
+    },
+    {
+      "id": "skills-health-no-install-apply",
+      "file": "scripts/skills-health.js",
+      "match": "For a non-marketplace install, select commands-core: node scripts/install-apply.js --target <host> --modules commands-core.",
+      "replace": "install-apply.js is not in this plugin. Refresh ecc-cursor from Customize, or from an ECC checkout run node scripts/cursor-plugin/install-local.js, then fully restart."
+    },
+    {
+      "id": "skills-health-comment",
+      "file": "scripts/skills-health.js",
+      "match": "  // The Claude Code plugin marketplace clones the repo but does not run\n  // npm/install-apply, so scripts/lib can be missing from a managed install.\n",
+      "replace": "  // A partial checkout can omit scripts/lib/skill-evolution.\n"
+    },
+    {
       "id": "ck-session-start-no-skill-dir",
       "file": "skills/ck/hooks/session-start.mjs",
       "match": "  // The host does not expand ${CLAUDE_SKILL_DIR} in hook output, so fill it in here.\n",
@@ -3192,9 +3398,9 @@
     "common-git-workflow": [
       {
         "id": "git-no-claude-attribution",
-        "match": "To keep Claude attribution",
-        "replace": "To add a co-author trailer",
-        "note": "Attribution is a co-author trailer. The switch is not a Claude setting."
+        "match": "Note: ECC-managed installs set `\"includeCoAuthoredBy\": false` in `~/.cursor/ecc/setup.json`, so commits carry no `Co-Authored-By` trailer by default. To keep Claude attribution, set `\"includeCoAuthoredBy\": true` or configure `attribution`; ECC never overwrites an explicit choice.",
+        "replace": "Note: This plugin does not write commit trailers into `~/.cursor/ecc/setup.json`. When a Cloud Agent can identify the person who started it, Grok Build adds a `Co-authored-by` trailer ([Signed commits](https://docs.grok.com/build/agents-window/cloud-agent/security-network)). In the IDE, a `Made with Cursor` trailer is on by default; toggle it under Settings, then Source Control, then Attribution ([Git](https://docs.grok.com/build/agents-window/help/integrations/git)).",
+        "note": "The two documented trailers. No includeCoAuthoredBy or attribution key in setup.json."
       }
     ]
   }
