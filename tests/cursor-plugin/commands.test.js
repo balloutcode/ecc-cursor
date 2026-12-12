@@ -244,10 +244,10 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 108 commands, 11 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
+  t('report: 107 commands, 11 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
     assert.strictEqual(report.phase, 5);
-    assert.strictEqual(report.counts.commands.total, 108);
-    assert.strictEqual(report.counts.commands.upstream, 96);
+    assert.strictEqual(report.counts.commands.total, 107);
+    assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.from), COLLISIONS);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.to), COLLISIONS.map(name => `ecc-${name}`));
@@ -501,16 +501,10 @@ function runTests() {
     }
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
     const init = read('project-init');
-    const loop = read('loop-status');
-    assert.ok(loop.includes('node scripts/loop-status.js'), 'loop-status does not name the bundled script');
-    assert.ok(loop.includes("path.join(getClaudeDir(), 'projects')"), 'loop-status does not describe getClaudeDir()');
-    assert.ok(loop.includes('resolveAgentDataHome()'), 'loop-status does not name the resolver');
-    assert.ok(loop.includes('~/.cursor/ecc/loops'), 'loop-status loops path was not retargeted');
-    assert.ok(!loop.includes('.claude/'), 'loop-status still names .claude/');
-    assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status used an unexplained placeholder');
-    const loopScript = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'loop-status.js'), 'utf8');
-    assert.ok(loopScript.includes("path.join(getClaudeDir(), 'projects')"), 'bundled loop-status does not call getClaudeDir()');
-    assert.ok(!loopScript.includes("'.claude'"), 'bundled loop-status still joins .claude');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'loop-status.md')), 'loop-status should be excluded until a Grok Build transcript source exists');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'loop-status.js')), 'loop-status.js should not be seeded while the command is excluded');
+    const commandExclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')).commands;
+    assert.ok(Object.prototype.hasOwnProperty.call(commandExclusions, 'loop-status'), 'loop-status exclusion missing');
     assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
     assert.ok(!read('sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
@@ -638,6 +632,9 @@ function runTests() {
     assert.ok(review.includes('every non-empty diff'), 'orch-review gates security review on keywords');
     assert.ok(review.includes('never APPROVE'), 'orch-review can approve a review that did not finish');
     assert.ok(review.includes('one argv argument'), 'orch-review does not say how user text is passed');
+    assert.ok(review.includes('delegates to plugin subagents directly'), 'orch-review lost the direct-delegation sentence');
+    assert.ok(!review.includes('does not provide the Grok Build workflow runtime'), 'orch-review still denies Grok Build workflow runtime');
+    assert.ok(!review.includes('Claude Code workflow runtime'), 'orch-review still names Claude Code workflow runtime');
     const argvNote = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
     assert.ok(sessions.includes(argvNote), 'sessions does not warn against nesting arguments in shell quotes');
     assert.ok(fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8').includes(argvNote), 'prp-implement does not warn against nesting arguments in shell quotes');

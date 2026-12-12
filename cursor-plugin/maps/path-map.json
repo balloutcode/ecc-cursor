@@ -25,23 +25,34 @@
     {
       "id": "plugin-root-var",
       "match": "${CLAUDE_PLUGIN_ROOT}",
-      "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
       "marker": true,
-      "note": "Plugin root is ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT. No Claude plugin root.",
+      "note": "Plugin root is ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT, then ~/.cursor/plugins/local/ecc-cursor. No Claude plugin root.",
       "example": {
         "in": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/x.js\"",
-        "out": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js\""
+        "out": "node \"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/scripts/x.js\""
       }
     },
     {
       "id": "plugin-root-dollar",
       "match": "$CLAUDE_PLUGIN_ROOT",
-      "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
       "marker": true,
-      "note": "Unbraced $CLAUDE_PLUGIN_ROOT uses the same ECC then CURSOR fallback. After the braced form, which would not match this spelling.",
+      "note": "Plugin root is ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT, then ~/.cursor/plugins/local/ecc-cursor. No Claude plugin root.",
       "example": {
         "in": "node \"$CLAUDE_PLUGIN_ROOT/scripts/x.js\"",
-        "out": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js\""
+        "out": "node \"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/scripts/x.js\""
+      }
+    },
+    {
+      "id": "plugin-root-short-fallback",
+      "match": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "marker": true,
+      "note": "Upgrade two-tier plugin-root fallbacks to include the installed plugin copy. CURSOR_PLUGIN_ROOT is unset in the agent shell.",
+      "example": {
+        "in": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js\"",
+        "out": "node \"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/scripts/x.js\""
       }
     },
     {
@@ -586,6 +597,18 @@
         "match": "| `learn` / `instinct-*` / `evolve` / `promote` / `prune` | continuous-learning | `learn` then `instinct-status` then `evolve` then `promote` |",
         "replace": "| `learn` / `instinct-*` / `evolve` / `promote` / `prune` | `continuous-learning-v2` | `learn` then `instinct-status` then `evolve` then `promote` |",
         "note": "The commands map to the bundled v2 skill. Observation itself is phase 7."
+      },
+      {
+        "id": "recipes-no-loop-status",
+        "match": "| `loop-*` | managed autonomous loop and monitor | `loop-start <pattern>` then watch with `loop-status` |",
+        "replace": "| `loop-*` | managed autonomous loop | `loop-start <pattern>` (transcript-status monitoring is deferred until a Grok Build transcript source exists) |",
+        "note": "loop-status is excluded; do not link it as a live command."
+      },
+      {
+        "id": "recipes-no-loop-status-example",
+        "match": "`loop-start rfc-dag --mode safe` then monitor `loop-status`; STOP when all units\npass review N consecutive times (add a max-iteration backstop to bound burn).",
+        "replace": "`loop-start rfc-dag --mode safe`; STOP when all units pass review N consecutive times (add a max-iteration backstop to bound burn). Transcript-status monitoring is deferred until a Grok Build transcript source exists.",
+        "note": "Example must not call the excluded loop-status command."
       }
     ],
     "mle-workflow": [
@@ -753,22 +776,22 @@
       },
       {
         "id": "um-mcp-configs-not-shipped",
-        "match": "After installing ECC, copy the `ecc-memory-vault` entry from\n`mcp-configs/mcp-servers.json` into each harness where tool access is useful.",
-        "replace": "After installing ECC, add the `ecc-memory-vault` MCP server from your harness docs. `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.",
-        "note": "mcp-configs is not in the plugin bundle."
+        "match": "After installing ECC, copy the `ecc-memory-vault` entry from\n`mcp-configs/mcp-servers.json` into each harness where tool access is useful.\nReplace its placeholder with a lowercase server identity. The server command\nis:\n\n```text\nECC_MEMORY_HARNESS=codex ecc-memory-mcp\n```",
+        "replace": "After installing ECC, add this server to `~/.cursor/mcp.json` (see https://docs.grok.com/build/agents-window/mcp). `mcp-configs/mcp-servers.json` is not shipped in this plugin; see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.\n\n```json\n{\n  \"mcpServers\": {\n    \"ecc-memory-vault\": {\n      \"command\": \"ecc-memory-mcp\",\n      \"env\": {\n        \"ECC_MEMORY_HARNESS\": \"<lowercase-id>\"\n      }\n    }\n  }\n}\n```\n\nReplace `<lowercase-id>` with a lowercase server identity. The server command is also:\n\n```text\nECC_MEMORY_HARNESS=<lowercase-id> ecc-memory-mcp\n```",
+        "note": "Inline MCP example for ~/.cursor/mcp.json; no dangling reference to a removed template."
       }
     ],
     "videodb": [
       {
         "id": "videodb-host-sentence",
         "match": "Claude Code fills in `${CLAUDE_SKILL_DIR}`. Other hosts leave it empty, so replace it with the directory this skill is installed in (for Codex, `$HOME/.codex/skills/videodb`; `~` does not expand inside the quotes).",
-        "replace": "Grok Build does not expand a skill-directory variable. The commands above use `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`.",
+        "replace": "Grok Build does not expand a skill-directory variable. The commands above use `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`, then the installed plugin copy.",
         "note": "The sentence must match the source before the skill-directory token is rewritten."
       },
       {
         "id": "videodb-skill-dir",
         "match": "${CLAUDE_SKILL_DIR}",
-        "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/videodb",
+        "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/skills/videodb",
         "note": "Listener scripts live in the installed videodb skill. ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT."
       },
       {
@@ -970,13 +993,13 @@
       {
         "id": "ck-skill-dir",
         "match": "Scripts live in the `commands/` directory next to this SKILL.md (for example\n`~/.claude/skills/ck/commands/` for a manual install, or the ck skill inside the ECC\nplugin). The commands below refer to the skill directory as `${CLAUDE_SKILL_DIR}`,\nwhich Claude Code fills in; in other hosts, replace it with the absolute path of the\ndirectory containing this SKILL.md. Run the scripts from the project directory; do not",
-        "replace": "Scripts live in the plugin at `${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/ck/commands/`.\nRun the scripts from the project directory; do not",
+        "replace": "Scripts live in the plugin at `${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/skills/ck/commands/`.\nRun the scripts from the project directory; do not",
         "note": "No host fills CLAUDE_SKILL_DIR. Commands use the plugin root."
       },
       {
         "id": "ck-commands",
         "match": "${CLAUDE_SKILL_DIR}/commands/",
-        "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/ck/commands/",
+        "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/skills/ck/commands/",
         "note": "Every ck command script is addressed from the installed plugin."
       },
       {
@@ -1184,8 +1207,8 @@
       {
         "id": "sec-table",
         "match": "| `CLAUDE.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `settings.json` | Overly permissive allow lists, missing deny lists, dangerous bypass flags |\n| `mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `hooks/` | Command injection via interpolation, data exfiltration, silent error suppression |\n| `agents/*.md` | Unrestricted tool access, prompt injection surface, missing model specs |",
-        "replace": "| `AGENTS.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `.cursor/hooks.json` | Hook commands are not registered in this plugin until phase 6 |\n| `.cursor/mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `agents/` | Unrestricted tool access, prompt injection surface |\n| `~/.cursor/ecc` | Cached state under the agent data home |",
-        "note": "The scan table names Grok Build files: hooks, MCP, AGENTS.md, agents/, and the agent data home."
+        "replace": "| `AGENTS.md` | Hardcoded secrets, auto-run instructions, prompt injection patterns |\n| `.cursor/hooks.json` | Command injection via interpolation, data exfiltration, silent error suppression |\n| `.cursor/mcp.json` | Risky MCP servers, hardcoded env secrets, npx supply chain risks |\n| `agents/` | Unrestricted tool access, prompt injection surface |\n| `~/.cursor/ecc` | Cached state under the agent data home |",
+        "note": "The scan table describes what AgentShield checks on project hooks.json. Plugin hook registration remains phase 6 elsewhere."
       },
       {
         "id": "sec-bash-star",
@@ -1414,6 +1437,12 @@
         "match": "Slash command (`/skill-stocktake`) that audits all Claude skills and commands using a quality checklist + AI holistic judgment.",
         "replace": "Slash command (`/skill-stocktake`) that audits skills and commands in this plugin using a quality checklist and holistic judgment.",
         "note": "Same rename in the body."
+      },
+      {
+        "id": "stocktake-task-tool",
+        "match": "Launch an Agent tool subagent (**general-purpose agent**) with the actual JSON emitted by Phase 1 and the checklist below. Copy the inventory values into the prompt itself; shell variables do not carry over into Agent calls.",
+        "replace": "Launch a Task tool subagent (**general-purpose agent**) with the actual JSON emitted by Phase 1 and the checklist below. Copy the inventory values into the prompt itself; shell variables do not carry over into Task tool calls.",
+        "note": "Grok Build names the subagent launcher the Task tool (docs.grok.com/build/agents-window/subagents)."
       }
     ],
     "repo-scan": [
@@ -1798,16 +1827,22 @@
     ],
     "token-budget-advisor": [
       {
-        "id": "tba-no-context-skill",
-        "match": "Use the repository's canonical context-budget heuristics to estimate the prompt's token count mentally.\n\nUse the same calibration guidance as [context-budget](../context-budget/SKILL.md):\n",
-        "replace": "Estimate the prompt's token count mentally:\n",
-        "note": "The heuristics stay in this skill. The excluded skill is not linked."
+        "id": "tba-third-party-url",
+        "match": "Standalone skill from [TBA — Token Budget Advisor for Claude Code](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-).",
+        "replace": "Standalone skill from [TBA — Token Budget Advisor](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-). The project name in that URL is a third-party repository. It is not this agent.",
+        "note": "Link text is not rewritten into a Grok Build product name. The URL stays and is allowlisted."
       },
       {
-        "id": "tba-before-agent",
+        "id": "tba-before-reply",
         "match": "Intercept the response flow to offer the user a choice about response depth **before** Claude answers.",
-        "replace": "Offer the user a choice about response depth before the agent answers. Nothing intercepts the response flow until you run this step.",
-        "note": "There is no response interceptor, and the agent is not named Claude."
+        "replace": "Intercept the response flow to offer the user a choice about response depth **before** the reply.",
+        "note": "The depth choice is before the reply. It does not name Claude as this agent."
+      },
+      {
+        "id": "tba-no-context-budget",
+        "match": "Use the repository's canonical context-budget heuristics to estimate the prompt's token count mentally.\n\nUse the same calibration guidance as [context-budget](../context-budget/SKILL.md):",
+        "replace": "Estimate the prompt's token count mentally. The separate context-counter skill is not in this plugin until phase 5.2. Use these heuristics:",
+        "note": "Does not link to the excluded context-budget skill."
       }
     ],
     "opensource-pipeline": [
@@ -1869,6 +1904,12 @@
       }
     ],
     "plan-canvas": [
+      {
+        "id": "plan-canvas-no-plugin-path",
+        "match": "Invoke the CLI as `ecc-plan-canvas` — the bin shipped by the `ecc-universal`\npackage (on PATH after a global/plugin install; `node \"$CLAUDE_PLUGIN_ROOT/scripts/plan-canvas.js\"`\nalso works for plugin installs). Run it from the project you are reviewing in;",
+        "replace": "Invoke the CLI with `node \"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/scripts/plan-canvas.js\"` (or `ecc-plan-canvas` only after a global `ecc-universal` npm install puts that bin on PATH; a plugin install does not add it to PATH). Run it from the project you are reviewing in;",
+        "note": "Plugin install does not put ecc-plan-canvas on PATH. Prefer the node + plugin-root resolver."
+      },
       {
         "id": "plan-canvas-no-background-flag",
         "match": "So **run `await` as a background task** when your harness supports one (in\nClaude Code, a Bash call with `run_in_background: true`). It exits the moment\nfeedback arrives and the harness hands you the JSON, which keeps the loop alive\nacross turns instead of dying with the foreground call. A foreground `await`\nworks too, but only until the harness time-limits it.",
@@ -1946,7 +1987,7 @@
       {
         "id": "inherit-soft-option",
         "match": "| **1** Soft hook (recommended) | Write `@.ai-style-rules.md` reference into project `CLAUDE.md` |",
-        "replace": "| **1** Soft reference (recommended) | Tell the agent to read `.ai-style-rules.md` when needed. For every-session rules, paste the text into `AGENTS.md` or `.cursor/rules/*.mdc` with `alwaysApply: true` (a `@file` mention is not inlined; see https://docs.grok.com/build/agents-window/rules). |",
+        "replace": "| **1** Soft reference (recommended) | Tell the agent to read `.ai-style-rules.md` when needed. For every-session rules, paste the text into `AGENTS.md`, Agents Window `.cursor/rules/*.mdc` with `alwaysApply: true`, or Terminal UI `.grok/rules/*.md` (a `@file` mention is not inlined; see https://docs.grok.com/build/agents-window/rules). |",
         "note": "Grok Build does not auto-inline @file mentions into the prompt."
       },
       {
@@ -1964,31 +2005,31 @@
       {
         "id": "inherit-per-turn-context",
         "match": "When `.ai-style-rules.md` is in context (loaded via CLAUDE.md), every code-writing task must open with a **compliance declaration**",
-        "replace": "When `.ai-style-rules.md` is in context (the agent reads it when needed; paste into AGENTS.md or an alwaysApply rule for every session), every code-writing task must open with a **compliance declaration**",
+        "replace": "When `.ai-style-rules.md` is in context (the agent reads it when needed; paste into `AGENTS.md`, Agents Window `.cursor/rules/*.mdc` with `alwaysApply: true`, or Terminal UI `.grok/rules/*.md` for every session), every code-writing task must open with a **compliance declaration**",
         "note": "Does not promise @file auto-load every session."
       },
       {
         "id": "inherit-per-turn-hooked",
         "match": "- **Per-Turn Enforcement** — When hooked via `CLAUDE.md`, every code-writing task opens with a compliance declaration naming the exemplar followed and the DONTs avoided.",
-        "replace": "- **Per-Turn Enforcement** — When `.ai-style-rules.md` is available (by reference or inlined into AGENTS.md / alwaysApply rules), every code-writing task opens with a compliance declaration naming the exemplar followed and the DONTs avoided.",
+        "replace": "- **Per-Turn Enforcement** — When `.ai-style-rules.md` is available (by reference or inlined into AGENTS.md / `.cursor/rules/*.mdc` (Agents Window) / `.grok/rules/*.md` (Terminal UI)), every code-writing task opens with a compliance declaration naming the exemplar followed and the DONTs avoided.",
         "note": "Enforcement does not rely on Claude @file import."
       },
       {
         "id": "inherit-output-agents",
         "match": "- Optionally `CLAUDE.md` with `@.ai-style-rules.md` reference",
-        "replace": "- Optionally mention `.ai-style-rules.md` in `AGENTS.md`, or paste the rules into `AGENTS.md` / `.cursor/rules/*.mdc` with `alwaysApply: true`",
+        "replace": "- Optionally mention `.ai-style-rules.md` in `AGENTS.md`, or paste the rules into `AGENTS.md`, Agents Window `.cursor/rules/*.mdc` with `alwaysApply: true`, or Terminal UI `.grok/rules/*.md`",
         "note": "Output matches how Grok Build loads project guidance."
       },
       {
         "id": "inherit-no-hard-choice",
         "match": "- FAIL: Do NOT default to \"hard hook\" without asking — enforcement strength is the user's call",
-        "replace": "- FAIL: Do NOT install a plugin hard hook. Plugin hooks are phase 6. Prefer reading `.ai-style-rules.md` when needed, or inlining into AGENTS.md / alwaysApply rules. A project `.cursor/hooks.json` is the user's choice, not this skill's install step.",
+        "replace": "- FAIL: Do NOT install a plugin hard hook. Plugin hooks are phase 6. Prefer reading `.ai-style-rules.md` when needed, or inlining into AGENTS.md / `.cursor/rules/*.mdc` (Agents Window) / `.grok/rules/*.md` (Terminal UI). A project `.cursor/hooks.json` is the user's choice, not this skill's install step.",
         "note": "A plugin hard hook is not a choice in this build."
       },
       {
         "id": "inherit-soft-only",
         "match": "- The CLAUDE.md soft hook (`@.ai-style-rules.md`) is usually sufficient; hard hook only if the user wants mechanical enforcement",
-        "replace": "- Prefer pointing the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into AGENTS.md or `.cursor/rules/*.mdc` with `alwaysApply: true`. This plugin does not install a hard hook (phase 6); project `.cursor/hooks.json` is native Grok Build.",
+        "replace": "- Prefer pointing the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into `AGENTS.md`, Agents Window `.cursor/rules/*.mdc` with `alwaysApply: true`, or Terminal UI `.grok/rules/*.md`. This plugin does not install a hard hook (phase 6); project `.cursor/hooks.json` is native Grok Build.",
         "note": "Does not promise @file auto-load or a plugin hard hook."
       },
       {
@@ -2000,14 +2041,32 @@
       {
         "id": "inherit-example-no-hard",
         "match": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer hook strength (soft/hard/none).",
-        "replace": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer a soft reference, AGENTS.md/alwaysApply inline, or no hook. Plugin hard hooks are phase 6.",
+        "replace": "- Action: Run Branch A full-scan → measure scale → scan 4 dimensions → grill conflicts → generate `.ai-style-rules.md` → offer a soft reference, AGENTS.md / alwaysApply / `.grok/rules` inline, or none. Plugin hard hooks are phase 6.",
         "note": "The example does not offer a plugin hard hook."
       },
       {
         "id": "inherit-example-no-autoload",
         "match": "- Action: Soft hook installed → `.ai-style-rules.md` auto-loaded every session → every code-writing task opens with compliance declaration, reusing exemplar patterns and avoiding DONTs.",
-        "replace": "- Action: Point the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into AGENTS.md or `.cursor/rules/*.mdc` with `alwaysApply: true`. Every code-writing task opens with a compliance declaration, reusing exemplar patterns and avoiding DONTs.",
+        "replace": "- Action: Point the agent at `.ai-style-rules.md` (it reads the file when needed). For every-session rules, paste into `AGENTS.md`, Agents Window `.cursor/rules/*.mdc` with `alwaysApply: true`, or Terminal UI `.grok/rules/*.md`. Every code-writing task opens with a compliance declaration, reusing exemplar patterns and avoiding DONTs.",
         "note": "Does not claim @file auto-load every session."
+      },
+      {
+        "id": "inherit-description-no-hook",
+        "match": "plus an optional CLAUDE.md hook. Use when",
+        "replace": "plus an optional AGENTS.md or project-rules note. Use when",
+        "note": "Description does not call AGENTS.md a hook."
+      },
+      {
+        "id": "inherit-install-heading",
+        "match": "**6. Install the persistent hook**",
+        "replace": "**6. Choose persistent enforcement**",
+        "note": "Neutral wording; not a hook install step."
+      },
+      {
+        "id": "inherit-how-it-works-hooks",
+        "match": "and offers optional enforcement hooks.",
+        "replace": "and offers optional enforcement via AGENTS.md or project rules.",
+        "note": "How-it-works does not call AGENTS.md guidance a hook."
       }
     ],
     "i18n-sync": [
@@ -2263,26 +2322,6 @@
         "replace": "- **Use a fast external model** for validation. That id is not a Grok Build model.",
         "note": "The validation tip does not name a Claude model class."
       }
-    ],
-    "token-budget-advisor": [
-      {
-        "id": "tba-third-party-url",
-        "match": "Standalone skill from [TBA — Token Budget Advisor for Claude Code](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-).",
-        "replace": "Standalone skill from [TBA — Token Budget Advisor](https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-). The project name in that URL is a third-party repository. It is not this agent.",
-        "note": "Link text is not rewritten into a Grok Build product name. The URL stays and is allowlisted."
-      },
-      {
-        "id": "tba-before-reply",
-        "match": "Intercept the response flow to offer the user a choice about response depth **before** Claude answers.",
-        "replace": "Intercept the response flow to offer the user a choice about response depth **before** the reply.",
-        "note": "The depth choice is before the reply. It does not name Claude as this agent."
-      },
-      {
-        "id": "tba-no-context-budget",
-        "match": "Use the repository's canonical context-budget heuristics to estimate the prompt's token count mentally.\n\nUse the same calibration guidance as [context-budget](../context-budget/SKILL.md):",
-        "replace": "Estimate the prompt's token count mentally. The separate context-counter skill is not in this plugin until phase 5.2. Use these heuristics:",
-        "note": "Does not link to the excluded context-budget skill."
-      }
     ]
   },
   "commandOverrides": {
@@ -2406,7 +2445,7 @@
       {
         "id": "instinct-status-no-hooks-json",
         "match": "Run the instinct CLI, resolving the active ECC plugin root the same way\n`hooks/hooks.json` and the other slash commands (`/sessions`, `/skill-health`)\ndo — env var → standard install → known plugin roots → plugin cache → fallback.",
-        "replace": "Run the instinct CLI. Resolve the plugin root from `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`. `hooks/hooks.json` is not in this build.",
+        "replace": "Run the instinct CLI. Resolve the plugin root from `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`, then the installed plugin copy. `hooks/hooks.json` is not in this build.",
         "note": "Does not describe hooks/hooks.json as the root resolver."
       }
     ],
@@ -2724,6 +2763,14 @@
         "match": "Background on the staged markdown flow: [docs/PLAN-PRD-PATTERN.md](../docs/PLAN-PRD-PATTERN.md).",
         "replace": "Background on the staged markdown flow is in the upstream doc `docs/PLAN-PRD-PATTERN.md`, which is not shipped in this plugin.",
         "note": "The relative doc is not in the bundle."
+      }
+    ],
+    "epic-unblock": [
+      {
+        "id": "epic-unblock-no-loop-status",
+        "match": "Compatibility aliases:\n\n- `/loop-status`\n",
+        "replace": "",
+        "note": "loop-status is excluded; it is not a compatibility alias of epic-unblock."
       }
     ]
   },
@@ -3120,7 +3167,7 @@
       "id": "harness-instructions",
       "file": "scripts/harness-audit.js",
       "match": "pass: fileExists(rootDir, 'AGENTS.md') || fileExists(rootDir, 'CLAUDE.md') || fileExists(rootDir, '.claude/CLAUDE.md'),\n      fix: 'Add AGENTS.md or CLAUDE.md so the harness has project-specific instructions.',",
-      "replace": "pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0,\n      fix: 'Add AGENTS.md or .cursor/rules/*.mdc so the harness has project-specific instructions.',"
+      "replace": "pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0 || countFiles(rootDir, '.grok/rules', '.md') > 0,\n      fix: 'Add AGENTS.md, .cursor/rules/*.mdc (Agents Window), or .grok/rules/*.md (Terminal UI) so the harness has project-specific instructions.',"
     },
     {
       "id": "harness-mcp",
@@ -3138,7 +3185,7 @@
       "id": "harness-memory",
       "file": "scripts/harness-audit.js",
       "match": "      path: '.claude/memory.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, '.claude/memory.md') || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as .claude/memory.md or ADRs under docs/adr/.',",
-      "replace": "      path: 'AGENTS.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0 || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as AGENTS.md, .cursor/rules/*.mdc, or ADRs under docs/adr/.',"
+      "replace": "      path: 'AGENTS.md',\n      description: 'Project memory or durable notes are checked in',\n      pass: fileExists(rootDir, 'AGENTS.md') || countFiles(rootDir, '.cursor/rules', '.mdc') > 0 || countFiles(rootDir, '.grok/rules', '.md') > 0 || countFiles(rootDir, 'docs/adr', '.md') > 0,\n      fix: 'Add durable project memory such as AGENTS.md, .cursor/rules/*.mdc (Agents Window), .grok/rules/*.md (Terminal UI), or ADRs under docs/adr/.',"
     },
     {
       "id": "harness-guardrails",
@@ -3541,15 +3588,15 @@
     {
       "id": "audit-no-create-hooks",
       "file": "scripts/harness-audit.js",
-        "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hook configuration file exists',\n      pass: fileExists(rootDir, 'hooks/hooks.json'),\n      fix: 'Create hooks/hooks.json and define baseline hook events.',",
-        "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hook configuration file exists',\n      pass: fileExists(rootDir, 'hooks/hooks.json'),\n      fix: 'Create hooks/hooks.json and define baseline hook events.',",
+      "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "The audit does not tell the user to create a Claude hooks file."
     },
     {
       "id": "audit-no-pretool-fix",
       "file": "scripts/harness-audit.js",
-        "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hooks include prompt submission guardrail event references',\n      pass: hooksJson.includes('beforeSubmitPrompt') || hooksJson.includes('PreToolUse'),\n      fix: 'Add prompt/tool preflight security guards in hooks/hooks.json.',",
-        "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not add hook guards. Plugin hook registration is phase 6.',",
+      "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hooks include prompt submission guardrail event references',\n      pass: hooksJson.includes('beforeSubmitPrompt') || hooksJson.includes('PreToolUse'),\n      fix: 'Add prompt/tool preflight security guards in hooks/hooks.json.',",
+      "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not add hook guards. Plugin hook registration is phase 6.',",
       "note": "The check does not look for a Claude PreToolUse event."
     },
     {
@@ -3674,29 +3721,29 @@
     {
       "id": "audit-impl-count-phase6",
       "file": "scripts/harness-audit.js",
-        "match": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/',\n      description: 'At least 8 hook implementation scripts exist',\n      pass: countFiles(rootDir, 'scripts/hooks', '.js') >= 8,\n      fix: 'Add missing hook implementations in scripts/hooks/.',",
-        "replace": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/',\n      description: 'At least 8 hook implementation scripts exist',\n      pass: countFiles(rootDir, 'scripts/hooks', '.js') >= 8,\n      fix: 'Add missing hook implementations in scripts/hooks/.',",
+      "replace": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-suggest-compact-phase6",
       "file": "scripts/harness-audit.js",
-        "match": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/suggest-compact.js',\n      description: 'Suggest-compact automation hook exists',\n      pass: fileExists(rootDir, 'scripts/hooks/suggest-compact.js'),\n      fix: 'Implement scripts/hooks/suggest-compact.js for context pressure hints.',",
-        "replace": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/suggest-compact.js',\n      description: 'Suggest-compact automation hook exists',\n      pass: fileExists(rootDir, 'scripts/hooks/suggest-compact.js'),\n      fix: 'Implement scripts/hooks/suggest-compact.js for context pressure hints.',",
+      "replace": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-memory-dir-phase6",
       "file": "scripts/harness-audit.js",
-        "match": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/memory-persistence/',\n      description: 'Memory persistence hooks directory exists',\n      pass: fileExists(rootDir, 'hooks/memory-persistence'),\n      fix: 'Add hooks/memory-persistence with lifecycle hook definitions.',",
-        "replace": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/memory-persistence/',\n      description: 'Memory persistence hooks directory exists',\n      pass: fileExists(rootDir, 'hooks/memory-persistence'),\n      fix: 'Add hooks/memory-persistence with lifecycle hook definitions.',",
+      "replace": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-session-hooks-phase6",
       "file": "scripts/harness-audit.js",
-        "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
-        "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
+      "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
@@ -3723,8 +3770,8 @@
     {
       "id": "audit-hook-tests-phase6",
       "file": "scripts/harness-audit.js",
-        "match": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'tests/hooks/hooks.test.js',\n      description: 'Hook coverage test file exists',\n      pass: fileExists(rootDir, 'tests/hooks/hooks.test.js'),\n      fix: 'Add tests/hooks/hooks.test.js for hook behavior validation.',",
-        "replace": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "match": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'tests/hooks/hooks.test.js',\n      description: 'Hook coverage test file exists',\n      pass: fileExists(rootDir, 'tests/hooks/hooks.test.js'),\n      fix: 'Add tests/hooks/hooks.test.js for hook behavior validation.',",
+      "replace": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {

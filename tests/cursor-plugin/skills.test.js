@@ -119,12 +119,12 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 305 upstream skills, 68 lang skills with paths, 48 path rules, 1 allowlisted', () => {
+  t('report.skills: 305 upstream skills, 68 lang skills with paths, 49 path rules, 1 allowlisted', () => {
     assert.strictEqual(report.skills.total, 305);
     assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 48);
+    assert.strictEqual(report.skills.pathMapRules, 49);
     assert.strictEqual(report.skills.allowlisted.length, 1);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
@@ -393,6 +393,8 @@ function runTests() {
     assert.strictEqual(applyToolTokens('Edit, Editor settings').out, 'Edit, Editor settings');
     assert.strictEqual(applyToolTokens('| Edit | Write |').out, '| Edit | Write |');
     assert.strictEqual(applyToolTokens('| Shell | Shell |').out, '| Shell | Shell |');
+    assert.strictEqual(applyToolTokens('|Shell|Shell|').out, '|Shell|Shell|');
+    assert.strictEqual(applyToolTokens('Edit\\Edit').out, 'Edit\\Edit');
     assert.strictEqual(applyToolTokens('Edit/Write, Shell').out, 'Edit/Write, Shell');
   });
 

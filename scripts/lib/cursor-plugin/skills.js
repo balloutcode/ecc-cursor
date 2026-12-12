@@ -284,15 +284,17 @@ function isSkillCodeRel(rel) {
   return SKILL_CODE_EXTS.has(ext);
 }
 
-// Word-bounded tool names. Bare `|` joins Edit|Write lists; spaced `| Edit |`
-// is markdown table syntax and must not be treated as a list separator.
+// Word-bounded tool names. Spaced `| Edit |` is markdown table syntax.
+// Bare `|Token|Token|` is also treated as table cells (compact tables), not a
+// tool list. Backslash is never a tool-list separator (Windows paths like
+// Edit\Edit). Adjacent Edit|Edit / Edit/Edit still collapse via pairwise replace.
 const TOOL_TOKEN = String.raw`\`?\b(?:Edit|Write|Shell)\b\`?`;
-const TOOL_SEP = String.raw`(?:\/|\\|(?<!\s)\|(?!\s)|,\s*|\s+or\s+)`;
+const TOOL_SEP = String.raw`(?:\/|,\s*|\s+or\s+)`;
 const TOOL_TOKEN_LIST_RE = new RegExp(
   String.raw`${TOOL_TOKEN}(?:\s*${TOOL_SEP}\s*${TOOL_TOKEN})+`,
   'g'
 );
-const TOOL_SEP_SPLIT_RE = /\s*(?:\/|\\|(?<!\s)\|(?!\s)|,\s*|\s+or\s+)\s*/;
+const TOOL_SEP_SPLIT_RE = /\s*(?:\/|,\s*|\s+or\s+)\s*/;
 
 /** Collapse duplicate Edit/Write/Shell tokens in a delimited list. */
 function collapseToolTokenList(text) {
@@ -307,17 +309,13 @@ function collapseToolTokenList(text) {
     }
     // No duplicates: keep the original punctuation (e.g. Edit/Write, Shell).
     if (unique.length === parts.length) return whole;
-    const sepMatch = whole.match(/(?<!\s)\|(?!\s)/) || whole.match(/[/\\]/) || whole.match(/,\s*/) || whole.match(/\s+or\s+/);
+    const sepMatch = whole.match(/\s+or\s+/) || whole.match(/,\s*/) || whole.match(/\//);
     const sep = sepMatch
-      ? (sepMatch[0].includes('|')
-        ? '|'
-        : sepMatch[0].includes('\\')
-          ? '\\'
-          : /or/.test(sepMatch[0])
-            ? ' or '
-            : sepMatch[0].includes(',')
-              ? ', '
-              : '/')
+      ? (/or/.test(sepMatch[0])
+        ? ' or '
+        : sepMatch[0].includes(',')
+          ? ', '
+          : '/')
       : '/';
     return unique.join(sep);
   });
@@ -335,8 +333,9 @@ function applyToolTokens(line) {
   let prev = null;
   while (prev !== out) {
     prev = out;
-    // Edit|Edit / Edit/Edit must become Edit, not Edit| or Edit/
-    out = out.replace(/\bEdit([/\\|])Edit\b/g, 'Edit');
+    // Edit|Edit / Edit/Edit must become Edit, not Edit| or Edit/.
+    // Do not treat Edit\Edit as a tool list (Windows path fragment).
+    out = out.replace(/\bEdit([/|])Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');

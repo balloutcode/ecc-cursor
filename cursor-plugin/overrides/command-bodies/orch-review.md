@@ -6,7 +6,7 @@ argument-hint: "[pr-number | pr-url | blank for local uncommitted changes]"
 
 # /orch-review
 
-Review a diff by delegating to plugin subagents. Each reviewer runs in its own environment and does not see the other reviews. The parent agent gathers the diff, deduplicates findings, and reports the verdict. Do not call a Workflow script. Cursor does not provide the Claude Code workflow runtime (`agent`, `parallel`, `log`).
+Review a diff by delegating to plugin subagents. Each reviewer runs in its own environment and does not see the other reviews. The parent agent gathers the diff, deduplicates findings, and reports the verdict. Do not call a Workflow script; this command delegates to plugin subagents directly.
 
 $ARGUMENTS
 

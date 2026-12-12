@@ -53,7 +53,8 @@
   },
   "commands": {
     "skill-host-compat": "портируется в фазе 5.2: команда запускает исключённый линтер плейсхолдеров Claude",
-    "cost-report": "портируется в фазе 6: команда читает лог cost-tracker и описывает схему cache-токенов Claude"
+    "cost-report": "портируется в фазе 6: команда читает лог cost-tracker и описывает схему cache-токенов Claude",
+    "loop-status": "портируется когда появится источник транскриптов Grok Build: сейчас сканирует несуществующие JSONL под agent data home и ScheduleWakeup (инструмент Claude Code), из‑за чего всегда отвечает «всё в порядке»"
   },
   "rules": {
     "rules/common/performance.md": "портируется в фазе 5.1: правило описывает effort, MAX_THINKING_TOKENS и документацию Claude Code",

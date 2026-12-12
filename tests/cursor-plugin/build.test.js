@@ -97,7 +97,7 @@ function runTests() {
   }
 
   // 2. report counts match phase-1 expectations (PLAN.md section 11)
-  t('report counts: rules 99, agents 72, skills 305+3=308, commands 96+12=108', () => {
+  t('report counts: rules 99, agents 72, skills 305+3=308, commands 95+12=107', () => {
     assert.strictEqual(report.counts.rules, 99);
     assert.strictEqual(report.counts.agents, 72);
     assert.strictEqual(report.counts.skills, 308);
@@ -105,9 +105,9 @@ function runTests() {
     assert.strictEqual(report.rules.total, 99);
     assert.strictEqual(report.rules.withNativeFrontmatter, 31);
     assert.strictEqual(report.rules.alwaysApplyTrue, 8);
-    assert.strictEqual(report.counts.commands.upstream, 96);
+    assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);
-    assert.strictEqual(report.counts.commands.total, 108);
+    assert.strictEqual(report.counts.commands.total, 107);
   });
 
   t('report: scripts closure stays under 200 files, no hook entries yet', () => {

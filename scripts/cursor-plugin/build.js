@@ -926,7 +926,6 @@ function build() {
     }
   }
   for (const op of hooks.ops) seedFiles.add(op.srcAbs);
-  seedFiles.add(path.join(REPO_ROOT, 'scripts', 'loop-status.js'));
   const seedList = [...seedFiles]
     .map(f => T.toPosix(path.relative(REPO_ROOT, f)))
     .sort();
