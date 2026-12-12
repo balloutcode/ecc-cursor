@@ -275,7 +275,7 @@ function createSkillCodeRewriter({ pathMap, builtSkills }) {
       if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
       lines[i] = rewriteBashToolLine(applyPathRulesToLine(lines[i], rules, { code: true }).out);
     }
-    return lines.join('\n');
+    return T.stripClaudeModelPins(lines.join('\n'));
   };
 }
 

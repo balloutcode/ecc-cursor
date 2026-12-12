@@ -22,6 +22,7 @@
  * or `grok`, `'claude'` / `"claude"` as the binary of spawn, subprocess, or
  * `command -v`, a `claude` / `-p` split across two lines, `'cla'+'ude'`,
  * and `bin = "claude"` followed by `spawn(bin, ["-p"])`.
+ * Concatenated binaries include `'cla'+'ude'` and `'claud'+'e'`.
  * Allowlist entries name one file, the exact substring, and how many times it
  * occurs. They cover only a read of the legacy ~/.claude homunculus tree.
  * After those substrings are cut from the line, a hit must not remain.
@@ -97,7 +98,8 @@ function lineHasCaseFoldMarker(line) {
 }
 
 function lineHasConcatenatedBinary(line) {
-  return /['"]cla['"]\s*\+\s*['"]ude['"]/i.test(line);
+  return /['"]cla['"]\s*\+\s*['"]ude['"]/i.test(line)
+    || /['"]claud['"]\s*\+\s*['"]e['"]/i.test(line);
 }
 
 function lineHasVariableCli(line) {
@@ -146,9 +148,11 @@ function textHasMultilineVariableCli(text) {
 }
 
 /**
- * Bare word Claude/claude/CLAUDE. A preceding `.` still binds `.claude` paths.
- * A hyphen is not a boundary: `Claude-style`, `non-Claude`, `claude-project`,
- * and `claude-in-chrome` are the word. A following dot is not a hostname
+ * Bare word Claude/claude/CLAUDE. A preceding `.` hides the word only when the
+ * token is a `.claude` path: `~/.claude`, `.claude/hooks`, `.claude.json`,
+ * and `foo.CLAUDE/bar`. `foo.Claude` without a slash is the word. A hyphen
+ * is not a boundary: `Claude-style`, `non-Claude`, `claude-project`, and
+ * `claude-in-chrome` are the word. A following dot is not a hostname
  * exception: `claude.dev` and `Claude.The` are the word. Known foreign ids
  * stay on the word allowlist as an exact substring and count, not as a
  * general hyphen or dot exception. `_` and other word characters still bind,
@@ -156,7 +160,23 @@ function textHasMultilineVariableCli(text) {
  * are not this warning.
  */
 function lineHasBareClaudeWord(line) {
-  return /(?<![\w.])claude(?![\w])/i.test(String(line));
+  const text = String(line);
+  const re = /claude/gi;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const index = match.index;
+    const prev = index > 0 ? text[index - 1] : '';
+    const next = text[index + match[0].length] || '';
+    if (/[\w]/.test(next) || /[\w]/.test(prev)) continue;
+    if (prev === '.') {
+      const rest = text.slice(index + match[0].length);
+      if (/^(?:\/|\\|\.json\b)/.test(rest)) continue;
+      const beforeDot = index >= 2 ? text[index - 2] : '';
+      if (!/[\w]/.test(beforeDot)) continue;
+    }
+    return true;
+  }
+  return false;
 }
 
 /** Remove every allowlisted substring. A second path on the same line stays. */

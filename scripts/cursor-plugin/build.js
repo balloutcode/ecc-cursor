@@ -732,6 +732,7 @@ function sanitizeBundledPackageJson(text, exclusions) {
   if (Array.isArray(pkg.files)) pkg.files = pkg.files.filter(entry => !listed(entry));
   if (pkg.scripts && typeof pkg.scripts === 'object') {
     delete pkg.scripts.claw;
+    delete pkg.scripts.welcome;
     for (const key of ['test', 'test:validators']) {
       if (typeof pkg.scripts[key] !== 'string') continue;
       pkg.scripts[key] = pkg.scripts[key]

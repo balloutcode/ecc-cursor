@@ -330,11 +330,36 @@ function runTests() {
     for (const id of ['tool-hooks-impl-count', 'context-suggest-compact-hook', 'memory-hooks-dir', 'memory-session-hooks']) {
       const block = audit.slice(audit.indexOf(`id: '${id}'`), audit.indexOf(`id: '${id}'`) + 500);
       assert.ok(block.includes('pass: true'), `${id} does not pass`);
+      assert.ok(block.includes('points: 0'), `${id} still awards points`);
       assert.ok(block.includes('Do not create a hooks file. Plugin hook registration is phase 6.'), `${id} fix drifted`);
     }
     const route = read('commands/model-route.md');
     assert.ok(!/\bhaiku\b/i.test(route) && !/\bsonnet\b/i.test(route) && !/\bopus\b/i.test(route), 'model-route still names Claude tiers');
     assert.ok(route.includes('does not switch models'), 'model-route does not keep the session model');
+    assert.ok(!route.includes('--budget'), 'model-route still offers --budget');
+    assert.ok(!/Recommend the best model tier/.test(route), 'model-route still asks for a tier');
+    const pins = [];
+    const pinRe = /\bmodel:\s*["']?(?:sonnet|opus|haiku)\b/i;
+    for (const rel of listRel(OUT_ROOT)) {
+      const text = fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8');
+      if (pinRe.test(text)) pins.push(rel);
+    }
+    assert.deepStrictEqual(pins, [], `model pins remain: ${pins.join(', ')}`);
+    const pkg = JSON.parse(read('package.json'));
+    assert.ok(!pkg.scripts || !Object.prototype.hasOwnProperty.call(pkg.scripts, 'welcome'), 'welcome script still calls a missing binary');
+    const guardian = read('skills/continuous-learning-v2/agents/session-guardian.sh');
+    assert.ok(guardian.includes('exit 0'), 'session-guardian does not exit 0');
+    assert.ok(guardian.includes('not active until phase 7'), 'session-guardian lacks the phase 7 note');
+    assert.ok(!guardian.includes('observer-last-run.log'), 'session-guardian still writes a cooldown log');
+    const scan = read('skills/security-scan/SKILL.md');
+    assert.ok(!scan.includes('There is no shell allow-list'), 'security-scan still denies an allow-list');
+    assert.ok(!scan.includes('Do not add one'), 'security-scan still forbids an allow-list');
+    assert.ok(scan.includes('terminalAllowlist'), 'security-scan does not name terminalAllowlist');
+    const gc = read('skills/config-gc/SKILL.md');
+    assert.ok(!gc.includes('There is no permissions channel'), 'config-gc still says there is no permissions channel');
+    assert.ok(gc.includes('terminalAllowlist'), 'config-gc does not name terminalAllowlist');
+    const harnessAgent = read('agents/ecc-harness-optimizer.md');
+    assert.ok(!harnessAgent.includes('tests/run-all.js'), 'harness-optimizer still runs tests/run-all.js');
   });
 
   t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {

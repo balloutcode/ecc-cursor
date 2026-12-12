@@ -246,10 +246,10 @@ function unresolvedRelativeLinks(content, fileAbs, root) {
 }
 
 const COMMAND_LINE_RE = /(?:^|[^A-Za-z0-9_])(?:node|nodejs|bash|sh)\s|(?:^|[^A-Za-z0-9_])docker(?:\s+compose)?\s/;
-const COMMAND_PATH_RE = /(?:^|[\s"'`=(])((?:\.\.\/|\.\/)*(?:scripts|examples|docker)\/[A-Za-z0-9_@+.,~/-]*[A-Za-z0-9_@+-])/g;
+const COMMAND_PATH_RE = /(?:^|[\s"'`=(])((?:\.\.\/|\.\/)*(?:scripts|examples|docker|tests)\/[A-Za-z0-9_@+.,~/-]*[A-Za-z0-9_@+-])/g;
 const JOIN_RE = /(?:^|[^\w.])(?:os\.)?path\.join\(\s*([^()]*)\)/g;
 const SPAWN_LINE_RE = /(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen|os\.system)\b/;
-const QUOTED_PATH_RE = /['"]((?:scripts|examples|docker)\/[^'"]+)['"]/g;
+const QUOTED_PATH_RE = /['"]((?:scripts|examples|docker|tests)\/[^'"]+)['"]/g;
 
 function bundleRel(abs, root) {
   const rel = path.relative(root, abs);
@@ -258,7 +258,7 @@ function bundleRel(abs, root) {
 }
 
 function isTrackedCommandPath(rel) {
-  return /^(?:scripts|examples|docker)\//.test(rel);
+  return /^(?:scripts|examples|docker|tests)\//.test(rel);
 }
 
 function commandTargetExists(rel, fileAbs, root) {
@@ -284,19 +284,21 @@ function joinContinued(content) {
 }
 
 /**
- * Paths scripts/…, examples/…, and docker/… used as node, bash, sh, or docker
- * command arguments, plus path.join / spawn targets with those prefixes.
- * A path may live at the bundle root or, for a skill file, under that skill.
+ * Paths scripts/…, examples/…, docker/…, and tests/… used as node, bash, sh,
+ * or docker command arguments, plus path.join / spawn targets with those
+ * prefixes. path.join(__dirname, 'file') is checked when that sibling is
+ * absent. A path may live at the bundle root or, for a skill file, under
+ * that skill.
  */
 function missingCommandPaths(content, fileAbs, root) {
   const text = String(content);
   const missing = [];
   const seen = new Set();
-  const add = (token, line) => {
+  const add = (token, line, force = false) => {
     const key = `${token}@${line}`;
     if (!token || seen.has(key)) return;
     seen.add(key);
-    if (!isTrackedCommandPath(token)) return;
+    if (!force && !isTrackedCommandPath(token)) return;
     if (commandTargetExists(token, fileAbs, root)) return;
     missing.push({ token, line });
   };
@@ -336,7 +338,7 @@ function missingCommandPaths(content, fileAbs, root) {
     const rel = joinedBundlePath(joinMatch[1], fileAbs, root);
     if (!rel) continue;
     const line = text.slice(0, joinMatch.index).split('\n').length;
-    add(rel, line);
+    add(rel, line, true);
   }
   return missing;
 }
@@ -354,11 +356,23 @@ function joinedBundlePath(inner, fileAbs, root) {
     else pieces.push(match[1] != null ? match[1] : match[2]);
   }
   if (!pieces.length || !/^[\s,]*$/.test(inner.slice(last))) return '';
-  const namesCommandRoot = piece => /^(?:scripts|examples|docker)(?:\/|$)/.test(String(piece).replace(/\\/g, '/').replace(/^\.\//, ''));
-  if (!pieces.some(namesCommandRoot)) return '';
-  const abs = pieces[0] === path.dirname(fileAbs) ? path.resolve(...pieces) : path.resolve(path.dirname(fileAbs), ...pieces);
+  const namesCommandRoot = piece => /^(?:scripts|examples|docker|tests)(?:\/|$)/.test(String(piece).replace(/\\/g, '/').replace(/^\.\//, ''));
+  const dirnameFirst = pieces[0] === path.dirname(fileAbs);
+  const siblingFile = dirnameFirst
+    && pieces.length === 2
+    && typeof pieces[1] === 'string'
+    && /^[^/\\]+$/.test(pieces[1])
+    && pieces[1] !== '.'
+    && pieces[1] !== '..';
+  // Markdown samples are copied into another project. Only a real script's
+  // sibling join is a bundle path.
+  if (siblingFile && !pieces.some(namesCommandRoot) && /\.(?:md|mdc)$/i.test(fileAbs)) return '';
+  if (!pieces.some(namesCommandRoot) && !siblingFile) return '';
+  const abs = dirnameFirst ? path.resolve(...pieces) : path.resolve(path.dirname(fileAbs), ...pieces);
   const rel = bundleRel(abs, root);
-  return isTrackedCommandPath(rel) ? rel : '';
+  if (!rel) return '';
+  if (siblingFile || isTrackedCommandPath(rel)) return rel;
+  return '';
 }
 
 function scanMarkdownFile(file, ctx) {

@@ -744,14 +744,14 @@
       {
         "id": "cg-drop-permission-edit",
         "match": "Removing a confirmed-redundant permission entry (JSON has no comments — back up, log, then edit):\n\n```bash\ncp ~/.claude/settings.local.json ~/.claude/settings.local.json.bak\necho \"$(date -Iseconds) removed permission entry: Bash(git push) (undo: restore from .bak or re-add)\" >> ~/.claude/gc_log.md\njq '.permissions.allow -= [\"Bash(git push)\"]' ~/.claude/settings.local.json.bak \\\n  > ~/.claude/settings.local.json\n```",
-        "replace": "Removing a stale hook command. Back up, log, then edit `.cursor/hooks.json` or `~/.cursor/hooks.json`. There is no `permissions.allow` list:\n\n```bash\ncp .cursor/hooks.json .cursor/hooks.json.bak\necho \"$(date -Iseconds) removed stale hook command (undo: restore from .bak)\" >> ~/.cursor/ecc/gc_log.md\n```",
-        "note": "The permissions.allow edit example is a Claude settings schema. Hook edits use the Cursor hook files."
+        "replace": "Editing a permission rule. There is no `permissions.allow` key. Terminal UI rules are `[permission]` `allow`, `deny`, and `ask` in `~/.grok/config.toml` or `.grok/config.toml` (`deny` wins). Agents Window allowlists are `terminalAllowlist` and `mcpAllowlist` in `.cursor/permissions.json`. Back up the file before editing. A missing allow-list or deny-list is not something to add:\n\n```bash\ncp .cursor/permissions.json .cursor/permissions.json.bak\necho \"$(date -Iseconds) reviewed permission rules (undo: restore from .bak)\" >> ~/.cursor/ecc/gc_log.md\n```",
+        "note": "Names the Terminal UI [permission] channel and Agents Window permissions.json. Does not invent a settings.json key or a jq edit."
       },
       {
         "id": "cg-hooks-not-permissions",
         "match": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references:\n\n```bash\nfor f in ~/.claude/hooks/*; do\n  name=$(basename \"$f\")\n  grep -rq \"$name\" ~/.claude/settings.json ~/.claude/settings.local.json 2>/dev/null \\\n    || echo \"ORPHAN: $f\"\ndone\n```\n\nRedundant permission entries (channel 4) — duplicates, and specific grants shadowed by a wildcard:\n\n```bash\njq -r '.permissions.allow[]' ~/.claude/settings.local.json | sort | uniq -d\nif jq -e '.permissions.allow | index(\"Bash(*)\")' ~/.claude/settings.local.json >/dev/null; then\n  jq -r '.permissions.allow[]' ~/.claude/settings.local.json \\\n    | grep '^Bash(' | grep -vF 'Bash(*)'\nfi\n```",
-        "replace": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references.\nGrok Build has no `permissions.allow` schema. Hook scripts live in `.cursor/hooks/` and `~/.cursor/hooks/`. Check them against `.cursor/hooks.json` and `~/.cursor/hooks.json`:\n\n```bash\nfor dir in .cursor/hooks \"$HOME/.cursor/hooks\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/*; do\n    [ -e \"$f\" ] || continue\n    name=$(basename \"$f\")\n    grep -rq \"$name\" .cursor/hooks.json \"$HOME/.cursor/hooks.json\" 2>/dev/null \\\n      || echo \"ORPHAN: $f\"\n  done\ndone\n```",
-        "note": "Drops the Claude permissions.allow example. Hook checks use the Cursor hook files. Applied before the blanket ~/.claude/ rewrite."
+        "replace": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references. Plugin hooks are not registered until phase 6.\n\nPermission rules (channel 4) are not a `permissions.allow` list. Terminal UI: `[permission]` allow, deny, and ask in `~/.grok/config.toml` or `.grok/config.toml` (compact form such as `Bash(git *)`; `deny` wins over `allow`). Agents Window: `terminalAllowlist` and `mcpAllowlist` in `~/.cursor/permissions.json` and `.cursor/permissions.json`. A missing allow-list or deny-list is not a finding.\n\n```bash\nfor dir in .cursor/hooks \"$HOME/.cursor/hooks\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/*; do\n    [ -e \"$f\" ] || continue\n    name=$(basename \"$f\")\n    grep -rq \"$name\" .cursor/hooks.json \"$HOME/.cursor/hooks.json\" 2>/dev/null \\\n      || echo \"ORPHAN: $f\"\n  done\ndone\n```",
+        "note": "Drops the Claude permissions.allow jq. Names the real permission files without an invented edit schema."
       },
       {
         "id": "cg-boundary",
@@ -780,14 +780,14 @@
       {
         "id": "cg-description",
         "match": "description: Garbage collection for your Claude Code configuration. Periodically scans ~/.claude (skills, memory, hooks, permissions, MCP servers, caches) for redundant, stale, orphaned, or low-value items, then walks the user through a confirm-each-deletion cleanup. Use when the user says \"clean up my config\", \"config GC\", \"too many skills\", \"audit my setup\", \"my .claude is bloated\", or asks for a periodic config review.",
-        "replace": "description: Garbage collection for the Grok Build agent setup. Periodically scans `~/.cursor/ecc`, `~/.cursor/skills`, `.cursor/hooks.json`, and `~/.cursor/hooks.json` for redundant, stale, orphaned, or low-value items, then walks the user through a confirm-each-deletion cleanup. Use when the user says \"clean up my config\", \"config GC\", \"too many skills\", \"audit my setup\", or asks for a periodic config review. There is no permissions.allow list.",
+        "replace": "description: Garbage collection for the Grok Build agent setup. Periodically scans `~/.cursor/ecc`, `~/.cursor/skills`, `.cursor/hooks.json`, and `~/.cursor/hooks.json` for redundant, stale, orphaned, or low-value items, then walks the user through a confirm-each-deletion cleanup. Use when the user says \"clean up my config\", \"config GC\", \"too many skills\", \"audit my setup\", or asks for a periodic config review. Permission rules are Terminal UI `[permission]` and Agents Window `terminalAllowlist` / `mcpAllowlist`. There is no `permissions.allow` key.",
         "note": "The scan root is the agent data home and Cursor hook files, not a Claude config tree."
       },
       {
         "id": "cg-permission-row",
         "match": "| 4 | Permissions | `permissions.allow` in `settings.json` / `settings.local.json` | Duplicate entries; specific entries already covered by a wildcard (e.g. `Bash(git push)` when `Bash(*)` is allowed); one-off grants from past experiments |",
-        "replace": "| 4 | Hooks | `.cursor/hooks.json` and `~/.cursor/hooks.json` | Hook entries with no command, stale commands, or duplicates. There is no `permissions.allow` list. |",
-        "note": "The permissions channel was a Claude settings schema."
+        "replace": "| 4 | Permissions | Terminal UI `[permission]` in `~/.grok/config.toml` or `.grok/config.toml`; Agents Window `~/.cursor/permissions.json` and `.cursor/permissions.json` (`terminalAllowlist`, `mcpAllowlist`) | Duplicate or overly broad allow rules. A missing allow-list or deny-list is not a stale entry. There is no `permissions.allow` key. |",
+        "note": "The permissions channel is [permission] and permissions.json, not Claude settings.json."
       },
       {
         "id": "gc-mcp-row",
@@ -804,20 +804,20 @@
       {
         "id": "cg-no-allow-array",
         "match": "4. **Soft-delete confirmed items**: prefer `.disabled` rename for skills/hooks and `_gc_trash/<date>/` move for files. Permission entries live in JSON (no comments possible): back up the settings file, record each removed entry verbatim in `gc_log.md`, then remove it from the `allow` array with `jq`. Only hard-delete when the user explicitly asks.",
-        "replace": "4. **Soft-delete confirmed items**: prefer `.disabled` rename for skills/hooks and `_gc_trash/<date>/` move for files. Grok Build has no `allow` array. For a stale hook command, back up `.cursor/hooks.json` or `~/.cursor/hooks.json`, record the removed command in `gc_log.md`, then delete that command from the hook file. Only hard-delete when the user explicitly asks.",
-        "note": "Drops the jq permissions.allow procedure."
+        "replace": "4. **Soft-delete confirmed items**: prefer `.disabled` rename for skills/hooks and `_gc_trash/<date>/` move for files. Permission rules are not a `permissions.allow` array. Terminal UI rules are `[permission]` allow, deny, and ask in `config.toml`. Agents Window allowlists are `terminalAllowlist` and `mcpAllowlist` in `.cursor/permissions.json`. Back up that file, record the removed line in `gc_log.md`, then edit it. Only hard-delete when the user explicitly asks.",
+        "note": "Drops the jq permissions.allow procedure and names the real files."
       },
       {
         "id": "cg-no-allow-entries",
         "match": "- Permission cleanup is the highest-value channel per minute spent: redundant allow-entries make security review harder.",
-        "replace": "- Stale hook commands are the channel to review: a command that no longer exists, or a duplicate entry, is the signal. There is no permissions allow-list.",
-        "note": "There is no allow-list to clean."
+        "replace": "- Review permission rules by their own names: Terminal UI `[permission]` allow, deny, and ask; Agents Window `terminalAllowlist` and `mcpAllowlist` in `.cursor/permissions.json`. A missing list is not a defect. There is no `permissions.allow` key.",
+        "note": "Names the real allow and deny channels. Absence is not a defect."
       },
       {
         "id": "cg-no-permissions-channel",
         "match": "- `security-review` — pairs well with the permissions channel.",
-        "replace": "- `security-review` — review hook commands and project guidance. There is no permissions channel in Grok Build.",
-        "note": "Does not name a permissions channel."
+        "replace": "- `security-review` — review Terminal UI `[permission]` rules and Agents Window `.cursor/permissions.json` (`terminalAllowlist`, `mcpAllowlist`). There is no `permissions.allow` key.",
+        "note": "Names the Grok Build permission channels."
       }
     ],
     "strategic-compact": [
@@ -1112,8 +1112,8 @@
       {
         "id": "sec-bash-star",
         "match": "- `Bash(*)` in the allow list (unrestricted shell access)",
-        "replace": "- There is no shell allow-list in this build. Do not add one.",
-        "note": "Grok Build has no permissions.allow list. The Bash(*) entry is not retargeted onto a permissions schema."
+        "replace": "- An allow rule that matches every shell command. Terminal UI: `[permission]` allow, deny, and ask in `config.toml` (compact form such as `Bash(git *)`; `deny` wins). Agents Window: `terminalAllowlist` in `.cursor/permissions.json`. Do not treat a missing allow-list as a finding. There is no `permissions.allow` key.",
+        "note": "A broad allow rule is worth review. Absence of an allow-list is not a vulnerability, and the Claude key is not retargeted."
       },
       {
         "id": "sec-autorun",
@@ -1123,9 +1123,9 @@
       },
       {
         "id": "sec-no-deny-list",
-        "match": "- Missing deny lists in permissions",
-        "replace": "- There is no permissions deny list in this build",
-        "note": "Does not invent a permissions schema."
+        "match": "- Missing deny lists in permissions\n- Agents with unnecessary Bash access",
+        "replace": "- Agents with unnecessary Shell access\n\nA missing deny list is not a finding. Terminal UI `[permission]` deny is optional; when a rule is present, `deny` wins over `allow`. Agents Window uses `terminalAllowlist` and `mcpAllowlist`, not a deny list. There is no `permissions.allow` key.",
+        "note": "The deny bullet leaves the high-findings list. Absence is not a vulnerability."
       },
       {
         "id": "sec-no-pretool-finding",
@@ -1228,6 +1228,30 @@
         "match": "- Stop rules skip recursive `stop_hook_active` events to prevent infinite continuation loops.",
         "replace": "- Grok Build stop input is `status` and `loop_count`. There is no `stop_hook_active` field. The stop event is not registered until phase 6.",
         "note": "Drops a field that is not in the Grok Build hook reference."
+      },
+      {
+        "id": "hookify-regex-not-live",
+        "match": "Avoid nested quantifiers such as `(a+)+`. The runtime rejects patterns with\ncommon catastrophic-backtracking shapes because rules run synchronously in the\nhook path, and every regex evaluation has a 25 ms hard timeout. Invalid,\nsymlinked, or oversized local rules fail open and emit a\ndiagnostic without disabling other Hookify rules.",
+        "replace": "Avoid nested quantifiers such as `(a+)+`. No hook is registered until phase 6, so this build does not reject a regex, enforce a timeout, or keep one bad rule from disabling other hooks.",
+        "note": "The regex runtime is not active until phase 6."
+      },
+      {
+        "id": "hookify-warn-not-live",
+        "match": "- `warn` injects the message as event-specific additional context and does not block.",
+        "replace": "- `warn` is meant to show the rule message and let processing continue. No hook is registered until phase 6, so this does not happen yet.",
+        "note": "warn is not a live injection."
+      },
+      {
+        "id": "hookify-block-deny-not-live",
+        "match": "- `block` denies matching Bash, PowerShell, Write, Edit, or MultiEdit calls before execution.",
+        "replace": "- `block` is meant to deny a matching shell or file action before execution. No hook is registered until phase 6, so this does not happen yet.",
+        "note": "block does not deny calls until phase 6."
+      },
+      {
+        "id": "hookify-tracked-not-live",
+        "match": "Git-tracked local rules are disabled by default. Set\n`ECC_HOOKIFY_ALLOW_TRACKED=1` only after reviewing those files; ordinary\ngitignored rules created locally remain active without that override.",
+        "replace": "Git-tracked local rules are not enforced until phase 6. `ECC_HOOKIFY_ALLOW_TRACKED=1` is not consulted in this build, and a local rule does not stay active on its own.",
+        "note": "Tracked rules are not a live runtime."
       }
     ],
     "cost-tracking": [
@@ -1916,13 +1940,13 @@
       {
         "id": "cost-external-example",
         "match": "```python\nMODEL_SONNET = \"claude-sonnet-5\"\nMODEL_HAIKU = \"claude-haiku-4-5-20251001\"\n\n_SONNET_TEXT_THRESHOLD = 10_000  # chars\n_SONNET_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Select model based on task complexity.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _SONNET_TEXT_THRESHOLD or item_count >= _SONNET_ITEM_THRESHOLD:\n        return MODEL_SONNET  # Complex task\n    return MODEL_HAIKU  # Simple task (3-4x cheaper)\n```",
-        "replace": "Example of an external API. These ids are not Grok Build models. This plugin does not switch models by task. Keep the model the session already uses.\n\n```python\nEXTERNAL_MODEL_STANDARD = \"external-model-standard\"\nEXTERNAL_MODEL_FAST = \"external-model-fast\"\n\n_STANDARD_TEXT_THRESHOLD = 10_000  # chars\n_STANDARD_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Example of an external API. Not a Grok Build model id.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _STANDARD_TEXT_THRESHOLD or item_count >= _STANDARD_ITEM_THRESHOLD:\n        return EXTERNAL_MODEL_STANDARD\n    return EXTERNAL_MODEL_FAST\n```",
-        "note": "The working example does not paste Claude model ids into code."
+        "replace": "Example of an external API, not the session model. These ids are not Grok Build models. The function routes that application's own API calls.\n\n```python\nEXTERNAL_MODEL_STANDARD = \"external-model-standard\"\nEXTERNAL_MODEL_FAST = \"external-model-fast\"\n\n_STANDARD_TEXT_THRESHOLD = 10_000  # chars\n_STANDARD_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Route an external API call. Not the session model.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _STANDARD_TEXT_THRESHOLD or item_count >= _STANDARD_ITEM_THRESHOLD:\n        return EXTERNAL_MODEL_STANDARD\n    return EXTERNAL_MODEL_FAST\n```\n\nThis plugin does not switch models. Keep the model the session already uses. select_model() above routes an external API, not the session.",
+        "note": "Application routing stays. The session-model sentence comes after the function."
       },
       {
         "id": "cost-price-sheet",
         "match": "## Pricing Reference (2026)",
-        "replace": "## External API prices (2026)\n\nThese rows are an external API price sheet. They are not Grok Build models. This plugin does not switch models by task. Keep the model the session already uses.",
+        "replace": "## External API prices (2026)\n\nThese rows are an external API price sheet. They are not Grok Build models and not the session model.",
         "note": "The price table stays as an external reference. The old heading does not remain."
       }
     ],
@@ -1940,6 +1964,12 @@
         "match": "| Anthropic / Claude | OpenAI Codex | `cross-provider external critique` |",
         "replace": "| External model | OpenAI Codex | `cross-provider external critique` |",
         "note": "Does not instruct the user to call another product as this agent."
+      },
+      {
+        "id": "council-no-missing-test",
+        "match": "```bash\nECC_CODEX_ISOLATION_INTEGRATION=1 \\\n  node tests/scripts/council-multi-model.test.js\n```",
+        "replace": "The isolation test `tests/scripts/council-multi-model.test.js` is not part of this plugin. Do not run it from here.",
+        "note": "The node tests/ command points at a file the plugin does not ship."
       }
     ],
     "mcp-server-patterns": [
@@ -2044,10 +2074,28 @@
     ],
     "agentic-engineering": [
       {
+        "id": "agentic-no-routing-description",
+        "match": "description: Operate as an agentic engineer using eval-first execution, decomposition, and cost-aware model routing. Use when planning or executing engineering work that agents will carry out end to end.",
+        "replace": "description: Operate as an agentic engineer using eval-first execution and decomposition. This plugin does not switch the session model. Use when planning or executing engineering work that agents will carry out end to end.",
+        "note": "The description does not promise tier routing."
+      },
+      {
+        "id": "agentic-no-tier-principle",
+        "match": "3. Route model tiers by task complexity.",
+        "replace": "3. Keep the session model. This plugin does not switch models by task.",
+        "note": "Drops the tier-routing principle that contradicted the model section."
+      },
+      {
         "id": "agentic-no-claude-models",
         "match": "## Model Routing\n\n- Haiku: classification, boilerplate transforms, narrow edits\n- Sonnet: implementation and refactors\n- Opus: architecture, root-cause analysis, multi-file invariants",
-        "replace": "## Model Routing\n\nThis plugin does not switch models by task. Keep the model the session already uses.",
-        "note": "Task routing does not name Claude model families."
+        "replace": "## Model Routing\n\nThis plugin does not switch the session model. Keep the model the session already uses. Application code may still route its own API calls.",
+        "note": "Task routing does not name Claude model families or switch the session model."
+      },
+      {
+        "id": "agentic-no-escalate",
+        "match": "Escalate model tier only when lower tier fails with a clear reasoning gap.",
+        "replace": "Do not switch the session model when a step fails.",
+        "note": "Escalation does not change the session model."
       }
     ],
     "browser-qa": [
@@ -2112,6 +2160,24 @@
         "match": "## Routing Heuristic\n\n- `haiku`: deterministic, low-risk mechanical changes\n- `sonnet`: default for implementation and refactors\n- `opus`: architecture, deep review, ambiguous requirements\n\n## Required Output\n\n- recommended model\n- confidence level\n- why this model fits\n- fallback model if first attempt fails",
         "replace": "## Routing Heuristic\n\nThis plugin does not switch models by task. Keep the model the session already uses.\n\n## Required Output\n\n- the session model, unchanged\n- confidence level\n- why the current model is kept",
         "note": "No Claude tier list. The plugin does not switch the session model."
+      },
+      {
+        "id": "model-route-no-recommend",
+        "match": "Recommend the best model tier for the current task by complexity and budget.",
+        "replace": "Keep the model the session already uses. This plugin does not switch models.",
+        "note": "The body does not ask for a tier."
+      },
+      {
+        "id": "model-route-no-budget-flag",
+        "match": "`/model-route [task-description] [--budget low|med|high]`",
+        "replace": "`/model-route [task-description]`",
+        "note": "Drops the budget flag. The command does not switch models."
+      },
+      {
+        "id": "model-route-no-budget-arg",
+        "match": "- `--budget low|med|high` optional\n",
+        "replace": "",
+        "note": "The arguments list no longer offers a budget switch."
       }
     ],
     "plan": [
@@ -2270,6 +2336,36 @@
         "match": "- `bash`: triggers on Bash tool use and matches command patterns",
         "replace": "- `bash`: matches a shell command. The tool in this plugin is Shell. No hook is registered until phase 6, so this does not fire yet.",
         "note": "The event name stays bash. The tool is not named Bash, and the hook is not active."
+      },
+      {
+        "id": "hookify-help-regex-not-live",
+        "match": "- avoid nested quantifiers such as `(a+)+`; the runtime rejects unsafe regexes\n- every regex evaluation also has a 25 ms hard timeout\n- malformed or oversized rules fail open with a diagnostic so one bad local rule cannot disable all hooks",
+        "replace": "- avoid nested quantifiers such as `(a+)+`. No hook is registered until phase 6, so this build does not reject a regex, enforce a timeout, or keep one bad rule from disabling other hooks.",
+        "note": "The regex runtime is not active until phase 6."
+      },
+      {
+        "id": "hookify-help-file-event",
+        "match": "- `file`: triggers on Write/Edit tool use and matches file paths",
+        "replace": "- `file`: matches a file path. No hook is registered until phase 6, so this does not fire yet.",
+        "note": "The file event is not a live hook."
+      },
+      {
+        "id": "hookify-help-prompt-event",
+        "match": "- `prompt`: triggers on user message submission and matches input patterns",
+        "replace": "- `prompt`: matches the user message. No hook is registered until phase 6, so this does not fire yet.",
+        "note": "The prompt event is not a live hook."
+      },
+      {
+        "id": "hookify-help-all-event",
+        "match": "- `all`: triggers on all events",
+        "replace": "- `all`: would match every event. No hook is registered until phase 6, so this does not fire yet.",
+        "note": "The all event is not a live hook."
+      },
+      {
+        "id": "hookify-help-tracked-not-live",
+        "match": "- Git-tracked local rules require explicit `ECC_HOOKIFY_ALLOW_TRACKED=1` approval",
+        "replace": "- Git-tracked local rules are not enforced until phase 6. `ECC_HOOKIFY_ALLOW_TRACKED=1` is not consulted in this build.",
+        "note": "The tracked-rule gate is not a live runtime."
       }
     ],
     "pm2": [
@@ -2533,7 +2629,7 @@
       {
         "id": "harness-no-post-hook",
         "match": "Action: Define a Regression Eval for the existing hook tests, move the slow check to an async PostToolUse hook, then re-run the audit and `node tests/run-all.js`.",
-        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run the audit and `node tests/run-all.js`.",
+        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run `node scripts/harness-audit.js repo --format json`. A missing ECC suite runner is not a regression failure.",
         "note": "The example does not tell the user to install a hook."
       },
       {
@@ -2541,6 +2637,12 @@
         "match": "### Example: Slow PreToolUse hook flagged by the audit\n\nInput: `node scripts/harness-audit.js repo --format json` reports a PreToolUse hook exceeding the 200ms budget.",
         "replace": "### Example: Slow check flagged by the audit\n\nInput: `node scripts/harness-audit.js repo --format json` reports a slow check. Plugin hooks are not registered until phase 6.",
         "note": "The example does not describe a live PreToolUse hook."
+      },
+      {
+        "id": "harness-no-test-runner",
+        "match": "plus `node tests/run-all.js` (Regression Evals). If either fails",
+        "replace": "(Regression Evals). The ECC suite runner is not part of this plugin, so its absence is not a regression failure. If the audit fails",
+        "note": "Do not run tests/run-all.js. Its absence is not a failed regression."
       }
     ],
     "conversation-analyzer": [
@@ -3251,15 +3353,15 @@
     {
       "id": "audit-no-create-hooks",
       "file": "scripts/harness-audit.js",
-      "match": "path: 'hooks/hooks.json',\n      description: 'Hook configuration file exists',\n      pass: fileExists(rootDir, 'hooks/hooks.json'),\n      fix: 'Create hooks/hooks.json and define baseline hook events.',",
-      "replace": "path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hook configuration file exists',\n      pass: fileExists(rootDir, 'hooks/hooks.json'),\n      fix: 'Create hooks/hooks.json and define baseline hook events.',",
+        "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "The audit does not tell the user to create a Claude hooks file."
     },
     {
       "id": "audit-no-pretool-fix",
       "file": "scripts/harness-audit.js",
-      "match": "path: 'hooks/hooks.json',\n      description: 'Hooks include prompt submission guardrail event references',\n      pass: hooksJson.includes('beforeSubmitPrompt') || hooksJson.includes('PreToolUse'),\n      fix: 'Add prompt/tool preflight security guards in hooks/hooks.json.',",
-      "replace": "path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not add hook guards. Plugin hook registration is phase 6.',",
+        "match": "points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/hooks.json',\n      description: 'Hooks include prompt submission guardrail event references',\n      pass: hooksJson.includes('beforeSubmitPrompt') || hooksJson.includes('PreToolUse'),\n      fix: 'Add prompt/tool preflight security guards in hooks/hooks.json.',",
+        "replace": "points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not add hook guards. Plugin hook registration is phase 6.',",
       "note": "The check does not look for a Claude PreToolUse event."
     },
     {
@@ -3384,36 +3486,36 @@
     {
       "id": "audit-impl-count-phase6",
       "file": "scripts/harness-audit.js",
-      "match": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/',\n      description: 'At least 8 hook implementation scripts exist',\n      pass: countFiles(rootDir, 'scripts/hooks', '.js') >= 8,\n      fix: 'Add missing hook implementations in scripts/hooks/.',",
-      "replace": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/',\n      description: 'At least 8 hook implementation scripts exist',\n      pass: countFiles(rootDir, 'scripts/hooks', '.js') >= 8,\n      fix: 'Add missing hook implementations in scripts/hooks/.',",
+        "replace": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-suggest-compact-phase6",
       "file": "scripts/harness-audit.js",
-      "match": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/suggest-compact.js',\n      description: 'Suggest-compact automation hook exists',\n      pass: fileExists(rootDir, 'scripts/hooks/suggest-compact.js'),\n      fix: 'Implement scripts/hooks/suggest-compact.js for context pressure hints.',",
-      "replace": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/suggest-compact.js',\n      description: 'Suggest-compact automation hook exists',\n      pass: fileExists(rootDir, 'scripts/hooks/suggest-compact.js'),\n      fix: 'Implement scripts/hooks/suggest-compact.js for context pressure hints.',",
+        "replace": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-memory-dir-phase6",
       "file": "scripts/harness-audit.js",
-      "match": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/memory-persistence/',\n      description: 'Memory persistence hooks directory exists',\n      pass: fileExists(rootDir, 'hooks/memory-persistence'),\n      fix: 'Add hooks/memory-persistence with lifecycle hook definitions.',",
-      "replace": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/memory-persistence/',\n      description: 'Memory persistence hooks directory exists',\n      pass: fileExists(rootDir, 'hooks/memory-persistence'),\n      fix: 'Add hooks/memory-persistence with lifecycle hook definitions.',",
+        "replace": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-session-hooks-phase6",
       "file": "scripts/harness-audit.js",
-      "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
-      "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
+        "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
       "id": "audit-hook-tests-phase6",
       "file": "scripts/harness-audit.js",
-      "match": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'tests/hooks/hooks.test.js',\n      description: 'Hook coverage test file exists',\n      pass: fileExists(rootDir, 'tests/hooks/hooks.test.js'),\n      fix: 'Add tests/hooks/hooks.test.js for hook behavior validation.',",
-      "replace": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+        "match": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'tests/hooks/hooks.test.js',\n      description: 'Hook coverage test file exists',\n      pass: fileExists(rootDir, 'tests/hooks/hooks.test.js'),\n      fix: 'Add tests/hooks/hooks.test.js for hook behavior validation.',",
+        "replace": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
     },
     {
@@ -3451,6 +3553,112 @@
       "replaceEntireFile": true,
       "replace": "#!/usr/bin/env bash\n# Continuous Learning v2 - Observer notes\n#\n# Manual analysis until phase 7. This script does not start a background observer\n# and does not select a model.\necho \"continuous-learning-v2 analysis is manual until phase 7\" >&2\nexit 0\n",
       "note": "The start branch prints that analysis is manual and exits 0. No usage and no observer.enabled."
+    },
+    {
+      "id": "session-guardian-stub",
+      "file": "skills/continuous-learning-v2/agents/session-guardian.sh",
+      "match": "#!/usr/bin/env bash",
+      "replaceEntireFile": true,
+      "replace": "#!/usr/bin/env bash\n# session-guardian.sh\n#\n# Observation is not active until phase 7. This script does not gate a session,\n# does not write a cooldown log, and does not call observer-loop.sh.\necho \"continuous-learning-v2 observation is not active until phase 7\" >&2\nexit 0\n",
+      "note": "observer-loop.sh does not call this file. Exit 0, same as start-observer.sh."
+    },
+    {
+      "id": "audit-no-test-runner",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 3,\n      scopes: ['repo'],\n      path: 'tests/run-all.js',\n      description: 'Central test runner exists',\n      pass: fileExists(rootDir, 'tests/run-all.js'),\n      fix: 'Add tests/run-all.js to enforce complete suite execution.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'tests/run-all.js',\n      description: 'The ECC test runner is not part of this plugin',\n      pass: true,\n      fix: 'Do not add tests/run-all.js. It is not part of this plugin.',",
+      "note": "tests/run-all.js is not shipped. The audit must not tell the user to create it."
+    },
+    {
+      "id": "audit-no-test-script",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 3,\n      scopes: ['repo'],\n      path: 'package.json',\n      description: 'Test script runs validator chain before tests',\n      pass: typeof packageJson?.scripts?.test === 'string' && packageJson?.scripts?.test.includes('validate-commands.js') && packageJson?.scripts?.test.includes('tests/run-all.js'),\n      fix: 'Update package.json test script to run validators plus tests/run-all.js.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'package.json',\n      description: 'The test script is removed from this plugin on purpose',\n      pass: true,\n      fix: 'Do not restore a test script. This plugin does not ship tests/run-all.js.',",
+      "note": "The build strips the test script. Do not advise putting it back."
+    },
+    {
+      "id": "audit-no-doctor",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: 'scripts/doctor.js',\n      description: 'Installation drift doctor script exists',\n      pass: fileExists(rootDir, 'scripts/doctor.js'),\n      fix: 'Add scripts/doctor.js for install-state integrity checks.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'scripts/doctor.js',\n      description: 'scripts/doctor.js is not part of this plugin',\n      pass: true,\n      fix: 'Do not add scripts/doctor.js. It is not part of this plugin.',",
+      "note": "doctor.js is outside the plugin closure."
+    },
+    {
+      "id": "audit-no-token-doc",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: 'docs/token-optimization.md',\n      description: 'Token optimization documentation exists',\n      pass: fileExists(rootDir, 'docs/token-optimization.md'),\n      fix: 'Add docs/token-optimization.md with concrete context-cost controls.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'docs/token-optimization.md',\n      description: 'docs/token-optimization.md is not part of this plugin',\n      pass: true,\n      fix: 'Do not add docs/token-optimization.md. It is not part of this plugin.',",
+      "note": "The token doc is not shipped."
+    },
+    {
+      "id": "audit-no-cost-doc",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 3,\n      scopes: ['repo'],\n      path: 'docs/token-optimization.md',\n      description: 'Cost optimization documentation exists',\n      pass: fileExists(rootDir, 'docs/token-optimization.md'),\n      fix: 'Create docs/token-optimization.md with target settings and tradeoffs.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'docs/token-optimization.md',\n      description: 'docs/token-optimization.md is not part of this plugin',\n      pass: true,\n      fix: 'Do not add docs/token-optimization.md. It is not part of this plugin.',",
+      "note": "Same missing doc, second check. Do not advise creating it."
+    },
+    {
+      "id": "audit-no-opencode-parity",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo', 'commands'],\n      path: '.opencode/commands/harness-audit.md',\n      description: 'Harness-audit command parity exists between primary and OpenCode command docs',\n      pass: commandPrimary.length > 0 && commandPrimary === commandParity,\n      fix: 'Sync commands/harness-audit.md and .opencode/commands/harness-audit.md.',",
+      "replace": "points: 0,\n      scopes: ['repo', 'commands'],\n      path: 'commands/harness-audit.md',\n      description: 'OpenCode command docs are not part of this plugin',\n      pass: true,\n      fix: 'Do not add .opencode/commands/harness-audit.md. It is not part of this plugin.',",
+      "note": ".opencode is excluded. Do not advise syncing a file the plugin does not ship."
+    },
+    {
+      "id": "audit-no-test-count",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: 'tests/',\n      description: 'At least 10 test files exist',\n      pass: countFiles(rootDir, 'tests', '.test.js') >= 10,\n      fix: 'Increase automated test coverage across scripts/hooks/lib.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: 'tests/',\n      description: 'The ECC test suite is not part of this plugin',\n      pass: true,\n      fix: 'Do not add tests/ for this plugin. tests/run-all.js is not shipped.',",
+      "note": "A missing ECC suite is not a plugin gap to fill by creating tests/."
+    },
+    {
+      "id": "audit-ecc-security-agent",
+      "file": "scripts/harness-audit.js",
+      "match": "path: 'agents/security-reviewer.md',\n      description: 'Security reviewer agent exists',\n      pass: fileExists(rootDir, 'agents/security-reviewer.md'),\n      fix: 'Add agents/security-reviewer.md for delegated security audits.',",
+      "replace": "path: 'agents/ecc-security-reviewer.md',\n      description: 'Security reviewer agent exists',\n      pass: fileExists(rootDir, 'agents/ecc-security-reviewer.md'),\n      fix: 'The security reviewer in this plugin is agents/ecc-security-reviewer.md.',",
+      "note": "The built agent name is ecc-security-reviewer. Do not advise the unprefixed file."
+    },
+    {
+      "id": "audit-ecc-security-scan",
+      "file": "scripts/harness-audit.js",
+      "match": "path: 'commands/security-scan.md',\n      description: 'Security scan command exists',\n      pass: fileExists(rootDir, 'commands/security-scan.md'),\n      fix: 'Add commands/security-scan.md with scan and remediation workflow.',",
+      "replace": "path: 'commands/ecc-security-scan.md',\n      description: 'Security scan command exists',\n      pass: fileExists(rootDir, 'commands/ecc-security-scan.md'),\n      fix: 'The security scan command in this plugin is commands/ecc-security-scan.md.',",
+      "note": "security-scan is also a skill, so the command file is ecc-security-scan.md."
+    },
+    {
+      "id": "audit-no-github-workflows",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 3,\n      scopes: ['repo'],\n      path: '.github/workflows/',\n      description: 'GitHub Actions workflows are checked in',\n      pass: hasFileWithExtension(rootDir, '.github/workflows', ['.yml', '.yaml']),\n      fix: 'Add at least one workflow under .github/workflows/ so CI runs on every PR.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/workflows/',\n      description: '.github/workflows is not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/workflows. It is not part of this plugin.',",
+      "note": "CI workflows are not shipped in the plugin."
+    },
+    {
+      "id": "audit-no-github-pr",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/PULL_REQUEST_TEMPLATE.md',\n      description: 'A pull request template is configured',\n      pass:\n        fileExists(rootDir, '.github/PULL_REQUEST_TEMPLATE.md') ||\n        fileExists(rootDir, '.github/pull_request_template.md'),\n      fix: 'Add .github/PULL_REQUEST_TEMPLATE.md so PR descriptions follow a consistent shape.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/PULL_REQUEST_TEMPLATE.md',\n      description: 'A pull request template is not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/PULL_REQUEST_TEMPLATE.md. It is not part of this plugin.',",
+      "note": "The PR template is not shipped."
+    },
+    {
+      "id": "audit-no-github-issues",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/ISSUE_TEMPLATE/',\n      description: 'Issue templates are configured',\n      pass: hasFileWithExtension(rootDir, '.github/ISSUE_TEMPLATE', ['.md', '.yml', '.yaml']),\n      fix: 'Add at least one issue template under .github/ISSUE_TEMPLATE/.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/ISSUE_TEMPLATE/',\n      description: 'Issue templates are not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/ISSUE_TEMPLATE. It is not part of this plugin.',",
+      "note": "Issue templates are not shipped."
+    },
+    {
+      "id": "audit-no-github-codeowners",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 1,\n      scopes: ['repo'],\n      path: '.github/CODEOWNERS',\n      description: 'A CODEOWNERS file routes reviews',\n      pass:\n        fileExists(rootDir, 'CODEOWNERS') ||\n        fileExists(rootDir, '.github/CODEOWNERS') ||\n        fileExists(rootDir, 'docs/CODEOWNERS'),\n      fix: 'Add a CODEOWNERS file so PRs auto-request the right reviewers.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/CODEOWNERS',\n      description: 'CODEOWNERS is not part of this plugin',\n      pass: true,\n      fix: 'Do not add a CODEOWNERS file. It is not part of this plugin.',",
+      "note": "CODEOWNERS is not shipped."
+    },
+    {
+      "id": "audit-no-github-deps",
+      "file": "scripts/harness-audit.js",
+      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/dependabot.yml',\n      description: 'Automated dependency updates are configured',\n      pass:\n        fileExists(rootDir, '.github/dependabot.yml') ||\n        fileExists(rootDir, '.github/dependabot.yaml') ||\n        fileExists(rootDir, 'renovate.json') ||\n        fileExists(rootDir, '.github/renovate.json') ||\n        fileExists(rootDir, '.renovaterc'),\n      fix: 'Add a Dependabot or Renovate config so dependency updates land automatically.',",
+      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/dependabot.yml',\n      description: 'Dependabot config is not part of this plugin',\n      pass: true,\n      fix: 'Do not add Dependabot or Renovate config. It is not part of this plugin.',",
+      "note": "Dependency-update config is not shipped."
     },
     {
       "id": "install-local-no-build-command",

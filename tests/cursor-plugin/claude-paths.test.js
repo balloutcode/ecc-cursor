@@ -78,6 +78,9 @@ function runTests() {
     assert.strictEqual(lineHasBareClaudeWord('claude-project'), true);
     assert.strictEqual(lineHasBareClaudeWord('claude-in-chrome'), true);
     assert.strictEqual(lineHasBareClaudeWord('Claude.The next'), true);
+    assert.strictEqual(lineHasBareClaudeWord('foo.Claude'), true);
+    assert.strictEqual(lineHasBareClaudeWord('foo.CLAUDE/bar'), false);
+    assert.strictEqual(lineHasMarker("spawn('claud'+'e', ['-p'])"), true);
     assert.strictEqual(lineHasBareClaudeWord('getClaudeDir()'), false);
     assert.strictEqual(lineHasBareClaudeWord('ClaudeBot'), false);
     assert.strictEqual(lineHasBareClaudeWord('claude_session'), false);
@@ -185,6 +188,7 @@ function runTests() {
     assert.strictEqual(lineHasMarker('Claude subprocesses keep state'), true);
     assert.strictEqual(lineHasMarker('Continuous Claude keeps state'), true);
     assert.strictEqual(lineHasMarker("spawn('cla'+'ude', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker("spawn('claud'+'e', ['-p'])"), true);
     assert.strictEqual(lineHasMarker('bin = "claude"; spawn(bin, ["-p"])'), true);
     assert.strictEqual(lineHasMarker('args = ["Claude", "-p"]'), true);
     assert.strictEqual(lineHasMarker('args = ["Grok", "-p"]'), true);
@@ -236,6 +240,7 @@ function runTests() {
       ['subprocesses.txt', 'Claude subprocesses keep state'],
       ['continuous.txt', 'Continuous Claude keeps state'],
       ['concat.txt', "spawn('cla'+'ude', ['-p'])"],
+      ['concat-claud.txt', "spawn('claud'+'e', ['-p'])"],
       ['var-bin.txt', 'bin = "claude"; spawn(bin, ["-p"])'],
       ['argv-claude-case.txt', 'args = ["Claude", "-p"]'],
       ['argv-grok-case.txt', 'args = ["Grok", "-p"]'],

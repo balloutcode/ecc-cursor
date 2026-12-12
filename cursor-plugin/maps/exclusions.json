@@ -45,7 +45,7 @@
     "prompt-caching-strategy": "портируется в фазе 5.2: скилл описывает prompt caching Claude",
     "gateguard": "портируется в фазе 6: детекторы хуков ещё не подключены",
     "delivery-gate": "портируется в фазе 6: Stop-хук ещё не активен",
-    "safety-guard": "портируется в фазе 6.1: синтаксис разрешений Bash(...) не является механизмом Grok Build",
+    "safety-guard": "портируется позже: скилл описывает Claude permissions.allow. В Grok Build это [permission] allow/deny/ask и terminalAllowlist/mcpAllowlist, не отсутствие канала",
     "nanoclaw-repl": "не портируется в Grok Build: без scripts/claw.js рабочей функции нет",
     "continuous-learning": "портируется в фазе 6: Stop-hook extractor, хук не активен",
     "devfleet": "портируется в фазе 5.2: оркестрация Claude DevFleet, не механизм Grok Build",
@@ -57,7 +57,7 @@
   },
   "rules": {
     "rules/common/performance.md": "портируется в фазе 5.1: правило описывает effort, MAX_THINKING_TOKENS и документацию Claude Code",
-    "rules/common/hooks.md": "портируется в фазе 6: alwaysApply-правило велит настраивать permissions.allow и dangerously-skip-permissions и хуки, которых в Grok Build нет (разрешения — фаза 6.1)",
+    "rules/common/hooks.md": "портируется в фазе 6: alwaysApply-правило описывает Claude permissions.allow и dangerously-skip-permissions. Канал Grok Build другой: [permission] allow/deny/ask и .cursor/permissions.json. Хуки плагина не зарегистрированы.",
     "rules/angular/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
     "rules/arkts/hooks.md": "портируется в фазе 6: готовый JSON хуков PostToolUse, хуки плагина не зарегистрированы",
     "rules/cpp/hooks.md": "портируется в фазе 6: готовая конфигурация PostToolUse, хуки плагина не зарегистрированы",
