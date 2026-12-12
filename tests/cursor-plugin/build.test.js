@@ -433,6 +433,30 @@ function runTests() {
     assert.ok(!block[1].includes('fileExists'), 'event-name check is still OR-ed with file existence');
   });
 
+  t('consumer harness-audit fixes never forbid project hooks.json', () => {
+    const audit = fs.readFileSync(path.join(OUT_ROOT, 'scripts/harness-audit.js'), 'utf8');
+    const start = audit.indexOf('function getConsumerChecks');
+    const end = audit.indexOf('function summarizeCategoryScores');
+    assert.ok(start >= 0 && end > start, 'getConsumerChecks missing');
+    const consumer = audit.slice(start, end);
+    assert.ok(!consumer.includes('Do not create a hooks file'), 'consumer mode still forbids creating a hooks file');
+    const fixes = [...consumer.matchAll(/fix:\s*'((?:\\'|[^'])*)'/g)].map(match => match[1]);
+    assert.ok(fixes.length > 0, 'no consumer fixes found');
+    for (const fix of fixes) {
+      assert.ok(!fix.includes('Do not create a hooks file'), `consumer fix forbids hooks file: ${fix}`);
+    }
+    const guardrails = consumer.match(/id: 'consumer-hook-guardrails'[\s\S]*?fix: '([^']+)'/);
+    assert.ok(guardrails, 'consumer-hook-guardrails fix missing');
+    assert.ok(guardrails[1].includes('.cursor/hooks.json'), 'guardrails fix omits project hooks.json');
+    assert.ok(guardrails[1].includes('preToolUse'), 'guardrails fix omits preToolUse');
+    assert.ok(guardrails[1].includes('beforeSubmitPrompt'), 'guardrails fix omits beforeSubmitPrompt');
+    assert.ok(
+      guardrails[1].includes('https://docs.grok.com/build/agents-window/hooks'),
+      'guardrails fix lacks docs.grok.com hooks link'
+    );
+    assert.ok(guardrails[1].includes('phase 6'), 'guardrails fix does not keep plugin hooks in phase 6');
+  });
+
   t('LICENSE is included', () => {
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'LICENSE')));
   });

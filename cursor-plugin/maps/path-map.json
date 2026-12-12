@@ -2998,7 +2998,7 @@
       "id": "harness-overrides",
       "file": "scripts/harness-audit.js",
       "match": "      path: '.claude/',\n      description: 'Project-specific harness overrides exist under .claude/',\n      pass: countFiles(rootDir, '.claude/agents', '.md') > 0 ||\n        countFiles(rootDir, '.claude/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.claude/commands', '.md') > 0 ||\n        fileExists(rootDir, '.claude/settings.json') ||\n        fileExists(rootDir, '.claude/hooks.json'),\n      fix: 'Add project-local .claude hooks, commands, skills, or settings that tailor ECC to this repo.',",
-      "replace": "      path: '.cursor/',\n      description: 'Project-specific harness overrides exist under .cursor/',\n      pass: countFiles(rootDir, '.cursor/agents', '.md') > 0 ||\n        countFiles(rootDir, '.cursor/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.cursor/commands', '.md') > 0 ||\n        fileExists(rootDir, '.cursor/hooks.json') ||\n        fileExists(rootDir, '.cursor/mcp.json'),\n      fix: 'Add project-local .cursor agents, skills, commands, or mcp.json that tailor ECC to this repo. Do not create a hooks file. Plugin hook registration is phase 6.',"
+      "replace": "      path: '.cursor/',\n      description: 'Project-specific harness overrides exist under .cursor/',\n      pass: countFiles(rootDir, '.cursor/agents', '.md') > 0 ||\n        countFiles(rootDir, '.cursor/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.cursor/commands', '.md') > 0 ||\n        fileExists(rootDir, '.cursor/hooks.json') ||\n        fileExists(rootDir, '.cursor/mcp.json'),\n      fix: 'Add project-local .cursor agents, skills, commands, mcp.json, or hooks.json that tailor ECC to this repo. Project .cursor/hooks.json is a native Grok Build mechanism (see https://docs.grok.com/build/agents-window/hooks); plugin hooks arrive in phase 6.',"
     },
     {
       "id": "harness-instructions",
@@ -3010,7 +3010,7 @@
       "id": "harness-mcp",
       "file": "scripts/harness-audit.js",
       "match": "pass: fileExists(rootDir, '.mcp.json') || fileExists(rootDir, '.claude/settings.json') || fileExists(rootDir, '.claude/settings.local.json'),\n      fix: 'Add .mcp.json or .claude/settings.json so project-local tool configuration is explicit.',",
-      "replace": "pass: fileExists(rootDir, '.cursor/mcp.json') || fileExists(rootDir, '.cursor/hooks.json'),\n      fix: 'Add .cursor/mcp.json so project-local tool configuration is explicit. Do not create a hooks file. Plugin hook registration is phase 6.',"
+      "replace": "pass: fileExists(rootDir, '.cursor/mcp.json') || fileExists(rootDir, '.cursor/hooks.json'),\n      fix: 'Add .cursor/mcp.json or .cursor/hooks.json so project-local tool configuration is explicit. Project .cursor/hooks.json is a native Grok Build mechanism (see https://docs.grok.com/build/agents-window/hooks); plugin hooks arrive in phase 6.',"
     },
     {
       "id": "harness-mcp-path",
@@ -3615,8 +3615,8 @@
       "id": "audit-guardrails-no-add",
       "file": "scripts/harness-audit.js",
       "match": "fix: 'Add project-local hook settings or hook definitions for prompt/tool guardrails.',",
-      "replace": "fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
-      "note": "Consumer mode does not tell the user to add hook settings."
+      "replace": "fix: 'Add project-local .cursor/hooks.json with preToolUse/beforeSubmitPrompt (native Grok Build project hooks; see https://docs.grok.com/build/agents-window/hooks). Plugin hooks for this plugin arrive in phase 6.',",
+      "note": "Consumer mode scores project .cursor/hooks.json; plugin hooks stay phase 6."
     },
     {
       "id": "eval-header-no-example",
