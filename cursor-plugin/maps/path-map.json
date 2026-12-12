@@ -1136,7 +1136,7 @@
       {
         "id": "sec-opus-external",
         "match": "### Opus 4.6 Deep Analysis\n\nRun the adversarial three-agent pipeline for deeper analysis:\n\n```bash\n# Requires ANTHROPIC_API_KEY\nexport ANTHROPIC_API_KEY=your-key\nnpx ecc-agentshield scan --opus --stream\n```",
-        "replace": "### External AgentShield analysis\n\nThis option is AgentShield calling an external API. It is not a Grok Build model. Documented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)).\n\n```bash\nnpx ecc-agentshield scan --opus --stream\n```\n\nThe `--opus` flag belongs to that external scanner. Do not put an API key in the command.",
+        "replace": "### External AgentShield analysis\n\nThis option is AgentShield calling an external API. It is not a Grok Build model. This plugin does not switch models. Keep the model the session already uses.\n\n```bash\nnpx ecc-agentshield scan --opus --stream\n```\n\nThe `--opus` flag belongs to that external scanner. Do not put an API key in the command.",
         "note": "The deep-analysis flag is an external scanner, not a model of this agent."
       }
     ],
@@ -1339,9 +1339,9 @@
     "docker-patterns": [
       {
         "id": "docker-harness-not-in-plugin",
-        "match": "The dry run executes the current public command contract:\n\n```bash\necc install --profile core --target claude-project --dry-run --json\n```\n\nBefore that command runs, the container creates a locally packed npm artifact\nfrom the read-only checkout with `npm pack --ignore-scripts`. It extracts the\nself-created tarball under `/tmp`, validates the `ecc-universal` package name,\nrequired install manifests, and the confined `package.json` `bin.ecc` mapping,\nthen invokes the extracted `ecc` executable. The runtime stays on\n`network_mode: none`, does not execute package lifecycle scripts, and does not\nrely on host `node_modules`; its exact pinned production dependencies are\nalready present in the image.\n\nThe harness rejects an empty plan, a non-`claude-project` target, any operation\noutside `/workspace/project/.claude`, or any dry run that creates the target\ndirectory. `install` performs the isolated apply twice, checks its managed\ninstall state, lists the installed target, and runs `doctor`.",
-        "replace": "The upstream plugin-setup harness is not part of this plugin. It is a test harness in the ECC repository, not an install contract for Grok Build. Do not run `ecc install`, and do not pass a project target name from that harness.\n\nThis plugin is installed from Customize → Plugins, or from an ECC checkout with `node scripts/cursor-plugin/install-local.js`, then a full restart.",
-        "note": "The claude-project target and the confined harness are not in this plugin."
+        "match": "### Exercise the ECC Plugin Setup Harness\n\nUse `docker/plugin-setup/compose.yaml` as the reference implementation. It provides:\n\n- `fixture-tests` for the focused install manifest, target, and executor suite.\n- `real-cli` for the pinned Debian-based generic Linux image.\n- `real-cli-ubuntu` for the pinned Ubuntu image.\n\nValidate the Compose model before building:\n\n```bash\ndocker compose -f docker/plugin-setup/compose.yaml config --quiet\n```\n\nBuild both real Linux images:\n\n```bash\ndocker compose -f docker/plugin-setup/compose.yaml \\\n  build real-cli real-cli-ubuntu\n```\n\nRun the safe default flow in each image:\n\n```bash\ndocker compose -p ecc-plugin-debian-test \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --rm -T real-cli dry-run\n\ndocker compose -p ecc-plugin-ubuntu-test \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --rm -T real-cli-ubuntu dry-run\n```\n\nThe dry run executes the current public command contract:\n\n```bash\necc install --profile core --target claude-project --dry-run --json\n```\n\nBefore that command runs, the container creates a locally packed npm artifact\nfrom the read-only checkout with `npm pack --ignore-scripts`. It extracts the\nself-created tarball under `/tmp`, validates the `ecc-universal` package name,\nrequired install manifests, and the confined `package.json` `bin.ecc` mapping,\nthen invokes the extracted `ecc` executable. The runtime stays on\n`network_mode: none`, does not execute package lifecycle scripts, and does not\nrely on host `node_modules`; its exact pinned production dependencies are\nalready present in the image.\n\nThe harness rejects an empty plan, a non-`claude-project` target, any operation\noutside `/workspace/project/.claude`, or any dry run that creates the target\ndirectory. `install` performs the isolated apply twice, checks its managed\ninstall state, lists the installed target, and runs `doctor`.\n\n### Start, Open, Reconnect, and Clean Up a Named Session\n\nStart a detached container without `--rm` so leaving a terminal does not remove\nthe session:\n\n```bash\ndocker compose -p ecc-plugin-session \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --detach --name ecc-plugin-shell real-cli shell\n```\n\nThe container copies the read-only fixture to the stable private directory\n`/workspace/project`. Confirm it is running, then emit the Docker side of the\nterminal-opener v1 data contract:\n\n```bash\ndocker inspect --format '{{.State.Running}}' ecc-plugin-shell\nnode docker/plugin-setup/interactive-plan.js \\\n  --container ecc-plugin-shell \\\n  --workdir /workspace/project \\\n  --json \\\n  -- bash\n```\n\nThe JSON result has exactly an `executable` and `argv` boundary (plus\n`contractVersion: 1`): the executable is `docker`, and argv begins with\n`exec`, `-it`, and `-w`. Pass that data to the separate terminal-opener skill\nwhen it is installed. This Docker harness deliberately does not import a\nterminal adapter, interpolate a shell command, or manage a host GUI process.\nUntil then, open the same PTY in the current host terminal directly:\n\n```bash\ndocker exec -it -w /workspace/project ecc-plugin-shell bash\n```\n\nExit the shell without stopping the detached container. Reconnect with the\nsame `docker exec -it` command. When finished, remove the exact named container\nand its Compose project resources:\n\n```bash\ndocker rm --force ecc-plugin-shell\ndocker compose -p ecc-plugin-session \\\n  -f docker/plugin-setup/compose.yaml \\\n  down --remove-orphans\n```\n\nHost credentials are absent by default and credential directories are never\nmounted. The default service also has no network access. When an authenticated\nprovider session genuinely needs a network, build `real-cli` first and then opt\nin visibly with `docker compose -f docker/plugin-setup/compose.yaml\n--profile networked run --service-ports real-cli-networked shell`. The\n`--service-ports` flag publishes the service's loopback callback mapping.\nPrefer authenticating inside that disposable session. If a CI run must\ninherit a host environment credential, make that opt-in at invocation with an\nexplicit Compose `--env NAME` flag, understand that the value is inspectable\nand can be exfiltrated for the container lifetime, and remove the exact named\ncontainer immediately after.\n\n### Authenticate Codex Inside the Networked Session\n\n`codex login` binds its OAuth callback server to `127.0.0.1:1455` inside the\ncontainer. A Docker port publish forwards to the container interface, not\nloopback, so the host browser's redirect to `http://localhost:1455` is refused\nwithout a bridge. The `real-cli-networked` service publishes host\n`127.0.0.1:1455` to container port `1456`; bridge that port to loopback before\nlogging in:\n\n```bash\n(\n  set -e\n  npm install --global @openai/codex@0.162.0   # the harness image does not ship codex\n  node /ecc/docker/plugin-setup/codex-auth-relay.js &\n  relay_pid=$!\n  trap 'kill \"$relay_pid\" 2>/dev/null || true; wait \"$relay_pid\" 2>/dev/null || true' EXIT\n  codex login\n)\n```\n\nThe networked service sets `NPM_CONFIG_PREFIX=/tmp/ecc-npm` and adds its `bin`\ndirectory to `PATH`. This keeps the pinned installation writable for UID 1000\non the executable `/tmp` mount while the root filesystem remains read-only.\n\nComplete the sign-in in the host browser. Each attempt mints a fresh\n`state`/`code`, so always follow the newest printed link. The token stays in\nthe disposable container's `~/.codex/auth.json`; removing the named container\ndeletes that credential copy. The login block stops the relay on success or failure.\nOnly one container can hold host port 1455 at a time\nbecause the OAuth redirect targets a fixed port.\n\nThe host publish is restricted to loopback. Inside the container, the relay\nlistens on all interfaces so Docker can forward to it; other containers on the\nsame bridge network can reach it while it runs. Use a dedicated network without\nuntrusted peers for this login, and remove the exact named container after use.\nIdle callback connections close after 30 seconds.\n\nRun the same focused suite natively on the host:\n\n```bash\nnpm run test:plugin-setup-platform\n```\n\nInspect the produced identity and environment before trusting the image:\n\n```bash\ndocker image inspect ecc-plugin-setup:debian ecc-plugin-setup:ubuntu\n```\n\nClean each named test project without deleting unrelated volumes or images:\n\n```bash\ndocker compose -p ecc-plugin-debian-test \\\n  -f docker/plugin-setup/compose.yaml down --remove-orphans\ndocker compose -p ecc-plugin-ubuntu-test \\\n  -f docker/plugin-setup/compose.yaml down --remove-orphans\n```",
+        "replace": "### Plugin setup harness\n\nThe upstream plugin-setup harness is not part of this plugin. It is a test harness in the ECC repository, not an install contract for Grok Build. Do not run `ecc install`, and do not pass a project target name from that harness.\n\nThis plugin is installed from Customize → Plugins, or from an ECC checkout with `node scripts/cursor-plugin/install-local.js`, then a full restart.",
+        "note": "The harness compose commands are not in this plugin. The caveat replaces that section."
       }
     ],
     "configure-ecc": [
@@ -1512,7 +1512,7 @@
       {
         "id": "prompt-model-table",
         "match": "**Model recommendation** (include in output):\n\n| Scope | Recommended Model | Rationale |\n|-------|------------------|-----------|\n| TRIVIAL-LOW | Sonnet 5 | Fast, cost-efficient for simple tasks |\n| MEDIUM | Sonnet 5 | Best coding model for standard work |\n| HIGH | Sonnet 5 (main) + Opus 5 (planning) | Opus for architecture, Sonnet for implementation |\n| EPIC | Opus 5 (blueprint) + Sonnet 5 (execution) | Deep reasoning for multi-session planning |",
-        "replace": "**Session model** (include in output):\n\nDocumented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task. Keep the model the session already uses.\n\n| Scope | Workflow |\n|-------|----------|\n| TRIVIAL-LOW | One short prompt |\n| MEDIUM | Plan, then implement |\n| HIGH | Plan, then implement in phases |\n| EPIC | Blueprint, then one phase per session |",
+        "replace": "**Session model** (include in output):\n\nThis plugin does not switch models by task. Keep the model the session already uses.\n\n| Scope | Workflow |\n|-------|----------|\n| TRIVIAL-LOW | One short prompt |\n| MEDIUM | Plan, then implement |\n| HIGH | Plan, then implement in phases |\n| EPIC | Blueprint, then one phase per session |",
         "note": "The recommendation table does not name Claude model families."
       },
       {
@@ -1886,6 +1886,18 @@
         "match": "Use Claude to evaluate open-ended outputs:",
         "replace": "Use the agent to evaluate open-ended outputs:",
         "note": "The evaluator is the agent."
+      },
+      {
+        "id": "eval-no-example-command",
+        "match": "```sh\nnode scripts/eval-harness.js example\n```",
+        "replace": "The example runner is not included in this plugin.",
+        "note": "examples/eval-harness/run-example.js is not in this plugin."
+      },
+      {
+        "id": "eval-no-example-records",
+        "match": "The example records\nthat refusal and inspects source without executing or scoring it.",
+        "replace": "There is no bundled example in this plugin.",
+        "note": "The missing example does not record a refusal from this plugin."
       }
     ],
     "cost-aware-llm-pipeline": [
@@ -1904,13 +1916,13 @@
       {
         "id": "cost-external-example",
         "match": "```python\nMODEL_SONNET = \"claude-sonnet-5\"\nMODEL_HAIKU = \"claude-haiku-4-5-20251001\"\n\n_SONNET_TEXT_THRESHOLD = 10_000  # chars\n_SONNET_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Select model based on task complexity.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _SONNET_TEXT_THRESHOLD or item_count >= _SONNET_ITEM_THRESHOLD:\n        return MODEL_SONNET  # Complex task\n    return MODEL_HAIKU  # Simple task (3-4x cheaper)\n```",
-        "replace": "Example of an external API. These ids are not Grok Build models. Documented Grok Build models are `grok-build` and `grok-4.7`.\n\n```python\nEXTERNAL_MODEL_STANDARD = \"external-model-standard\"\nEXTERNAL_MODEL_FAST = \"external-model-fast\"\n\n_STANDARD_TEXT_THRESHOLD = 10_000  # chars\n_STANDARD_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Example of an external API. Not a Grok Build model id.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _STANDARD_TEXT_THRESHOLD or item_count >= _STANDARD_ITEM_THRESHOLD:\n        return EXTERNAL_MODEL_STANDARD\n    return EXTERNAL_MODEL_FAST\n```",
+        "replace": "Example of an external API. These ids are not Grok Build models. This plugin does not switch models by task. Keep the model the session already uses.\n\n```python\nEXTERNAL_MODEL_STANDARD = \"external-model-standard\"\nEXTERNAL_MODEL_FAST = \"external-model-fast\"\n\n_STANDARD_TEXT_THRESHOLD = 10_000  # chars\n_STANDARD_ITEM_THRESHOLD = 30     # items\n\ndef select_model(\n    text_length: int,\n    item_count: int,\n    force_model: str | None = None,\n) -> str:\n    \"\"\"Example of an external API. Not a Grok Build model id.\"\"\"\n    if force_model is not None:\n        return force_model\n    if text_length >= _STANDARD_TEXT_THRESHOLD or item_count >= _STANDARD_ITEM_THRESHOLD:\n        return EXTERNAL_MODEL_STANDARD\n    return EXTERNAL_MODEL_FAST\n```",
         "note": "The working example does not paste Claude model ids into code."
       },
       {
         "id": "cost-price-sheet",
         "match": "## Pricing Reference (2026)",
-        "replace": "## External API prices (2026)\n\nThese rows are an external API price sheet. They are not Grok Build models. Documented Grok Build models are `grok-build` and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task.",
+        "replace": "## External API prices (2026)\n\nThese rows are an external API price sheet. They are not Grok Build models. This plugin does not switch models by task. Keep the model the session already uses.",
         "note": "The price table stays as an external reference. The old heading does not remain."
       }
     ],
@@ -2034,7 +2046,7 @@
       {
         "id": "agentic-no-claude-models",
         "match": "## Model Routing\n\n- Haiku: classification, boilerplate transforms, narrow edits\n- Sonnet: implementation and refactors\n- Opus: architecture, root-cause analysis, multi-file invariants",
-        "replace": "## Model Routing\n\nDocumented Grok Build models are `grok-build` (the default for coding and agent sessions) and `grok-4.7` ([settings](https://docs.grok.com/build/settings)). This plugin does not switch models by task. Keep the model the session already uses.",
+        "replace": "## Model Routing\n\nThis plugin does not switch models by task. Keep the model the session already uses.",
         "note": "Task routing does not name Claude model families."
       }
     ],
@@ -2088,6 +2100,20 @@
     ]
   },
   "commandOverrides": {
+    "model-route": [
+      {
+        "id": "model-route-no-catalog",
+        "match": "Recommend the best model tier for the current task based on complexity, risk, and budget.",
+        "replace": "Keep the model the session already uses. This plugin does not switch models by task.",
+        "note": "The description does not name a model catalog."
+      },
+      {
+        "id": "model-route-no-tiers",
+        "match": "## Routing Heuristic\n\n- `haiku`: deterministic, low-risk mechanical changes\n- `sonnet`: default for implementation and refactors\n- `opus`: architecture, deep review, ambiguous requirements\n\n## Required Output\n\n- recommended model\n- confidence level\n- why this model fits\n- fallback model if first attempt fails",
+        "replace": "## Routing Heuristic\n\nThis plugin does not switch models by task. Keep the model the session already uses.\n\n## Required Output\n\n- the session model, unchanged\n- confidence level\n- why the current model is kept",
+        "note": "No Claude tier list. The plugin does not switch the session model."
+      }
+    ],
     "plan": [
       {
         "id": "plan-multi-pointer",
@@ -2236,7 +2262,7 @@
       {
         "id": "hookify-help-block-not-active",
         "match": "- `block` denies matching shell/file actions before execution\n- `block` on prompt, post-tool, or stop events uses that event's structured block decision",
-        "replace": "- `block` is not active until phase 6. This build has no deny for shell or file actions, and no structured block-decision API.\n- `stop` has no deny decision. Its output in this build is only `followup_message`.",
+        "replace": "- `block` is not active until phase 6.\n- `stop` has no deny decision. Its output in this build is only `followup_message` ([Agents Window hooks](https://docs.grok.com/build/agents-window/hooks)).",
         "note": "block is not a working action. Stop cannot deny."
       },
       {
@@ -2798,7 +2824,7 @@
       "id": "harness-overrides",
       "file": "scripts/harness-audit.js",
       "match": "      path: '.claude/',\n      description: 'Project-specific harness overrides exist under .claude/',\n      pass: countFiles(rootDir, '.claude/agents', '.md') > 0 ||\n        countFiles(rootDir, '.claude/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.claude/commands', '.md') > 0 ||\n        fileExists(rootDir, '.claude/settings.json') ||\n        fileExists(rootDir, '.claude/hooks.json'),\n      fix: 'Add project-local .claude hooks, commands, skills, or settings that tailor ECC to this repo.',",
-      "replace": "      path: '.cursor/',\n      description: 'Project-specific harness overrides exist under .cursor/',\n      pass: countFiles(rootDir, '.cursor/agents', '.md') > 0 ||\n        countFiles(rootDir, '.cursor/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.cursor/commands', '.md') > 0 ||\n        fileExists(rootDir, '.cursor/hooks.json') ||\n        fileExists(rootDir, '.cursor/mcp.json'),\n      fix: 'Add project-local .cursor agents, skills, commands, hooks.json, or mcp.json that tailor ECC to this repo.',"
+      "replace": "      path: '.cursor/',\n      description: 'Project-specific harness overrides exist under .cursor/',\n      pass: countFiles(rootDir, '.cursor/agents', '.md') > 0 ||\n        countFiles(rootDir, '.cursor/skills', 'SKILL.md') > 0 ||\n        countFiles(rootDir, '.cursor/commands', '.md') > 0 ||\n        fileExists(rootDir, '.cursor/hooks.json') ||\n        fileExists(rootDir, '.cursor/mcp.json'),\n      fix: 'Add project-local .cursor agents, skills, commands, or mcp.json that tailor ECC to this repo. Do not create a hooks file. Plugin hook registration is phase 6.',"
     },
     {
       "id": "harness-instructions",
@@ -2810,7 +2836,7 @@
       "id": "harness-mcp",
       "file": "scripts/harness-audit.js",
       "match": "pass: fileExists(rootDir, '.mcp.json') || fileExists(rootDir, '.claude/settings.json') || fileExists(rootDir, '.claude/settings.local.json'),\n      fix: 'Add .mcp.json or .claude/settings.json so project-local tool configuration is explicit.',",
-      "replace": "pass: fileExists(rootDir, '.cursor/mcp.json') || fileExists(rootDir, '.cursor/hooks.json'),\n      fix: 'Add .cursor/mcp.json or .cursor/hooks.json so project-local tool configuration is explicit.',"
+      "replace": "pass: fileExists(rootDir, '.cursor/mcp.json') || fileExists(rootDir, '.cursor/hooks.json'),\n      fix: 'Add .cursor/mcp.json so project-local tool configuration is explicit. Do not create a hooks file. Plugin hook registration is phase 6.',"
     },
     {
       "id": "harness-mcp-path",
@@ -2907,7 +2933,7 @@
       "file": "skills/continuous-learning-v2/agents/observer-loop.sh",
       "match": "# Continuous Learning v2 - Observer background loop\n",
       "replaceEntireFile": true,
-      "replace": "#!/usr/bin/env bash\n# Continuous Learning v2 - Observer background loop\n# не активен до фазы 7 (будет /loop)\nexit 0\n"
+      "replace": "#!/usr/bin/env bash\n# Continuous Learning v2 - Observer background loop\n# The loop script exits until phase 7.\nexit 0\n"
     },
     {
       "id": "observe-skip-mem",
@@ -2937,7 +2963,7 @@
       "id": "observe-not-registered",
       "file": "skills/continuous-learning-v2/hooks/observe.sh",
       "match": "# Registered via plugin hooks/hooks.json (auto-loaded when plugin is enabled).\n# Can also be registered manually in ~/.claude/settings.json.",
-      "replace": "# хук не активен до фазы 7"
+      "replace": "# The hook script exits until phase 7."
     },
     {
       "id": "instinct-test-tree",
@@ -2980,7 +3006,7 @@
       "id": "start-observer-no-cli",
       "file": "skills/continuous-learning-v2/agents/start-observer.sh",
       "match": "# to prevent claude CLI failures from killing the observer loop.",
-      "replace": "# The observer loop is not active until phase 7 (/loop)."
+      "replace": "# The loop script exits until phase 7."
     },
     {
       "id": "start-observer-header",
@@ -3354,6 +3380,84 @@
       "match": "- the Claude cloud session is recorded honestly (selected, transcript absent).",
       "replace": "- the source cloud session is recorded honestly (selected, transcript absent).",
       "note": "The test comment matches the provenance wording."
+    },
+    {
+      "id": "audit-impl-count-phase6",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/',\n      description: 'At least 8 hook implementation scripts exist',\n      pass: countFiles(rootDir, 'scripts/hooks', '.js') >= 8,\n      fix: 'Add missing hook implementations in scripts/hooks/.',",
+      "replace": "      id: 'tool-hooks-impl-count',\n      category: 'Tool Coverage',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-suggest-compact-phase6",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/suggest-compact.js',\n      description: 'Suggest-compact automation hook exists',\n      pass: fileExists(rootDir, 'scripts/hooks/suggest-compact.js'),\n      fix: 'Implement scripts/hooks/suggest-compact.js for context pressure hints.',",
+      "replace": "      id: 'context-suggest-compact-hook',\n      category: 'Context Efficiency',\n      points: 3,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-memory-dir-phase6",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'hooks/memory-persistence/',\n      description: 'Memory persistence hooks directory exists',\n      pass: fileExists(rootDir, 'hooks/memory-persistence'),\n      fix: 'Add hooks/memory-persistence with lifecycle hook definitions.',",
+      "replace": "      id: 'memory-hooks-dir',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-session-hooks-phase6",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
+      "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-hook-tests-phase6",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'tests/hooks/hooks.test.js',\n      description: 'Hook coverage test file exists',\n      pass: fileExists(rootDir, 'tests/hooks/hooks.test.js'),\n      fix: 'Add tests/hooks/hooks.test.js for hook behavior validation.',",
+      "replace": "      id: 'quality-hook-tests',\n      category: 'Quality Gates',\n      points: 2,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-guardrails-no-add",
+      "file": "scripts/harness-audit.js",
+      "match": "fix: 'Add project-local hook settings or hook definitions for prompt/tool guardrails.',",
+      "replace": "fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
+      "note": "Consumer mode does not tell the user to add hook settings."
+    },
+    {
+      "id": "eval-header-no-example",
+      "file": "scripts/eval-harness.js",
+      "match": " *   node scripts/eval-harness.js example\n",
+      "replace": " *\n",
+      "note": "The example subcommand is not listed until run-example.js is in the plugin."
+    },
+    {
+      "id": "eval-drop-spawn-import",
+      "file": "scripts/eval-harness.js",
+      "match": "const { spawnSync } = require('child_process');\n",
+      "replace": "",
+      "note": "example no longer spawns a child process."
+    },
+    {
+      "id": "eval-example-not-included",
+      "file": "scripts/eval-harness.js",
+      "match": "function runExample(action) {\n  const script = path.join(__dirname, '..', 'examples', 'eval-harness', 'run-example.js');\n  const result = spawnSync(process.execPath, [script, ...(action ? [action] : [])], { stdio: 'inherit' });\n  if (result.error) {\n    // OS errors may contain command arguments or private paths. Report only\n    // this stable diagnostic, never the child error object or its message.\n    process.stderr.write('eval-harness: example.spawn_failed: unable to start example process\\n');\n    process.exit(1);\n  }\n  process.exit(result.status === null ? 1 : result.status);\n}",
+      "replace": "function runExample() {\n  process.stderr.write('eval-harness: example is not included in this plugin\\n');\n  process.exit(1);\n}",
+      "note": "Exit before spawn. examples/eval-harness/run-example.js is not in this plugin."
+    },
+    {
+      "id": "start-observer-manual",
+      "file": "skills/continuous-learning-v2/agents/start-observer.sh",
+      "match": "#!/usr/bin/env bash",
+      "replaceEntireFile": true,
+      "replace": "#!/usr/bin/env bash\n# Continuous Learning v2 - Observer notes\n#\n# Manual analysis until phase 7. This script does not start a background observer\n# and does not select a model.\necho \"continuous-learning-v2 analysis is manual until phase 7\" >&2\nexit 0\n",
+      "note": "The start branch prints that analysis is manual and exits 0. No usage and no observer.enabled."
+    },
+    {
+      "id": "install-local-no-build-command",
+      "file": "scripts/cursor-plugin/install-local.js",
+      "match": "console.error('build output missing. Run: node scripts/cursor-plugin/build.js');",
+      "replace": "console.error('build output missing. Build the plugin before running install-local.');",
+      "note": "The bundled copy must not tell the user to run scripts/cursor-plugin/build.js, which is not in the plugin."
     }
   ],
   "ruleOverrides": {

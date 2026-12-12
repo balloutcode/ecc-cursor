@@ -809,6 +809,13 @@ function collectScripts(seedFiles, warnings, exclusions, scriptRewrites, compile
       }
       enqueue(resolved);
     }
+    // path.join(__dirname, 'sibling.js') is a launch path require() does not see.
+    const SAME_DIR_JOIN_RE = /path\.join\(\s*__dirname\s*,\s*['"]([^'"/]+\.(?:js|cjs|mjs|sh|py))['"]\s*\)/g;
+    SAME_DIR_JOIN_RE.lastIndex = 0;
+    while ((m = SAME_DIR_JOIN_RE.exec(content)) !== null) {
+      const sibling = path.join(path.dirname(file), m[1]);
+      if (fs.existsSync(sibling) && fs.statSync(sibling).isFile()) enqueue(sibling);
+    }
   }
 
   const ops = [...included.entries()]

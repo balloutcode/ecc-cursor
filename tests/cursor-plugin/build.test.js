@@ -285,6 +285,58 @@ function runTests() {
     }
   });
 
+  t('review 8: model list, observer, hooks advice, example, and docker commands', () => {
+    const read = rel => fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8');
+    const bundle = listRel(OUT_ROOT);
+    const cyr = /[А-Яа-яЁё]/;
+    const allowedCyr = 'e.g. "Проект"';
+    for (const rel of bundle) {
+      if (!/\.(md|mdc|js|mjs|cjs|sh|py|json|yml|yaml)$/.test(rel)) continue;
+      const text = fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8').split(allowedCyr).join('');
+      assert.ok(!cyr.test(text), `cyrillic in ${rel}`);
+    }
+    for (const rel of [
+      'skills/agentic-engineering/SKILL.md',
+      'skills/prompt-optimizer/SKILL.md',
+      'skills/security-scan/SKILL.md',
+      'skills/cost-aware-llm-pipeline/SKILL.md',
+    ]) {
+      const text = read(rel);
+      assert.ok(!text.includes('Documented Grok Build models'), `${rel} still lists a model catalog`);
+      assert.ok(text.includes('This plugin does not switch models'), `${rel} does not say the plugin keeps the session model`);
+      assert.ok(!text.includes('grok-4.7'), `${rel} still names grok-4.7 as the catalog`);
+    }
+    const observer = read('skills/continuous-learning-v2/agents/start-observer.sh');
+    assert.ok(!observer.includes('observer.enabled'), 'start-observer still mentions observer.enabled');
+    assert.ok(!observer.includes('Usage:'), 'start-observer still prints usage');
+    assert.ok(!observer.includes('/loop'), 'start-observer names /loop');
+    assert.ok(observer.includes('analysis is manual until phase 7'), 'start-observer does not say analysis is manual');
+    const loop = read('skills/continuous-learning-v2/agents/observer-loop.sh');
+    assert.ok(loop.includes('The loop script exits until phase 7.'), 'observer-loop comment drifted');
+    assert.ok(!loop.includes('/loop'), 'observer-loop names /loop');
+    const hookify = read('commands/hookify-help.md');
+    assert.ok(hookify.includes('`block` is not active until phase 6'), 'hookify dropped the phase 6 line');
+    assert.ok(hookify.includes('followup_message'), 'hookify dropped followup_message');
+    assert.ok(!hookify.includes('no deny for shell or file actions'), 'hookify still denies shell and file actions');
+    const docker = read('skills/docker-patterns/SKILL.md');
+    assert.ok(docker.includes('not part of this plugin'), 'docker caveat missing');
+    assert.ok(!docker.includes('docker/plugin-setup/compose.yaml'), 'docker skill still runs the missing compose file');
+    const evalSkill = read('skills/eval-harness/SKILL.md');
+    assert.ok(!evalSkill.includes('node scripts/eval-harness.js example'), 'eval skill still runs example');
+    const evalCli = read('scripts/eval-harness.js');
+    assert.ok(!evalCli.includes('run-example.js'), 'eval cli still spawns the missing example');
+    assert.ok(!evalCli.includes('node scripts/eval-harness.js example'), 'eval cli header still lists example');
+    const audit = read('scripts/harness-audit.js');
+    for (const id of ['tool-hooks-impl-count', 'context-suggest-compact-hook', 'memory-hooks-dir', 'memory-session-hooks']) {
+      const block = audit.slice(audit.indexOf(`id: '${id}'`), audit.indexOf(`id: '${id}'`) + 500);
+      assert.ok(block.includes('pass: true'), `${id} does not pass`);
+      assert.ok(block.includes('Do not create a hooks file. Plugin hook registration is phase 6.'), `${id} fix drifted`);
+    }
+    const route = read('commands/model-route.md');
+    assert.ok(!/\bhaiku\b/i.test(route) && !/\bsonnet\b/i.test(route) && !/\bopus\b/i.test(route), 'model-route still names Claude tiers');
+    assert.ok(route.includes('does not switch models'), 'model-route does not keep the session model');
+  });
+
   t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {
     const gate = fs.readFileSync(path.join(OUT_ROOT, 'scripts/hooks/quality-gate.js'), 'utf8');
     assert.ok(!gate.includes('already runs'), 'quality-gate still says post-edit-format already runs');

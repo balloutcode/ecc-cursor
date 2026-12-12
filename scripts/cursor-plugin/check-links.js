@@ -245,10 +245,142 @@ function unresolvedRelativeLinks(content, fileAbs, root) {
   return missing;
 }
 
+const COMMAND_LINE_RE = /(?:^|[^A-Za-z0-9_])(?:node|nodejs|bash|sh)\s|(?:^|[^A-Za-z0-9_])docker(?:\s+compose)?\s/;
+const COMMAND_PATH_RE = /(?:^|[\s"'`=(])((?:\.\.\/|\.\/)*(?:scripts|examples|docker)\/[A-Za-z0-9_@+.,~/-]*[A-Za-z0-9_@+-])/g;
+const JOIN_RE = /(?:^|[^\w.])(?:os\.)?path\.join\(\s*([^()]*)\)/g;
+const SPAWN_LINE_RE = /(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen|os\.system)\b/;
+const QUOTED_PATH_RE = /['"]((?:scripts|examples|docker)\/[^'"]+)['"]/g;
+
+function bundleRel(abs, root) {
+  const rel = path.relative(root, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return '';
+  return T.toPosix(rel);
+}
+
+function isTrackedCommandPath(rel) {
+  return /^(?:scripts|examples|docker)\//.test(rel);
+}
+
+function commandTargetExists(rel, fileAbs, root) {
+  const candidates = [
+    path.join(root, rel),
+    path.resolve(path.dirname(fileAbs), rel),
+  ];
+  const relFile = T.toPosix(path.relative(root, fileAbs));
+  if (relFile.startsWith('skills/')) {
+    candidates.push(path.join(root, 'skills', relFile.split('/')[1], rel));
+  }
+  return candidates.some(abs => bundleRel(abs, root) && fs.existsSync(abs));
+}
+
+function cleanCommandToken(raw) {
+  const token = String(raw || '').replace(/[),.;:]+$/, '').replace(/^['"`]+|['"`]+$/g, '').replace(/\/+$/, '');
+  if (!token || /[$*<>{}|`]/.test(token) || token.includes('*')) return '';
+  return token;
+}
+
+function joinContinued(content) {
+  return String(content).replace(/\\\r?\n/g, ' ');
+}
+
+/**
+ * Paths scripts/…, examples/…, and docker/… used as node, bash, sh, or docker
+ * command arguments, plus path.join / spawn targets with those prefixes.
+ * A path may live at the bundle root or, for a skill file, under that skill.
+ */
+function missingCommandPaths(content, fileAbs, root) {
+  const text = String(content);
+  const missing = [];
+  const seen = new Set();
+  const add = (token, line) => {
+    const key = `${token}@${line}`;
+    if (!token || seen.has(key)) return;
+    seen.add(key);
+    if (!isTrackedCommandPath(token)) return;
+    if (commandTargetExists(token, fileAbs, root)) return;
+    missing.push({ token, line });
+  };
+
+  const joined = joinContinued(text);
+  joined.split('\n').forEach((line, index) => {
+    const stripped = line.replace(/https?:\/\/\S+/g, '');
+    if (!COMMAND_LINE_RE.test(stripped)) return;
+    COMMAND_PATH_RE.lastIndex = 0;
+    let match;
+    while ((match = COMMAND_PATH_RE.exec(stripped)) !== null) {
+      const token = cleanCommandToken(match[1]);
+      if (!token) continue;
+      if (token.split('/').includes('..')) {
+        const abs = path.resolve(path.dirname(fileAbs), token);
+        add(bundleRel(abs, root), index + 1);
+        continue;
+      }
+      add(token.replace(/^\.\//, ''), index + 1);
+    }
+  });
+
+  const lines = text.split('\n');
+  lines.forEach((line, index) => {
+    if (!SPAWN_LINE_RE.test(line)) return;
+    QUOTED_PATH_RE.lastIndex = 0;
+    let match;
+    while ((match = QUOTED_PATH_RE.exec(line)) !== null) {
+      const token = cleanCommandToken(match[1]);
+      if (token) add(token, index + 1);
+    }
+  });
+
+  JOIN_RE.lastIndex = 0;
+  let joinMatch;
+  while ((joinMatch = JOIN_RE.exec(text)) !== null) {
+    const rel = joinedBundlePath(joinMatch[1], fileAbs, root);
+    if (!rel) continue;
+    const line = text.slice(0, joinMatch.index).split('\n').length;
+    add(rel, line);
+  }
+  return missing;
+}
+
+function joinedBundlePath(inner, fileAbs, root) {
+  if (inner.includes('__filename')) return '';
+  const pieces = [];
+  const re = /__dirname|'([^'\\]*)'|"([^"\\]*)"/g;
+  let match;
+  let last = 0;
+  while ((match = re.exec(inner)) !== null) {
+    if (!/^[\s,]*$/.test(inner.slice(last, match.index))) return '';
+    last = match.index + match[0].length;
+    if (match[0] === '__dirname') pieces.push(path.dirname(fileAbs));
+    else pieces.push(match[1] != null ? match[1] : match[2]);
+  }
+  if (!pieces.length || !/^[\s,]*$/.test(inner.slice(last))) return '';
+  const namesCommandRoot = piece => /^(?:scripts|examples|docker)(?:\/|$)/.test(String(piece).replace(/\\/g, '/').replace(/^\.\//, ''));
+  if (!pieces.some(namesCommandRoot)) return '';
+  const abs = pieces[0] === path.dirname(fileAbs) ? path.resolve(...pieces) : path.resolve(path.dirname(fileAbs), ...pieces);
+  const rel = bundleRel(abs, root);
+  return isTrackedCommandPath(rel) ? rel : '';
+}
+
 function scanMarkdownFile(file, ctx) {
   const content = fs.readFileSync(file, 'utf8');
   scanTokenRefs(tokenize(content), file, ctx);
   scanPathRefs(content, file, ctx);
+}
+
+const COMMAND_PATH_EXT_RE = /\.(?:md|mdc|js|mjs|cjs|sh|py|json|yml|yaml|bash)$/i;
+
+function collectCommandPathFiles(root) {
+  const out = [];
+  const walk = dir => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && COMMAND_PATH_EXT_RE.test(entry.name)) out.push(full);
+    }
+  };
+  walk(root);
+  return out;
 }
 
 function checkLinks() {
@@ -273,7 +405,7 @@ function checkLinks() {
   };
   walkScripts(scriptsRoot);
 
-  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map(), links: new Map() };
+  const broken = { agents: new Map(), skills: new Map(), commands: new Map(), rules: new Map(), scripts: new Map(), workflows: new Map(), links: new Map(), commandPaths: new Map() };
   const add = (type, name, from) => {
     const rel = T.toPosix(path.relative(PLUGIN_ROOT, from));
     if (!broken[type].has(name)) broken[type].set(name, new Set());
@@ -286,6 +418,12 @@ function checkLinks() {
   const scanCtx = { repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, builtWorkflows, eccAgentNames, add };
   for (const file of collectMarkdown(PLUGIN_ROOT)) {
     scanMarkdownFile(file, scanCtx);
+  }
+  for (const file of collectCommandPathFiles(PLUGIN_ROOT)) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const hit of missingCommandPaths(content, file, PLUGIN_ROOT)) {
+      add('commandPaths', `${hit.token} (line ${hit.line})`, file);
+    }
   }
 
   const summary = {};
@@ -302,7 +440,7 @@ if (require.main === module) {
   const { broken, summary, total } = checkLinks();
   console.log(`ecc-cursor check-links (${warnMode ? 'warn' : 'fail'} mode)`);
   for (const [type, s] of Object.entries(summary)) {
-    console.log(`  ${type.padEnd(9)} broken targets: ${String(s.targets).padStart(4)}, reference sites: ${s.references}`);
+    console.log(`  ${type.padEnd(13)} broken targets: ${String(s.targets).padStart(4)}, reference sites: ${s.references}`);
   }
   const show = (type, limit) => {
     const entries = [...broken[type].entries()].sort((a, b) => b[1].size - a[1].size).slice(0, limit);
@@ -311,9 +449,9 @@ if (require.main === module) {
       console.log(`    ${type}: ${name}  <- ${files.size} file(s): ${sample}${files.size > 2 ? ', ...' : ''}`);
     }
   };
-  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows', 'links']) show(type, 8);
+  for (const type of ['skills', 'agents', 'commands', 'rules', 'scripts', 'workflows', 'links', 'commandPaths']) show(type, 8);
   console.log(`  total broken targets: ${total}`);
   if (!warnMode && total > 0) process.exit(1);
 }
 
-module.exports = { checkLinks, missingWorkflowTargets, unresolvedRelativeLinks };
+module.exports = { checkLinks, missingWorkflowTargets, unresolvedRelativeLinks, missingCommandPaths };

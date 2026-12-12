@@ -26,7 +26,7 @@ const R = require('../../scripts/lib/cursor-plugin/rules');
 const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
-const { checkLinks, unresolvedRelativeLinks } = require('../../scripts/cursor-plugin/check-links');
+const { checkLinks, unresolvedRelativeLinks, missingCommandPaths } = require('../../scripts/cursor-plugin/check-links');
 const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 function runNode(args, options = {}) {
@@ -324,12 +324,44 @@ function runTests() {
     }
   });
 
+  t('missingCommandPaths flags node, bash, and docker paths that are not in the tree', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cmd-paths-'));
+    try {
+      fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'skills', 'demo', 'examples'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'scripts', 'present.js'), '');
+      fs.writeFileSync(path.join(root, 'skills', 'demo', 'examples', 'local.sh'), '');
+      const skill = path.join(root, 'skills', 'demo', 'SKILL.md');
+      fs.writeFileSync(skill, [
+        'node scripts/present.js',
+        'node scripts/missing.js',
+        'bash examples/local.sh',
+        'docker compose -f docker/plugin-setup/compose.yaml config --quiet',
+        'See docker/plugin-setup/compose.yaml in prose.',
+        'https://example.com/examples/not-a-command.js',
+      ].join('\n'));
+      const js = path.join(root, 'scripts', 'eval-harness.js');
+      fs.writeFileSync(js, [
+        "const script = path.join(__dirname, '..', 'examples', 'eval-harness', 'run-example.js');",
+        "const config = path.join('.cursor', 'ecc-agent-data.json');",
+        "const preload = path.join(__dirname, 'effect-fence.js');",
+      ].join('\n'));
+      const skillHits = missingCommandPaths(fs.readFileSync(skill, 'utf8'), skill, root).map(hit => hit.token).sort();
+      assert.deepStrictEqual(skillHits, ['docker/plugin-setup/compose.yaml', 'scripts/missing.js']);
+      const jsHits = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token);
+      assert.deepStrictEqual(jsHits, ['examples/eval-harness/run-example.js']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   t('check-links: excluded skills no longer broken; baseline does not grow', () => {
     const { broken, total } = checkLinks();
     assert.ok(!broken.skills.has('dmux-workflows'), 'dmux-workflows still a broken target');
     assert.ok(!broken.skills.has('hermes-imports'), 'hermes-imports still a broken target');
     const linkHits = [...(broken.links ? broken.links.keys() : [])].join(' | ');
-    assert.strictEqual(total, 0, `broken targets remain: ${total} ${linkHits}`);
+    const commandHits = [...(broken.commandPaths ? broken.commandPaths.keys() : [])].join(' | ');
+    assert.strictEqual(total, 0, `broken targets remain: ${total} ${linkHits} ${commandHits}`);
   });
 
   t('every node script referenced from built skills resolves in the build (repo scripts/ or skill-local)', () => {
