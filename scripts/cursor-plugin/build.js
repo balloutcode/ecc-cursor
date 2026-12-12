@@ -733,6 +733,8 @@ function sanitizeBundledPackageJson(text, exclusions) {
   if (pkg.scripts && typeof pkg.scripts === 'object') {
     delete pkg.scripts.claw;
     delete pkg.scripts.welcome;
+    // eslint.config.* is not bundled; ESLint 9+ exits immediately without it.
+    delete pkg.scripts.lint;
     for (const key of ['test', 'test:validators']) {
       if (typeof pkg.scripts[key] !== 'string') continue;
       pkg.scripts[key] = pkg.scripts[key]

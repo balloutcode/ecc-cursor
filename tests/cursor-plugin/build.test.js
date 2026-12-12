@@ -339,14 +339,47 @@ function runTests() {
     assert.ok(!route.includes('--budget'), 'model-route still offers --budget');
     assert.ok(!/Recommend the best model tier/.test(route), 'model-route still asks for a tier');
     const pins = [];
-    const pinRe = /\bmodel:\s*["']?(?:sonnet|opus|haiku)\b/i;
+    const pinRes = [
+      /\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i,
+      /["']model["']\s*:\s*["'](?:sonnet|opus|haiku|fable)["']/i,
+      /--model\s+(?:sonnet|opus|haiku|fable)(?![\w-])/i,
+      /\bclaude-(?:sonnet|opus|haiku|fable)[a-z0-9-]*/i,
+    ];
     for (const rel of listRel(OUT_ROOT)) {
       const text = fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8');
-      if (pinRe.test(text)) pins.push(rel);
+      if (pinRes.some(re => re.test(text))) pins.push(rel);
     }
     assert.deepStrictEqual(pins, [], `model pins remain: ${pins.join(', ')}`);
     const pkg = JSON.parse(read('package.json'));
     assert.ok(!pkg.scripts || !Object.prototype.hasOwnProperty.call(pkg.scripts, 'welcome'), 'welcome script still calls a missing binary');
+    assert.ok(!pkg.scripts || !Object.prototype.hasOwnProperty.call(pkg.scripts, 'lint'), 'lint script still runs without eslint.config');
+    const readme = read('README.md');
+    assert.ok(!/hooks are executed/i.test(readme), 'README still claims hooks execute');
+    assert.ok(!/, hooks and memory/i.test(readme), 'README still lists hooks as shipped');
+    const pluginManifest = JSON.parse(read('.cursor-plugin/plugin.json'));
+    assert.ok(!/\bhooks and memory\b/i.test(pluginManifest.description || ''), 'plugin description still lists hooks as shipped');
+    assert.ok(!(pluginManifest.keywords || []).includes('hooks'), 'plugin keywords still list hooks');
+    const memorySkill = audit.slice(audit.indexOf("id: 'memory-learning-skill'"), audit.indexOf("id: 'memory-learning-skill'") + 500);
+    assert.ok(memorySkill.includes('points: 0'), 'memory-learning-skill still awards points for skill presence');
+    assert.ok(memorySkill.includes('phase 7'), 'memory-learning-skill does not name phase 7');
+    const modelRouteCheck = audit.slice(audit.indexOf("id: 'cost-model-route-command'"), audit.indexOf("id: 'cost-model-route-command'") + 450);
+    assert.ok(modelRouteCheck.includes('keeps the session model'), 'cost-model-route-command description drifted');
+    assert.ok(!modelRouteCheck.includes('complexity-aware routing'), 'cost-model-route-command still claims routing');
+    const harnessCmd = read('commands/harness-audit.md');
+    assert.ok(!/GitHub Integration is always applicable/.test(harnessCmd), 'harness-audit still says GitHub Integration is always applicable');
+    assert.ok(!/71\/80/.test(harnessCmd), 'harness-audit example still shows the old 71/80 scorecard');
+    const ck = read('skills/ck/SKILL.md');
+    assert.ok(!/in Bash calls/.test(ck), 'ck skill still says Bash calls');
+    assert.ok(/in Shell calls/.test(ck), 'ck skill lost Shell calls');
+    assert.strictEqual((ck.match(/When the hook is active it injects a compact project brief/g) || []).length, 1, 'ck skill duplicate inject paragraphs');
+    const hookifyRules = read('skills/hookify-rules/SKILL.md');
+    assert.ok(!/Edit\/Write\/Edit/.test(hookifyRules), 'hookify-rules still has Edit/Write/Edit splice');
+    const configGc = read('skills/config-gc/SKILL.md');
+    assert.ok(!/file-history/.test(configGc), 'config-gc still names file-history');
+    assert.ok(!/shell-snapshots/.test(configGc), 'config-gc still names shell-snapshots');
+    const council = read('skills/council-multi-model/SKILL.md');
+    assert.ok(council.includes('--host-provider unknown'), 'council example still uses anthropic host');
+    assert.ok(!/--host-provider anthropic/.test(council), 'council example still pins anthropic');
     const guardian = read('skills/continuous-learning-v2/agents/session-guardian.sh');
     assert.ok(guardian.includes('exit 0'), 'session-guardian does not exit 0');
     assert.ok(guardian.includes('not active until phase 7'), 'session-guardian lacks the phase 7 note');
@@ -360,6 +393,8 @@ function runTests() {
     assert.ok(gc.includes('terminalAllowlist'), 'config-gc does not name terminalAllowlist');
     const harnessAgent = read('agents/ecc-harness-optimizer.md');
     assert.ok(!harnessAgent.includes('tests/run-all.js'), 'harness-optimizer still runs tests/run-all.js');
+    assert.ok(harnessAgent.includes('overall_score'), 'harness-optimizer lost overall_score regression definition');
+    assert.ok(harnessAgent.includes('scripts.test') || harnessAgent.includes('own test command'), 'harness-optimizer lost project test command guidance');
   });
 
   t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {

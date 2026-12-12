@@ -297,6 +297,8 @@ function applyToolTokens(line) {
   while (prev !== out) {
     prev = out;
     out = out.replace(/Edit([/\\|])Edit/g, 'Edit$1');
+    out = out.replace(/\bEdit([/\\|])Write\1Edit\b/g, 'Edit$1Write');
+    out = out.replace(/\bWrite([/\\|])Edit\1Write\b/g, 'Write$1Edit');
     out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');

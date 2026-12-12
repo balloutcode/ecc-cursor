@@ -346,14 +346,26 @@ function runTests() {
         "const script = path.join(__dirname, '..', 'examples', 'eval-harness', 'run-example.js');",
         "const config = path.join('.cursor', 'ecc-agent-data.json');",
         "const preload = path.join(__dirname, 'effect-fence.js');",
+        "const nested = path.join(__dirname, 'lib', 'helper.js');",
+        "const output = path.join(__dirname, 'out.json');",
+        "const py = os.path.join(os.path.dirname(__file__), 'helper.py')",
       ].join('\n'));
       const skillHits = missingCommandPaths(fs.readFileSync(skill, 'utf8'), skill, root).map(hit => hit.token).sort();
       assert.deepStrictEqual(skillHits, ['docker/plugin-setup/compose.yaml', 'scripts/missing.js', 'tests/scripts/missing.test.js']);
       const jsHits = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token).sort();
-      assert.deepStrictEqual(jsHits, ['examples/eval-harness/run-example.js', 'scripts/effect-fence.js']);
+      assert.deepStrictEqual(jsHits, [
+        'examples/eval-harness/run-example.js',
+        'scripts/effect-fence.js',
+        'scripts/helper.py',
+        'scripts/lib/helper.js',
+      ]);
       fs.writeFileSync(path.join(root, 'scripts', 'effect-fence.js'), '');
-      const present = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token);
-      assert.deepStrictEqual(present, ['examples/eval-harness/run-example.js']);
+      const present = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token).sort();
+      assert.deepStrictEqual(present, [
+        'examples/eval-harness/run-example.js',
+        'scripts/helper.py',
+        'scripts/lib/helper.js',
+      ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

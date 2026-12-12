@@ -96,7 +96,8 @@ function runTests() {
     assert.strictEqual(lineHasBashToolName('When Bash is necessary, quote the data'), true);
     assert.strictEqual(lineHasBashToolName('one Bash invocation'), true);
     assert.strictEqual(lineHasBashToolName('The shell scripts require Bash, Node.js, and jq'), false);
-    assert.strictEqual(lineHasBashToolName('Always expand ~ as $HOME in Bash calls.'), false);
+    assert.strictEqual(lineHasBashToolName('Always expand ~ as $HOME in Bash calls.'), true);
+    assert.strictEqual(lineHasBashToolName('Always expand ~ as $HOME in Shell calls.'), false);
     assert.strictEqual(lineHasBashToolName('Windows/Git-Bash detection'), false);
     assert.strictEqual(lineHasBashToolName('Git Bash / MSYS2'), false);
     assert.strictEqual(lineHasBashToolName('```bash'), false);
@@ -188,6 +189,10 @@ function runTests() {
     assert.strictEqual(lineHasMarker('Claude subprocesses keep state'), true);
     assert.strictEqual(lineHasMarker('Continuous Claude keeps state'), true);
     assert.strictEqual(lineHasMarker("spawn('cla'+'ude', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker("spawn('clau'+'de', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker("spawn('cl'+'aude', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker("spawn('c'+'laude', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker("spawn('cla'+'u'+'de', ['-p'])"), true);
     assert.strictEqual(lineHasMarker("spawn('claud'+'e', ['-p'])"), true);
     assert.strictEqual(lineHasMarker('bin = "claude"; spawn(bin, ["-p"])'), true);
     assert.strictEqual(lineHasMarker('args = ["Claude", "-p"]'), true);

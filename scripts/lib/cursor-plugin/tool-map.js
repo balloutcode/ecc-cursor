@@ -89,6 +89,7 @@ function lineHasBashToolName(line) {
   if (!/\bBash\b/.test(text)) return false;
   if (/`Bash`/.test(text)) return true;
   if (/\bBash [Tt]ool\b/.test(text)) return true;
+  if (/\bBash calls?\b/.test(text)) return true;
   if (new RegExp(`\\bBash\\s*,\\s*(?:${BASH_TOOL_NEIGHBOR})\\b`).test(text)) return true;
   if (new RegExp(`\\b(?:${BASH_TOOL_NEIGHBOR})\\s*,\\s*Bash\\b`).test(text)) return true;
   if (/(?:tool\.name|tool_name)\s*===?\s*['"]Bash['"]/.test(text)) return true;

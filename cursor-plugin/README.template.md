@@ -1,8 +1,9 @@
 # ecc-cursor
 
 ECC as a native Grok Build plugin: agents, skills,
-commands, rules, hooks and memory workflows, built from the upstream ECC
-sources by the fork's builder. This package is generated — do not edit it
+commands, rules, and memory workflows, built from the upstream ECC
+sources by the fork's builder. Hooks land in phase 6 and are not active
+in this build. This package is generated — do not edit it
 directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Contents
@@ -24,7 +25,7 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Requirements
 
-- Node.js >= 18 in PATH (hooks are executed through node; no bash on Windows).
+- Node.js >= 18 in PATH (runtime scripts and future hook entry points run through node; no bash on Windows).
 
 ## License
 

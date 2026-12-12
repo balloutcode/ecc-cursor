@@ -45,7 +45,7 @@
     "prompt-caching-strategy": "портируется в фазе 5.2: скилл описывает prompt caching Claude",
     "gateguard": "портируется в фазе 6: детекторы хуков ещё не подключены",
     "delivery-gate": "портируется в фазе 6: Stop-хук ещё не активен",
-    "safety-guard": "портируется позже: скилл описывает Claude permissions.allow. В Grok Build это [permission] allow/deny/ask и terminalAllowlist/mcpAllowlist, не отсутствие канала",
+    "safety-guard": "портируется в фазе 6.1: компактная форма Bash(git *) для [permission] уже родная в Grok Build (docs.grok.com/build/settings/reference). Скилл всё ещё ссылается на документацию Claude Code permissions и PreToolUse, плюс Integration с codex -a never — нужна перепись Enforcement/Integration под [permission]/permissions.json без Claude-ссылок",
     "nanoclaw-repl": "не портируется в Grok Build: без scripts/claw.js рабочей функции нет",
     "continuous-learning": "портируется в фазе 6: Stop-hook extractor, хук не активен",
     "devfleet": "портируется в фазе 5.2: оркестрация Claude DevFleet, не механизм Grok Build",

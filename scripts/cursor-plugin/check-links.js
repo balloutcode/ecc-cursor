@@ -247,9 +247,10 @@ function unresolvedRelativeLinks(content, fileAbs, root) {
 
 const COMMAND_LINE_RE = /(?:^|[^A-Za-z0-9_])(?:node|nodejs|bash|sh)\s|(?:^|[^A-Za-z0-9_])docker(?:\s+compose)?\s/;
 const COMMAND_PATH_RE = /(?:^|[\s"'`=(])((?:\.\.\/|\.\/)*(?:scripts|examples|docker|tests)\/[A-Za-z0-9_@+.,~/-]*[A-Za-z0-9_@+-])/g;
-const JOIN_RE = /(?:^|[^\w.])(?:os\.)?path\.join\(\s*([^()]*)\)/g;
 const SPAWN_LINE_RE = /(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen|os\.system)\b/;
 const QUOTED_PATH_RE = /['"]((?:scripts|examples|docker|tests)\/[^'"]+)['"]/g;
+const JOIN_CALL_RE = /(?:^|[^\w.])(?:os\.)?path\.join\s*\(/g;
+const SCRIPT_SIBLING_EXT_RE = /\.(?:js|mjs|cjs|py|sh)$/i;
 
 function bundleRel(abs, root) {
   const rel = path.relative(root, abs);
@@ -332,46 +333,118 @@ function missingCommandPaths(content, fileAbs, root) {
     }
   });
 
-  JOIN_RE.lastIndex = 0;
-  let joinMatch;
-  while ((joinMatch = JOIN_RE.exec(text)) !== null) {
-    const rel = joinedBundlePath(joinMatch[1], fileAbs, root);
+  for (const joinCall of findPathJoinCalls(text)) {
+    const rel = joinedBundlePath(joinCall.inner, fileAbs, root);
     if (!rel) continue;
-    const line = text.slice(0, joinMatch.index).split('\n').length;
+    const line = text.slice(0, joinCall.index).split('\n').length;
     add(rel, line, true);
   }
   return missing;
 }
 
+/** path.join / os.path.join calls, including nested dirname(__file__) args. */
+function findPathJoinCalls(text) {
+  const out = [];
+  const source = String(text);
+  JOIN_CALL_RE.lastIndex = 0;
+  let match;
+  while ((match = JOIN_CALL_RE.exec(source)) !== null) {
+    const openAt = match.index + match[0].length - 1;
+    const closed = extractBalancedArgs(source, openAt);
+    if (!closed) continue;
+    out.push({ index: match.index, inner: closed.inner });
+    JOIN_CALL_RE.lastIndex = closed.end;
+  }
+  return out;
+}
+
+function extractBalancedArgs(text, openParenIndex) {
+  if (text[openParenIndex] !== '(') return null;
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let escape = false;
+  for (let i = openParenIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (ch === '\\' && (inSingle || inDouble)) {
+      escape = true;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        return { inner: text.slice(openParenIndex + 1, i), end: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function isDirnameAnchor(token) {
+  return token === '__dirname'
+    || /^os\.path\.dirname\s*\(\s*__file__\s*\)$/.test(token)
+    || /^path\.dirname\s*\(\s*__file__\s*\)$/.test(token);
+}
+
 function joinedBundlePath(inner, fileAbs, root) {
   if (inner.includes('__filename')) return '';
   const pieces = [];
-  const re = /__dirname|'([^'\\]*)'|"([^"\\]*)"/g;
+  const re = /__dirname|os\.path\.dirname\s*\(\s*__file__\s*\)|path\.dirname\s*\(\s*__file__\s*\)|'([^'\\]*)'|"([^"\\]*)"/g;
   let match;
   let last = 0;
   while ((match = re.exec(inner)) !== null) {
     if (!/^[\s,]*$/.test(inner.slice(last, match.index))) return '';
     last = match.index + match[0].length;
-    if (match[0] === '__dirname') pieces.push(path.dirname(fileAbs));
+    if (isDirnameAnchor(match[0])) pieces.push(path.dirname(fileAbs));
     else pieces.push(match[1] != null ? match[1] : match[2]);
   }
   if (!pieces.length || !/^[\s,]*$/.test(inner.slice(last))) return '';
   const namesCommandRoot = piece => /^(?:scripts|examples|docker|tests)(?:\/|$)/.test(String(piece).replace(/\\/g, '/').replace(/^\.\//, ''));
   const dirnameFirst = pieces[0] === path.dirname(fileAbs);
+  const relativeSegments = dirnameFirst
+    && pieces.length >= 2
+    && pieces.slice(1).every(piece => typeof piece === 'string' && piece !== '' && piece !== '.' && !String(piece).includes('..'));
   const siblingFile = dirnameFirst
     && pieces.length === 2
     && typeof pieces[1] === 'string'
     && /^[^/\\]+$/.test(pieces[1])
     && pieces[1] !== '.'
     && pieces[1] !== '..';
+  // Output siblings such as out.json are not shipped inputs; only script-like
+  // siblings and tracked command roots are checked.
+  const scriptSibling = siblingFile && SCRIPT_SIBLING_EXT_RE.test(pieces[1]);
+  const multiScript = relativeSegments
+    && pieces.length > 2
+    && SCRIPT_SIBLING_EXT_RE.test(String(pieces[pieces.length - 1]));
   // Markdown samples are copied into another project. Only a real script's
   // sibling join is a bundle path.
-  if (siblingFile && !pieces.some(namesCommandRoot) && /\.(?:md|mdc)$/i.test(fileAbs)) return '';
-  if (!pieces.some(namesCommandRoot) && !siblingFile) return '';
+  if ((scriptSibling || multiScript) && !pieces.some(namesCommandRoot) && /\.(?:md|mdc)$/i.test(fileAbs)) return '';
+  if (!pieces.some(namesCommandRoot) && !scriptSibling && !multiScript) return '';
   const abs = dirnameFirst ? path.resolve(...pieces) : path.resolve(path.dirname(fileAbs), ...pieces);
   const rel = bundleRel(abs, root);
   if (!rel) return '';
-  if (siblingFile || isTrackedCommandPath(rel)) return rel;
+  if (scriptSibling || multiScript || isTrackedCommandPath(rel)) return rel;
   return '';
 }
 

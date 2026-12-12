@@ -22,7 +22,9 @@
  * or `grok`, `'claude'` / `"claude"` as the binary of spawn, subprocess, or
  * `command -v`, a `claude` / `-p` split across two lines, `'cla'+'ude'`,
  * and `bin = "claude"` followed by `spawn(bin, ["-p"])`.
- * Concatenated binaries include `'cla'+'ude'` and `'claud'+'e'`.
+ * Concatenated binaries: adjacent string literals joined with `+` are collapsed
+ * first (`'clau'+'de'`, `'cl'+'aude'`, `'c'+'laude'`, `'cla'+'u'+'de'`, …), then
+ * the result is checked for a quoted `claude` / `grok` binary.
  * Allowlist entries name one file, the exact substring, and how many times it
  * occurs. They cover only a read of the legacy ~/.claude homunculus tree.
  * After those substrings are cut from the line, a hit must not remain.
@@ -97,9 +99,22 @@ function lineHasCaseFoldMarker(line) {
   return false;
 }
 
+function collapseAdjacentStringLiterals(text) {
+  let out = String(text);
+  let prev;
+  do {
+    prev = out;
+    out = out.replace(/(['"])((?:\\.|[^\\])*?)\1\s*\+\s*(['"])((?:\\.|[^\\])*?)\3/g, (_, q1, a, _q2, b) => `${q1}${a}${b}${q1}`);
+  } while (out !== prev);
+  return out;
+}
+
 function lineHasConcatenatedBinary(line) {
-  return /['"]cla['"]\s*\+\s*['"]ude['"]/i.test(line)
-    || /['"]claud['"]\s*\+\s*['"]e['"]/i.test(line);
+  const text = String(line);
+  if (!/['"][^'"]*['"]\s*\+\s*['"]/.test(text)) return false;
+  const collapsed = collapseAdjacentStringLiterals(text);
+  if (collapsed === text) return false;
+  return /['"]claude['"]/i.test(collapsed) || /['"]grok['"]/i.test(collapsed);
 }
 
 function lineHasVariableCli(line) {

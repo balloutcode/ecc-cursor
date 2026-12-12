@@ -228,9 +228,9 @@ Orchestration-override влияет на граф: `orch-pipeline` (включё
 | `skills/devfleet/` | 5.2 | оркестрация Claude DevFleet |
 | `skills/gateguard/` | 6 | детекторы хуков ещё не подключены |
 | `skills/delivery-gate/` | 6 | Stop-хук ещё не активен |
-| `skills/safety-guard/` | 6.1 | синтаксис разрешений `Bash(...)` |
+| `skills/safety-guard/` | 6.1 | компактная форма `Bash(git *)` для `[permission]` уже родная в Grok Build ([Settings reference](https://docs.grok.com/build/settings/reference)); скилл всё ещё учит Claude Code permissions/PreToolUse и `codex -a never` — нужна перепись Enforcement/Integration под `[permission]` и `.cursor/permissions.json` |
 | `rules/common-performance.mdc` | 5.1 | effort, `MAX_THINKING_TOKENS` и документация Claude Code |
-| `rules/common-hooks.mdc` и остальные `rules/*-hooks.mdc`, кроме `rules/react-hooks.mdc` | 6 | готовый JSON и настройка PostToolUse; `common-hooks` ещё велит `permissions.allow` и `dangerously-skip-permissions` (разрешения — 6.1). `react-hooks.mdc` — это React `useState`/`useEffect`, он остаётся |
+| `rules/common-hooks.mdc` и остальные `rules/*-hooks.mdc`, кроме `rules/react-hooks.mdc` | 6 | готовый JSON и настройка PostToolUse; `common-hooks` ещё велит Claude `permissions.allow` и `dangerously-skip-permissions` (порт канала разрешений — 6.1: `[permission]` / `permissions.json`, не синтаксис `Bash(...)`). `react-hooks.mdc` — это React `useState`/`useEffect`, он остаётся |
 | `skills/agent-self-evaluation/references/hook-integration.md` | 6 | готовый JSON хуков Stop и PostToolUse |
 | `skills/github-ops/references/ecc-release-checklist.md` | 8 | runbook велит `/plugin marketplace add` и установку из marketplace Claude Code; в Grok Build такой команды нет (установка этого плагина — Customize) |
 | `skills/cost-tracking/`, команда `cost-report`, `scripts/hooks/cost-tracker.js` | 6 | контракт лога (cache-токены, `CLAUDE_TRANSCRIPT_PATH`, `CLAUDE_SESSION_ID`) не совпадает со входом stop в Grok Build (`status`, `loop_count`; общее поле `transcript_path`) |

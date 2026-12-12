@@ -44,9 +44,14 @@ function agentModelInherit(content) {
   return `---\n${updated}\n---\n${parts.body.replace(/^\r?\n/, '')}`;
 }
 
-/** Drop Claude model pins (`model: opus`, `model: "fable"`, ...) from built text. */
+/** Drop Claude model pins (`model: opus`, `"model": "fable"`, `--model haiku`, `claude-sonnet-…`) from built text. */
 function stripClaudeModelPins(content) {
-  return content.replace(/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])["']?/gi, 'model: inherit');
+  let out = String(content);
+  out = out.replace(/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])["']?/gi, 'model: inherit');
+  out = out.replace(/(["'])model\1\s*:\s*(["'])(?:sonnet|opus|haiku|fable)\2/gi, '$1model$1: $2inherit$2');
+  out = out.replace(/--model\s+(?:sonnet|opus|haiku|fable)(?![\w-])/gi, '--model inherit');
+  out = out.replace(/\bclaude-(?:sonnet|opus|haiku|fable)[a-z0-9-]*/gi, 'inherit');
+  return out;
 }
 
 function hasForbiddenModel(content) {

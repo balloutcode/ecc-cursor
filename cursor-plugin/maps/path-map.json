@@ -750,8 +750,20 @@
       {
         "id": "cg-hooks-not-permissions",
         "match": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references:\n\n```bash\nfor f in ~/.claude/hooks/*; do\n  name=$(basename \"$f\")\n  grep -rq \"$name\" ~/.claude/settings.json ~/.claude/settings.local.json 2>/dev/null \\\n    || echo \"ORPHAN: $f\"\ndone\n```\n\nRedundant permission entries (channel 4) — duplicates, and specific grants shadowed by a wildcard:\n\n```bash\njq -r '.permissions.allow[]' ~/.claude/settings.local.json | sort | uniq -d\nif jq -e '.permissions.allow | index(\"Bash(*)\")' ~/.claude/settings.local.json >/dev/null; then\n  jq -r '.permissions.allow[]' ~/.claude/settings.local.json \\\n    | grep '^Bash(' | grep -vF 'Bash(*)'\nfi\n```",
-        "replace": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references. Plugin hooks are not registered until phase 6.\n\nPermission rules (channel 4) are not a `permissions.allow` list. Terminal UI: `[permission]` allow, deny, and ask in `~/.grok/config.toml` or `.grok/config.toml` (compact form such as `Bash(git *)`; `deny` wins over `allow`). Agents Window: `terminalAllowlist` and `mcpAllowlist` in `~/.cursor/permissions.json` and `.cursor/permissions.json`. A missing allow-list or deny-list is not a finding.\n\n```bash\nfor dir in .cursor/hooks \"$HOME/.cursor/hooks\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/*; do\n    [ -e \"$f\" ] || continue\n    name=$(basename \"$f\")\n    grep -rq \"$name\" .cursor/hooks.json \"$HOME/.cursor/hooks.json\" 2>/dev/null \\\n      || echo \"ORPHAN: $f\"\n  done\ndone\n```",
-        "note": "Drops the Claude permissions.allow jq. Names the real permission files without an invented edit schema."
+        "replace": "Orphaned hook scripts (channel 3) — scripts on disk that no hook config references. Plugin hooks are not registered until phase 6.\n\n```bash\nfor dir in .cursor/hooks \"$HOME/.cursor/hooks\"; do\n  [ -d \"$dir\" ] || continue\n  for f in \"$dir\"/*; do\n    [ -e \"$f\" ] || continue\n    name=$(basename \"$f\")\n    grep -rq \"$name\" .cursor/hooks.json \"$HOME/.cursor/hooks.json\" 2>/dev/null \\\n      || echo \"ORPHAN: $f\"\n  done\ndone\n```\n\nPermission rules (channel 4) are not a `permissions.allow` list. Terminal UI: `[permission]` allow, deny, and ask in `~/.grok/config.toml` or `.grok/config.toml` (compact form such as `Bash(git *)`; `deny` wins over `allow`). Agents Window: `terminalAllowlist` and `mcpAllowlist` in `~/.cursor/permissions.json` and `.cursor/permissions.json`. A missing allow-list or deny-list is not a finding.",
+        "note": "Channel 4 prose follows the channel 3 script. Drops the Claude permissions.allow jq."
+      },
+      {
+        "id": "cg-drop-channel-8",
+        "match": "| 8 | Runtime caches | `cache/`, `file-history/`, `logs/`, `shell-snapshots/` | Sort by size and mtime; propose items >30 days old and large |\n",
+        "replace": "",
+        "note": "file-history and shell-snapshots are Claude home dirs. Nothing in this plugin writes them."
+      },
+      {
+        "id": "cg-drop-channel-8-scan",
+        "match": "Largest stale caches (channel 8) — `du -k` instead of GNU-only `find -printf`, so it works on macOS/BSD too:\n\n```bash\nfind ~/.claude/file-history ~/.claude/shell-snapshots -type f -mtime +30 \\\n  -exec du -k {} + 2>/dev/null | sort -rn | head -20\n```\n\n",
+        "replace": "",
+        "note": "Drop the Claude cache scan. Channel 8 is removed."
       },
       {
         "id": "cg-boundary",
@@ -910,8 +922,8 @@
       {
         "id": "ck-session-start",
         "match": "\n## SessionStart Hook\n\nThe hook at `hooks/session-start.mjs` in this skill's directory must be registered in\n`~/.claude/settings.json` to auto-load project context on session start. For a manual\ninstall in `~/.claude/skills/ck`:\n\n```json\n{\n  \"hooks\": {\n    \"SessionStart\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"node \\\"$HOME/.claude/skills/ck/hooks/session-start.mjs\\\"\" }] }\n    ]\n  }\n}\n```\n\nUse `$HOME`, not `~`: the shell does not expand `~` inside double quotes. If ck lives\nelsewhere (for example inside the ECC plugin), use the absolute path of its\n`hooks/session-start.mjs` instead.",
-        "replace": "## SessionStart Hook\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nData for this skill is `~/.cursor/ecc/ck` (the `ck` directory under the agent data home from `resolveAgentDataHome()`).\nDo not register `session-start.mjs` in a settings file.\n\nWhen the hook is active it injects a compact project brief. It also detects unsaved sessions and goal mismatches against `AGENTS.md`.",
-        "note": "SessionStart is not registered until phase 6."
+        "replace": "## SessionStart Hook\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nData for this skill is `~/.cursor/ecc/ck` (the `ck` directory under the agent data home from `resolveAgentDataHome()`).\nDo not register `session-start.mjs` in a settings file.",
+        "note": "SessionStart is not registered until phase 6. The inject paragraph is owned by ck-hook-present-tense."
       },
       {
         "id": "ck-description-hook",
@@ -923,7 +935,13 @@
         "id": "ck-hook-present-tense",
         "match": "The hook injects ~100 tokens per session (compact 5-line summary). It also detects\nunsaved sessions, git activity since last save, and goal mismatches vs CLAUDE.md.\n",
         "replace": "When the hook is active it injects a compact project brief and can detect unsaved sessions. It is not active until phase 6.\n",
-        "note": "The present-tense repeat is conditional, matching the phase-6 sentence above."
+        "note": "Single inject paragraph after the phase-6 header."
+      },
+      {
+        "id": "ck-shell-calls",
+        "match": "Always expand `~` as `$HOME` in Bash calls.",
+        "replace": "Always expand `~` as `$HOME` in Shell calls.",
+        "note": "The tool name in Grok Build is Shell, not Bash."
       }
     ],
     "continuous-learning-v2": [
@@ -1966,6 +1984,12 @@
         "note": "Does not instruct the user to call another product as this agent."
       },
       {
+        "id": "council-host-unknown",
+        "match": "  --host-provider anthropic < \"$PROMPT_FILE\"",
+        "replace": "  --host-provider unknown < \"$PROMPT_FILE\"",
+        "note": "Grok Build / xAI is not a host-provider enum value; unknown is honest."
+      },
+      {
         "id": "council-no-missing-test",
         "match": "```bash\nECC_CODEX_ISOLATION_INTEGRATION=1 \\\n  node tests/scripts/council-multi-model.test.js\n```",
         "replace": "The isolation test `tests/scripts/council-multi-model.test.js` is not part of this plugin. Do not run it from here.",
@@ -2440,10 +2464,22 @@
     ],
     "harness-audit": [
       {
+        "id": "harness-audit-applicable",
+        "match": "The script computes up to 12 fixed categories (`0-10` normalized each). The first seven are always applicable; GitHub Integration is always applicable; deploy-target categories are applicable only when a matching marker is detected.",
+        "replace": "The script computes up to 12 fixed categories (`0-10` normalized each). A category appears in `applicable_categories` only when its `max` is greater than 0. In plugin `repo` mode, Quality Gates and GitHub Integration currently score `max: 0` (those surfaces are not shipped), so they drop out. Deploy-target categories are applicable only when a matching marker is detected.",
+        "note": "Matches fix 9: Quality Gates and GitHub Integration are not always applicable in repo mode."
+      },
+      {
+        "id": "harness-audit-example",
+        "match": "```text\nHarness Audit (repo, repo): 71/80\n- Tool Coverage: 10/10 (10/10 pts)\n- Context Efficiency: 9/10 (9/10 pts)\n- Quality Gates: 10/10 (10/10 pts)\n- GitHub Integration: 2/10 (2/10 pts)\n\nTop 3 Actions:\n1) [GitHub Integration] Add at least one workflow under .github/workflows/. (.github/workflows/)\n2) [Security Guardrails] Add prompt/tool preflight security guards in hooks/hooks.json. (hooks/hooks.json)\n3) [Eval Coverage] Increase automated test coverage across scripts/hooks/lib. (tests/)\n```",
+        "replace": "```text\nHarness Audit (repo, repo): 32/32\n- Tool Coverage: 10/10 (4/4 pts)\n- Context Efficiency: 10/10 (5/5 pts)\n- Eval Coverage: 10/10 (8/8 pts)\n- Security Guardrails: 10/10 (8/8 pts)\n- Cost Efficiency: 10/10 (7/7 pts)\n\nChecks: 31 total, 0 failing\n```\n\n`top_actions` is empty when every applicable check passes. Quality Gates, Memory Persistence, and GitHub Integration are omitted because their `max` is 0 in plugin `repo` mode.",
+        "note": "Example matches a clean plugin repo-mode run after Quality Gates / GitHub / Memory points were zeroed."
+      },
+      {
         "id": "harness-audit-no-hooks-json",
         "match": "2) [Security Guardrails] Add prompt/tool preflight security guards in hooks/hooks.json. (hooks/hooks.json)",
         "replace": "2) [Security Guardrails] Plugin hooks are not registered until phase 6. Project hooks, when you add them later, live in `.cursor/hooks.json` or `~/.cursor/hooks.json`.",
-        "note": "The sample action does not point at a missing plugin hooks file."
+        "note": "Kept for any remaining sample that still names hooks/hooks.json."
       }
     ],
     "learn": [
@@ -2629,7 +2665,7 @@
       {
         "id": "harness-no-post-hook",
         "match": "Action: Define a Regression Eval for the existing hook tests, move the slow check to an async PostToolUse hook, then re-run the audit and `node tests/run-all.js`.",
-        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run `node scripts/harness-audit.js repo --format json`. A missing ECC suite runner is not a regression failure.",
+        "replace": "Action: Record the latency finding. Do not add a PostToolUse hook. Hook registration is phase 6. Re-run `node scripts/harness-audit.js repo --format json` and compare `overall_score` plus each check `pass` against the Step 1 baseline. A missing ECC suite runner is not a regression failure.",
         "note": "The example does not tell the user to install a hook."
       },
       {
@@ -2639,10 +2675,16 @@
         "note": "The example does not describe a live PreToolUse hook."
       },
       {
-        "id": "harness-no-test-runner",
-        "match": "plus `node tests/run-all.js` (Regression Evals). If either fails",
-        "replace": "(Regression Evals). The ECC suite runner is not part of this plugin, so its absence is not a regression failure. If the audit fails",
-        "note": "Do not run tests/run-all.js. Its absence is not a failed regression."
+        "id": "harness-example-status",
+        "match": "Output: `EVAL REPORT: harness-optimization` with Capability Eval `hooks-latency` at pass@1, Regression Evals unaffected, Status: SHIP IT.",
+        "replace": "Output: `EVAL REPORT: harness-optimization` with Capability Eval `hooks-latency` at pass@1. Regression Evals pass only when `overall_score` did not fall and no previously-passing check now fails. Status: READY FOR REVIEW until that comparison is recorded.",
+        "note": "SHIP IT requires a real regression comparison, not an exit-code-only audit."
+      },
+      {
+        "id": "harness-step3-regression",
+        "match": "Re-run `node scripts/harness-audit.js repo --format json` plus `node tests/run-all.js` (Regression Evals). If either fails, automatically restore the Step 2 snapshot so the worktree/configuration is left clean — never hand back a partially-applied change.",
+        "replace": "Re-run `node scripts/harness-audit.js repo --format json` (Regression Evals). Treat the audit as failed when `overall_score` is lower than the Step 1 baseline, or when any check that passed in Step 1 now has `pass: false`. The script's process exit code alone is not a regression signal (it is non-zero only on internal errors). If the project under audit has its own test command from the Regression Evals (for example `package.json` `scripts.test`, or another runner named in Step 1), run that command too and treat a non-zero exit as failure. The ECC suite runner is not part of this plugin; its absence is not a regression failure. On failure, automatically restore the Step 2 snapshot so the worktree/configuration is left clean — never hand back a partially-applied change.",
+        "note": "Failure is score/check regression plus the project's own tests when present."
       }
     ],
     "conversation-analyzer": [
@@ -3510,6 +3552,27 @@
         "match": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 4,\n      scopes: ['repo', 'hooks'],\n      path: 'scripts/hooks/session-start.js',\n      description: 'Session start/end persistence scripts exist',\n      pass: fileExists(rootDir, 'scripts/hooks/session-start.js') && fileExists(rootDir, 'scripts/hooks/session-end.js'),\n      fix: 'Implement scripts/hooks/session-start.js and scripts/hooks/session-end.js.',",
         "replace": "      id: 'memory-session-hooks',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'hooks'],\n      path: 'phase 6',\n      description: 'Plugin hooks are not registered until phase 6',\n      pass: true,\n      fix: 'Do not create a hooks file. Plugin hook registration is phase 6.',",
       "note": "Do not tell this plugin to add a hook. Registration is phase 6."
+    },
+    {
+      "id": "audit-memory-skill-phase7",
+      "file": "scripts/harness-audit.js",
+      "match": "      id: 'memory-learning-skill',\n      category: 'Memory Persistence',\n      points: 2,\n      scopes: ['repo', 'skills'],\n      path: 'skills/continuous-learning-v2/SKILL.md',\n      description: 'Continuous learning v2 skill exists',\n      pass: fileExists(rootDir, 'skills/continuous-learning-v2/SKILL.md'),\n      fix: 'Add skills/continuous-learning-v2/SKILL.md for memory evolution flow.',",
+      "replace": "      id: 'memory-learning-skill',\n      category: 'Memory Persistence',\n      points: 0,\n      scopes: ['repo', 'skills'],\n      path: 'phase 7',\n      description: 'Observation memory is not active until phase 7; skill presence alone is not persistence',\n      pass: true,\n      fix: 'Do not score Memory Persistence on skill presence. Observation hooks are phase 7.',",
+      "note": "Having continuous-learning-v2/SKILL.md must not yield Memory Persistence 10/10."
+    },
+    {
+      "id": "audit-model-route-context-desc",
+      "file": "scripts/harness-audit.js",
+      "match": "description: 'Model routing command exists',\n      pass: fileExists(rootDir, 'commands/model-route.md'),\n      fix: 'Add model-route command guidance in commands/model-route.md.',",
+      "replace": "description: 'Model route command exists (keeps the session model)',\n      pass: fileExists(rootDir, 'commands/model-route.md'),\n      fix: 'Keep commands/model-route.md. It keeps the session model and does not switch models.',",
+      "note": "model-route does not switch models."
+    },
+    {
+      "id": "audit-model-route-cost-desc",
+      "file": "scripts/harness-audit.js",
+      "match": "description: 'Model route command exists for complexity-aware routing',\n      pass: fileExists(rootDir, 'commands/model-route.md'),\n      fix: 'Add commands/model-route.md and route policies for cheap-default execution.',",
+      "replace": "description: 'Model route command exists (keeps the session model)',\n      pass: fileExists(rootDir, 'commands/model-route.md'),\n      fix: 'Keep commands/model-route.md. It keeps the session model and does not switch models.',",
+      "note": "Same honesty on the Cost Efficiency model-route check."
     },
     {
       "id": "audit-hook-tests-phase6",
