@@ -199,7 +199,16 @@ Orchestration-override влияет на граф: `orch-pipeline` (включё
 Механизм: `cursor-plugin/maps/exclusions.json` → сборщик пропускает пути и пишет каждый пропуск в report.json с причиной; тест `build.test.js` проверяет, что исключённого нет в сборке. Из репо **ничего не удаляется** (merge с upstream чистый).
 
 - Папки платформ: .kiro (155), .opencode (85), pi/ (223), .agents (119) и ~38 мелких (.codex, .codex-plugin, .codebuddy, .gemini, .grok-plugin, .hermes, .kimi, .openclaw, .pi, .qoder-plugin, .qwen, .trae, .zed, .adal, hooks/hermes) — ≈620 файлов.
-- Скиллы: hermes-imports, openclaw-persona-forge, deepseek-harness-setup, config-health и **dmux-workflows** (последний — внутри включённого override'ом модуля orchestration; остальные 4 — целиком чужие платформы/claude-only). Все 5 существуют — подтверждено.
+- Скиллы: hermes-imports, openclaw-persona-forge, deepseek-harness-setup, config-health, **dmux-workflows** и **skill-comply** (последний — обёртка над headless CLI). Все существуют — подтверждено.
+
+### Не портируется в Grok Build
+
+| Что исключено из бандла | Причина |
+| --- | --- |
+| `skills/skill-comply/` (SKILL.md, scripts, tests, prompts) | не портируется в Grok Build (нужен API-ключ): обёртка над headless CLI |
+| `scripts/claw.js` | не портируется в Grok Build (нужен API-ключ): REPL над headless CLI |
+| systemd-юнит, LaunchAgent и pm2-сервис в `skills/agentic-os` | не портируется в Grok Build (нужен API-ключ): сервис запускает headless CLI |
+| `scripts/ci/validate-skill-host-compat.js` | не портируется в Grok Build (нужен API-ключ): сканер хранит имена Claude-плейсхолдеров |
 - Скрипты: codex/, codex-git-hooks/, sync-ecc-to-codex.sh, orchestrate-codex-worker.sh, build-opencode.js, build-pi-core.js, *-adapt-agents.js, grok-install.js + scripts/lib {agent-emit-pi, antigravity-*, codex-*, grok-*, opencode-paths}.js — не попадают в runtime через require-граф автоматически.
 - Тесты чужих платформ (78–196 файлов) — остаются: `npm test` upstream должен быть зелёным.
 

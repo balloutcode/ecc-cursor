@@ -13,26 +13,6 @@
       }
     },
     {
-      "id": "grok-headless",
-      "match": "claude -p",
-      "replace": "grok -p",
-      "note": "Headless Grok Build is grok -p \"...\" (https://docs.grok.com/build/cli/headless-scripting).",
-      "example": {
-        "in": "claude -p \"Implement the feature\"",
-        "out": "grok -p \"Implement the feature\""
-      }
-    },
-    {
-      "id": "grok-model-flag",
-      "match": "claude --model",
-      "replace": "grok --model",
-      "note": "Headless Grok Build selects a model with --model. Same docs as grok-headless.",
-      "example": {
-        "in": "grok-pending claude --model haiku",
-        "out": "grok-pending grok --model haiku"
-      }
-    },
-    {
       "id": "user-claude-json",
       "match": "~/.claude.json",
       "replace": "~/.cursor/mcp.json",
@@ -45,11 +25,23 @@
     {
       "id": "plugin-root-var",
       "match": "${CLAUDE_PLUGIN_ROOT}",
-      "replace": "$ECC_PLUGIN_ROOT",
-      "note": "Plugin scripts receive ECC_PLUGIN_ROOT from the hook runtime (PLAN.md section 5). Text mentions resolve to the installed plugin root.",
+      "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}",
+      "marker": true,
+      "note": "Plugin root is ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT. No Claude plugin root.",
       "example": {
         "in": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/x.js\"",
-        "out": "node \"$ECC_PLUGIN_ROOT/scripts/x.js\""
+        "out": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js\""
+      }
+    },
+    {
+      "id": "plugin-root-dollar",
+      "match": "$CLAUDE_PLUGIN_ROOT",
+      "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}",
+      "marker": true,
+      "note": "Unbraced $CLAUDE_PLUGIN_ROOT uses the same ECC then CURSOR fallback. After the braced form, which would not match this spelling.",
+      "example": {
+        "in": "node \"$CLAUDE_PLUGIN_ROOT/scripts/x.js\"",
+        "out": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js\""
       }
     },
     {
@@ -360,11 +352,12 @@
     {
       "id": "homunculus-store",
       "match": "~/.claude/homunculus",
-      "replace": "~/.local/share/ecc-homunculus",
-      "note": "instinct-cli.py _resolve_homunculus_dir default. Runtime still prefers absolute CLV2_HOMUNCULUS_DIR, then absolute $XDG_DATA_HOME/ecc-homunculus. Must run before home-catchall.",
+      "replace": "~/.cursor/ecc/homunculus",
+      "codeReplace": "~/.cursor/ecc/homunculus",
+      "note": "Active homunculus directory is resolveAgentDataHome()/homunculus. Default ~/.cursor/ecc/homunculus. Allowlisted lines keep ~/.claude/homunculus as the migration source. Must run before home-catchall.",
       "example": {
         "in": "`~/.claude/homunculus/instincts/`",
-        "out": "`~/.local/share/ecc-homunculus/instincts/`"
+        "out": "`~/.cursor/ecc/homunculus/instincts/`"
       }
     },
     {
@@ -469,13 +462,58 @@
       }
     },
     {
-      "id": "grok-cli-word",
-      "match": "claude ",
-      "replace": "grok ",
-      "note": "Leftover claude CLI words become grok. Specific skill overrides run first and remove commands that are not headless grok -p.",
+      "id": "product-claude-code",
+      "match": "Claude Code",
+      "replace": "Grok Build",
+      "marker": true,
+      "note": "Instruction text names Grok Build. AGENTS.md and .cursor/rules are the project surfaces.",
       "example": {
-        "in": "note the claude invocation",
-        "out": "note the grok invocation"
+        "in": "In Claude Code, open the project.",
+        "out": "In Grok Build, open the project."
+      }
+    },
+    {
+      "id": "project-agents-md",
+      "match": "CLAUDE.md",
+      "replace": "AGENTS.md",
+      "marker": true,
+      "note": "Project guidance is AGENTS.md.",
+      "example": {
+        "in": "Read `CLAUDE.md` first.",
+        "out": "Read `AGENTS.md` first."
+      }
+    },
+    {
+      "id": "env-package-manager",
+      "match": "CLAUDE_PACKAGE_MANAGER",
+      "replace": "ECC_PACKAGE_MANAGER",
+      "marker": true,
+      "note": "The package-manager override is ECC_PACKAGE_MANAGER. The file lives under ~/.cursor/ecc.",
+      "example": {
+        "in": "Set `CLAUDE_PACKAGE_MANAGER`.",
+        "out": "Set `ECC_PACKAGE_MANAGER`."
+      }
+    },
+    {
+      "id": "env-skill-dir",
+      "match": "CLAUDE_SKILL_DIR",
+      "replace": "ECC_PLUGIN_ROOT",
+      "marker": true,
+      "note": "Skill files resolve from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT. Per-skill overrides add the skill directory first.",
+      "example": {
+        "in": "echo ${CLAUDE_SKILL_DIR}",
+        "out": "echo ${ECC_PLUGIN_ROOT}"
+      }
+    },
+    {
+      "id": "env-plugin-root-bare",
+      "match": "CLAUDE_PLUGIN_ROOT",
+      "replace": "ECC_PLUGIN_ROOT",
+      "marker": true,
+      "note": "Leftover CLAUDE_PLUGIN_ROOT after the braced and $ forms. CURSOR_PLUGIN_ROOT is the next fallback in those forms.",
+      "example": {
+        "in": "if CLAUDE_PLUGIN_ROOT is unset",
+        "out": "if ECC_PLUGIN_ROOT is unset"
       }
     }
   ],
@@ -500,8 +538,8 @@
       {
         "id": "shc-subst-list",
         "match": "`${CLAUDE_SESSION_ID}`, `${CLAUDE_SKILL_DIR}`, `${CLAUDE_PLUGIN_ROOT}`,",
-        "replace": "`${CLAUDE_SESSION_ID}`, `${CLAUDE_SKILL_DIR}`, the plugin-root variable,",
-        "note": "The skill documents Claude-only substitution tokens; the token literals themselves must not survive the build (phase-4 gate)."
+        "replace": "the session, skill-directory, and plugin-root placeholders,",
+        "note": "The skill documents host-only substitution tokens. The token literals themselves must not survive the build."
       },
       {
         "id": "shc-args-list",
@@ -512,8 +550,32 @@
       {
         "id": "shc-node-example",
         "match": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/setup.js\" $ARGUMENTS",
-        "replace": "node \"<plugin-root>/scripts/setup.js\" <arguments>",
-        "note": "Non-portable invocation example, rewritten to placeholder text."
+        "replace": "node \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/setup.js\" <arguments>",
+        "note": "Non-portable invocation example. Plugin root is ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT."
+      },
+      {
+        "id": "shc-forbidden-ls",
+        "match": "echo \"${CLAUDE_SESSION_ID}\"\nls \"${CLAUDE_SKILL_DIR}\"",
+        "replace": "echo \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/<name>\"\nls \"${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/<name>\"",
+        "note": "The example no longer embeds the skill-directory placeholder."
+      },
+      {
+        "id": "shc-project-dir",
+        "match": "cd \"${CLAUDE_PROJECT_DIR}\"",
+        "replace": "cd \"$(pwd)\"",
+        "note": "The example uses the working directory. It does not name a Claude project variable."
+      },
+      {
+        "id": "shc-no-validator-script",
+        "match": "node scripts/ci/validate-skill-host-compat.js",
+        "replace": "the host-placeholder scan (not shipped in this plugin)",
+        "note": "The validator embeds host token names, so it is not part of the Grok Build bundle."
+      },
+      {
+        "id": "shc-no-skill-comply",
+        "match": "- `skill-comply` — runtime behavioral traces, not host-portability",
+        "replace": "- compliance measurement is not ported to Grok Build (нужен API-ключ): it wraps a headless CLI, and it is not a host-portability check",
+        "note": "The excluded skill name is not a link target in this bundle."
       }
     ],
     "ecc-recipes": [
@@ -582,6 +644,18 @@
     ],
     "gan-style-harness": [
       {
+        "id": "gan-not-headless",
+        "match": "use standard `claude -p`",
+        "replace": "launch one Grok Build subagent (Task)",
+        "note": "A short task is one subagent, not a headless CLI."
+      },
+      {
+        "id": "gan-subagent",
+        "match": "claude -p",
+        "replace": "a Grok Build subagent (ecc-gan-planner, ecc-gan-generator, or ecc-gan-evaluator via Task) with prompt",
+        "note": "The manual GAN steps launch the plugin subagents."
+      },
+      {
         "id": "gan-shell-harness",
         "match": "./scripts/gan-harness.sh",
         "replace": "the ecc-gan-planner, ecc-gan-generator, and ecc-gan-evaluator subagents (the repo-root shell harness is not shipped in this plugin)",
@@ -622,6 +696,48 @@
         "match": "`node scripts/ecc.js memory ...`",
         "replace": "the memory CLI from a full ECC checkout",
         "note": "scripts/ecc.js requires the installer graph, which is not part of this plugin."
+      },
+      {
+        "id": "um-target",
+        "match": "--target claude \\",
+        "replace": "--target cursor \\",
+        "note": "The handoff example targets Grok Build. It does not name a claude CLI."
+      }
+    ],
+    "videodb": [
+      {
+        "id": "videodb-host-sentence",
+        "match": "Claude Code fills in `${CLAUDE_SKILL_DIR}`. Other hosts leave it empty, so replace it with the directory this skill is installed in (for Codex, `$HOME/.codex/skills/videodb`; `~` does not expand inside the quotes).",
+        "replace": "Grok Build does not expand a skill-directory variable. The commands above use `ECC_PLUGIN_ROOT`, then `CURSOR_PLUGIN_ROOT`.",
+        "note": "The sentence must match the source before the skill-directory token is rewritten."
+      },
+      {
+        "id": "videodb-skill-dir",
+        "match": "${CLAUDE_SKILL_DIR}",
+        "replace": "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/skills/videodb",
+        "note": "Listener scripts live in the installed videodb skill. ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT."
+      }
+    ],
+    "x-api": [
+      {
+        "id": "x-search-query",
+        "match": "\"claude code\"",
+        "replace": "\"agent workflow\"",
+        "note": "The sample search query is not a claude CLI invocation."
+      }
+    ],
+    "nanoclaw-repl": [
+      {
+        "id": "nanoclaw-description",
+        "match": "Use when running or extending scripts/claw.js, or when resuming, branching, compacting, searching, or exporting a NanoClaw session.",
+        "replace": "Not ported to Grok Build (нужен API-ключ). The REPL wraps a headless CLI and is not in this plugin. Use /loop or a Grok Build subagent (Task, background, resume by agent id).",
+        "note": "The description no longer points at scripts/claw.js."
+      },
+      {
+        "id": "nanoclaw-not-ported",
+        "match": "Use this skill when running or extending `scripts/claw.js`.",
+        "replace": "NanoClaw is not ported to Grok Build (нужен API-ключ). The REPL script is not in this plugin. Use `/loop` or a Grok Build subagent (Task, background, resume by agent id).",
+        "note": "Removes the bundled path to the excluded REPL."
       }
     ],
     "github-ops": [
@@ -686,7 +802,7 @@
       {
         "id": "sc-phase6-hook",
         "match": "**Installed as a plugin?** No setup is needed. The plugin's `hooks/hooks.json` already registers `suggest-compact.js` (hook id `pre:edit-write:suggest-compact`, active in the `standard` and `strict` hook profiles). Do not copy the block below into `~/.claude/settings.json` — `~/.claude/scripts/` does not exist on plugin installs, and duplicating a plugin hook causes double execution.\n\n**If installed manually** (`./install.sh`), add to your `~/.claude/settings.json`:\n\n```json\n{\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Edit\",\n        \"hooks\": [{ \"type\": \"command\", \"command\": \"node ~/.claude/scripts/hooks/suggest-compact.js\" }]\n      },\n      {\n        \"matcher\": \"Write\",\n        \"hooks\": [{ \"type\": \"command\", \"command\": \"node ~/.claude/scripts/hooks/suggest-compact.js\" }]\n      }\n    ]\n  }\n}\n```",
-        "replace": "**Hook:** `suggest-compact.js` (hook id `pre:edit-write:suggest-compact`).\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nDo not copy a Claude Code settings block, and do not claim that `hooks/hooks.json` already registers this script. There is no manual install step in this build.",
+        "replace": "**Hook:** `suggest-compact.js` (hook id `pre:edit-write:suggest-compact`).\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nDo not copy a settings block, and do not claim that `hooks/hooks.json` already registers this script. There is no manual install step in this build.",
         "note": "The suggest-compact hook is not registered until phase 6. The old text claimed hooks/hooks.json already registered it."
       }
     ],
@@ -694,7 +810,7 @@
       {
         "id": "dg-phase6-hook",
         "match": "## Install\n\nFrom the ECC repository root:\n\n```bash\nmkdir -p ~/.claude/scripts\ncp skills/delivery-gate/hooks/quality-gate.py ~/.claude/scripts/\n```\n\nAdd to `~/.claude/settings.json`:\n```json\n{\n  \"hooks\": {\n    \"Stop\": [{\n      \"hooks\": [{\n        \"type\": \"command\",\n        \"command\": \"python3 ~/.claude/scripts/quality-gate.py\",\n        \"timeout\": 5\n      }]\n    }]\n  }\n}\n```\n\n## Learning Libraries\n\nCreate these files in your project's memory directory (`~/.claude/projects/<encoded-project-path>/memory/`, where every non-alphanumeric character of the project path becomes `-`). The hook checks which of them were updated today:",
-        "replace": "## Install\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nThis is a Stop hook. Do not copy `quality-gate.py` into a Claude config directory and do not add a Claude Code settings block.\n\n## Learning Libraries\n\nProject memory for this gate is not active. Do not recreate the Claude project-memory directory layout. Native project memory is phase 7. Until then, keep learning notes in `AGENTS.md` or `.cursor/rules`. The hook does not read them yet.",
+        "replace": "## Install\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nThis is a Stop hook. Do not copy `quality-gate.py` into a Claude config directory and do not add a settings block.\n\n## Learning Libraries\n\nProject memory for this gate is not active. Do not recreate the Claude project-memory directory layout. Native project memory is phase 7. Until then, keep learning notes in `AGENTS.md` or `.cursor/rules`. The hook does not read them yet.",
         "note": "Removes the Claude Stop-hook install and does not retarget the Claude memory schema."
       }
     ],
@@ -720,7 +836,7 @@
       {
         "id": "ck-session-start",
         "match": "\n## SessionStart Hook\n\nThe hook at `hooks/session-start.mjs` in this skill's directory must be registered in\n`~/.claude/settings.json` to auto-load project context on session start. For a manual\ninstall in `~/.claude/skills/ck`:\n\n```json\n{\n  \"hooks\": {\n    \"SessionStart\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"node \\\"$HOME/.claude/skills/ck/hooks/session-start.mjs\\\"\" }] }\n    ]\n  }\n}\n```\n\nUse `$HOME`, not `~`: the shell does not expand `~` inside double quotes. If ck lives\nelsewhere (for example inside the ECC plugin), use the absolute path of its\n`hooks/session-start.mjs` instead.",
-        "replace": "## SessionStart Hook\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nData for this skill is `~/.cursor/ecc/ck` (the `ck` directory under the agent data home from `resolveAgentDataHome()`).\nDo not register `session-start.mjs` in a Claude Code settings file.\n\nWhen the hook is active it injects a compact project brief. It also detects unsaved sessions and goal mismatches against `AGENTS.md`.",
+        "replace": "## SessionStart Hook\n\nIn Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.\nData for this skill is `~/.cursor/ecc/ck` (the `ck` directory under the agent data home from `resolveAgentDataHome()`).\nDo not register `session-start.mjs` in a settings file.\n\nWhen the hook is active it injects a compact project brief. It also detects unsaved sessions and goal mismatches against `AGENTS.md`.",
         "note": "SessionStart is not registered until phase 6."
       }
     ],
@@ -728,17 +844,41 @@
       {
         "id": "clv-outside-home",
         "match": "Continuous-learning-v2 stores observer data outside `~/.claude` so Claude Code's sensitive-path guard does not block background instinct writes:",
-        "replace": "Continuous-learning-v2 stores observer data under `${XDG_DATA_HOME:-~/.local/share}/ecc-homunculus`:",
-        "note": "The active store is not a Claude config directory. The homunculus migration lines stay allowlisted."
+        "replace": "Continuous-learning-v2 stores observer data under `resolveAgentDataHome()/homunculus` (default `~/.cursor/ecc/homunculus`):",
+        "note": "The active store is the agent data home. The homunculus migration lines stay allowlisted."
       },
       {
         "id": "clv-observe-phase7",
         "match": "### 1. Enable Observation Hooks\n\n**If installed as a plugin** (recommended):\n\nNo extra `settings.json` hook block is required. Claude Code v2.1+ auto-loads the plugin `hooks/hooks.json`, and `observe.sh` is already registered there.\n\nIf you previously copied `observe.sh` into `~/.claude/settings.json`, remove that duplicate `PreToolUse` / `PostToolUse` block. Duplicating the plugin hook causes double execution and `${CLAUDE_PLUGIN_ROOT}` resolution errors because that variable is only available inside plugin-managed `hooks/hooks.json` entries.\n\n**If installed manually** to `~/.claude/skills`, add this to your `~/.claude/settings.json`:\n\n```json\n{\n  \"hooks\": {\n    \"PreToolUse\": [{\n      \"matcher\": \"*\",\n      \"hooks\": [{\n        \"type\": \"command\",\n        \"command\": \"~/.claude/skills/continuous-learning-v2/hooks/observe.sh\"\n      }]\n    }],\n    \"PostToolUse\": [{\n      \"matcher\": \"*\",\n      \"hooks\": [{\n        \"type\": \"command\",\n        \"command\": \"~/.claude/skills/continuous-learning-v2/hooks/observe.sh\"\n      }]\n    }]\n  }\n}\n```",
         "replace": "### 1. Enable Observation Hooks\n\nObservation is not active in Grok Build. The node port of `observe.sh` is phase 7, and the plugin hook registration is phase 6. Neither is active in this build.\nDo not copy `observe.sh` into a Claude settings file and do not add a manual PreToolUse or PostToolUse block.",
-        "note": "observe.sh stays a bash script until phase 7. Do not tell the user to install it in Claude settings."
+        "note": "observe.sh stays a bash script until phase 7. Do not tell the user to install it in a settings file."
+      },
+      {
+        "id": "clv-resolution",
+        "match": "1. `CLV2_HOMUNCULUS_DIR` when set to an absolute path\n2. `$XDG_DATA_HOME/ecc-homunculus`\n3. `$HOME/.local/share/ecc-homunculus`",
+        "replace": "The directory is `resolveAgentDataHome()/homunculus`. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`. The default is `~/.cursor/ecc/homunculus`. Do not point the active directory at the legacy tree.",
+        "note": "Drops the legacy-directory override and the XDG default."
+      },
+      {
+        "id": "clv-xdg-tilde",
+        "match": "${XDG_DATA_HOME:-~/.local/share}/ecc-homunculus",
+        "replace": "<ECC_AGENT_DATA_HOME>/homunculus",
+        "note": "Prose and diagrams use the agent data home. Allowlisted migration lines are a different substring."
+      },
+      {
+        "id": "clv-xdg-home",
+        "match": "${XDG_DATA_HOME:-$HOME/.local/share}/ecc-homunculus",
+        "replace": "${ECC_AGENT_DATA_HOME:-$HOME/.cursor/ecc}/homunculus",
+        "note": "The bash mkdir uses a path the shell can open. Angle brackets would redirect."
       }
     ],
     "plankton-code-quality": [
+      {
+        "id": "plankton-subagent",
+        "match": "Spawns claude -p subprocess with violations JSON",
+        "replace": "Delegates to a Grok Build subagent (Task, background) with the violations JSON",
+        "note": "Phase 3 of Plankton is a subagent, not a headless CLI."
+      },
       {
         "id": "plankton-phase6",
         "match": "# Start Claude Code — hooks activate automatically\nclaude\n```\n\nNo install command, no plugin config. The hooks in `.claude/settings.json` are picked up automatically when you run Claude Code in the Plankton directory.\n\n### Per-Project Integration\n\nTo use Plankton hooks in your own project:\n\n1. Copy `.claude/hooks/` directory to your project\n2. Copy `.claude/settings.json` hook configuration\n3. Copy linter config files (`.ruff.toml`, `biome.json`, etc.)\n4. Install the linters for your languages",
@@ -874,17 +1014,35 @@
         "note": "Activation is Grok Build discovery of .cursor/commands/, not a Claude Code scan."
       },
       {
-        "id": "aos-systemd",
+        "id": "aos-schedule",
+        "match": "## Scheduled Automation\n\nAgentic OS tasks run on a schedule using external cron, not Claude Code's built-in cron (which dies when the session ends).\n\n### macOS: LaunchAgent",
+        "replace": "## Scheduled Automation\n\nDaily sync runs in Grok Build. Use `/loop` while this session is open, or a subscription timer when the work must continue after the session closes. Launch a Grok Build subagent (Task, background, resume by agent id) for the sync itself.\n\nA systemd unit, LaunchAgent, or pm2 app that starts a headless CLI is not ported to Grok Build (нужен API-ключ). Do not install `agentic-daily-sync.service`.\n\n### Not shipped: LaunchAgent",
+        "note": "Scheduling is /loop or a subscription. The headless service is not in the bundle."
+      },
+      {
+        "id": "aos-no-plist-cli",
+        "match": "        <string>/claude</string>\n        <string>--cwd</string>\n        <string>/path/to/project</string>\n        <string>--command</string>\n        <string>/daily-sync</string>",
+        "replace": "        <string>not-ported</string>",
+        "note": "The LaunchAgent program arguments are not a headless CLI."
+      },
+      {
+        "id": "aos-no-systemd",
         "match": "ExecStart=/usr/local/bin/claude --cwd /path/to/project --command /daily-sync",
-        "replace": "ExecStart=/usr/local/bin/grok --cwd /path/to/project -p \"/daily-sync\"",
-        "note": "The scheduled run is headless Grok Build (grok -p), with --cwd from the headless CLI."
+        "replace": "# not ported to Grok Build (нужен API-ключ). Use /loop or a subscription.",
+        "note": "The systemd ExecStart line is not a headless CLI."
+      },
+      {
+        "id": "aos-no-pm2",
+        "match": "    script: 'claude',\n    args: '--cwd /path/to/project --command /daily-sync',",
+        "replace": "    script: 'not-ported',\n    args: 'use /loop or a Grok Build subagent',",
+        "note": "The pm2 app entry is not a headless CLI."
       }
     ],
     "knowledge-ops": [
       {
         "id": "ko-layer2",
         "match": "### Layer 2: Claude Code Memory (Quick Access)\n- **Path:** `~/.claude/projects/*/memory/`\n- **Format:** Markdown files with frontmatter\n- **Types:** user preferences, feedback, project context, reference\n- **Use for:** quick-access context that persists across conversations\n- **Automatically loaded at session start**",
-        "replace": "### Layer 2: Project guidance (automatic memory is phase 7)\n- **Path:** `AGENTS.md` and `.cursor/rules`\n- **Format:** Markdown\n- **Use for:** project context the agent reads as native guidance\n- **Not automatic:** Grok Build does not autoload a Claude Code memory directory, and it does not load `projects/*/memory/` from the agent data home. That load is phase 7.",
+        "replace": "### Layer 2: Project guidance (automatic memory is phase 7)\n- **Path:** `AGENTS.md` and `.cursor/rules`\n- **Format:** Markdown\n- **Use for:** project context the agent reads as native guidance\n- **Not automatic:** Grok Build does not autoload a separate memory directory, and it does not load `projects/*/memory/` from the agent data home. That load is phase 7.",
         "note": "Removes the Claude Code memory autoload promise before path rules can retarget it."
       },
       {
@@ -901,6 +1059,12 @@
       }
     ],
     "autonomous-agent-harness": [
+      {
+        "id": "aah-subagent",
+        "match": "claude -p",
+        "replace": "a Grok Build subagent (Task, background, resume by agent id) with prompt",
+        "note": "One-shot and scheduled work is a Grok Build subagent or /loop, not a headless CLI."
+      },
       {
         "id": "aah-memory",
         "match": "Use Claude Code's built-in memory system enhanced with MCP memory server for structured data.\n\n**Built-in memory** (`~/.claude/projects/*/memory/`):\n- User preferences, feedback, project context\n- Stored as markdown files with frontmatter\n- Automatically loaded at session start",
@@ -1009,9 +1173,27 @@
     "autonomous-loops": [
       {
         "id": "loops-ecc-root",
-        "match": "# Use the configured plugin root or standalone install (~/.claude or\n# $CLAUDE_CONFIG_DIR). For a reviewed and explicitly authorized ECC checkout:\n# export CLAUDE_PLUGIN_ROOT=\"/absolute/path/to/reviewed/ECC\"\nECC_ROOT=\"${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}\"\n[ -f \"$ECC_ROOT/scripts/claw.js\" ] || { echo \"ECC scripts not found in the selected root (set CLAUDE_PLUGIN_ROOT to an authorized ECC checkout)\" >&2; exit 1; }",
-        "replace": "# Resolve the ECC root from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT, then the installed plugin.\nECC_ROOT=\"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}\"\n[ -f \"$ECC_ROOT/scripts/claw.js\" ] || { echo \"ECC scripts not found in the selected root (set ECC_PLUGIN_ROOT or CURSOR_PLUGIN_ROOT)\" >&2; exit 1; }",
-        "note": "Same plugin-root chain as tdd-workflow. Headless calls are grok -p via the path rule."
+        "match": "# Use the configured plugin root or standalone install (~/.claude or\n# $CLAUDE_CONFIG_DIR). For a reviewed and explicitly authorized ECC checkout:\n# export CLAUDE_PLUGIN_ROOT=\"/absolute/path/to/reviewed/ECC\"\nECC_ROOT=\"${CLAUDE_PLUGIN_ROOT:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}\"\n[ -f \"$ECC_ROOT/scripts/claw.js\" ] || { echo \"ECC scripts not found in the selected root (set CLAUDE_PLUGIN_ROOT to an authorized ECC checkout)\" >&2; exit 1; }\n\n# Start the default session\nnode \"$ECC_ROOT/scripts/claw.js\"\n\n# Named session with skill context\nCLAW_SESSION=my-project CLAW_SKILLS=tdd-workflow,security-review node \"$ECC_ROOT/scripts/claw.js\"",
+        "replace": "# NanoClaw is not ported to Grok Build (нужен API-ключ).\n# Use /loop or a Grok Build subagent (Task, background, resume by agent id).\necho \"NanoClaw REPL is not in this plugin\"",
+        "note": "The REPL script is a headless CLI wrapper and is not bundled."
+      },
+      {
+        "id": "loops-nanoclaw-lead",
+        "match": "## 2. NanoClaw REPL\n\n**ECC's built-in persistent loop.** A session-aware REPL that calls `claude -p` synchronously with full conversation history.",
+        "replace": "## 2. NanoClaw REPL\n\nNanoClaw is not ported to Grok Build (нужен API-ключ). It is a REPL around a headless CLI. Use `/loop` or a Grok Build subagent (Task, background, resume by agent id).",
+        "note": "Removes the headless call that used to introduce the REPL."
+      },
+      {
+        "id": "loops-commit-box",
+        "match": "Commit changes (claude generates message)",
+        "replace": "Commit changes (the subagent writes the message)",
+        "note": "The box drawing does not name a claude command."
+      },
+      {
+        "id": "loops-subagent",
+        "match": "claude -p",
+        "replace": "a Grok Build subagent (Task, background, resume by agent id) with prompt",
+        "note": "Sequential and CI steps are Grok Build subagents, not a headless CLI."
       },
       {
         "id": "loops-continuous",
@@ -1072,6 +1254,12 @@
         "match": "claude plugin list --json",
         "replace": "Confirm `ecc-cursor` is enabled under Customize → Plugins.",
         "note": "Verification does not call a Claude Code plugin command."
+      },
+      {
+        "id": "cfg-welcome-root",
+        "match": "process.env.CLAUDE_PLUGIN_ROOT",
+        "replace": "(process.env.ECC_PLUGIN_ROOT || process.env.CURSOR_PLUGIN_ROOT)",
+        "note": "The welcome renderer resolves ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT."
       },
       {
         "id": "cfg-restart",
@@ -1136,6 +1324,12 @@
     ],
     "team-builder": [
       {
+        "id": "team-description",
+        "match": "via the claude agents command and agents/ markdown globs",
+        "replace": "from the plugin agents/ directory",
+        "note": "Discovery does not call a claude or grok agents CLI."
+      },
+      {
         "id": "team-discover",
         "match": "1. **`claude agents` command** (primary) — run `claude agents` to get all agents known to the CLI, including user agents, plugin agents (e.g. `ecc:architect`), and built-in agents. This automatically covers ECC marketplace installs without any path configuration.",
         "replace": "1. **Plugin agents** (primary) — read `agents/` in the installed ecc-cursor plugin (`${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/agents`). Names are `ecc-*`.",
@@ -1186,6 +1380,14 @@
     ]
   },
   "commandOverrides": {
+    "skill-host-compat": [
+      {
+        "id": "shc-command-no-scanner",
+        "match": "scripts/ci/validate-skill-host-compat.js",
+        "replace": "the host-placeholder scan (not shipped in this plugin)",
+        "note": "The command must not reference the excluded scanner."
+      }
+    ],
     "plan": [
       {
         "id": "plan-multi-pointer",
@@ -1248,7 +1450,7 @@
     ],
     "hookify": [
       {
-        "id": "hookify-phase6",
+        "id": "hookify-create-phase6",
         "match": "For each approved rule, create a file at `.claude/hookify.{name}.local.md`:",
         "replace": "For each approved rule, create a file at `.cursor/hookify.{name}.local.md`: In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
@@ -1262,7 +1464,7 @@
     ],
     "hookify-list": [
       {
-        "id": "hookify-phase6",
+        "id": "hookify-list-phase6",
         "match": "1. Find all `.claude/hookify.*.local.md` files",
         "replace": "1. Find all `.cursor/hookify.*.local.md` files In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
@@ -1270,7 +1472,7 @@
     ],
     "hookify-configure": [
       {
-        "id": "hookify-phase6",
+        "id": "hookify-configure-phase6",
         "match": "1. Find all `.claude/hookify.*.local.md` files",
         "replace": "1. Find all `.cursor/hookify.*.local.md` files In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
@@ -1278,7 +1480,7 @@
     ],
     "hookify-help": [
       {
-        "id": "hookify-phase6",
+        "id": "hookify-help-phase6",
         "match": "Files are stored as `.claude/hookify.{name}.local.md`:",
         "replace": "Files are stored as `.cursor/hookify.{name}.local.md`: In Grok Build this hook will be registered by the plugin (phase 6). It is not active yet.",
         "note": "Rule path is .cursor/hookify.{name}.local.md. The runtime is not active until phase 6."
@@ -1305,6 +1507,12 @@
         "match": "```bash\nclaude /mail                    # Email-only triage\nclaude /slack                   # Slack-only triage\nclaude /today                   # All channels + calendar + todo\nclaude /schedule-reply \"Reply to Sarah about the board meeting\"\n```",
         "replace": "Invoke these in Grok Build:\n\n- `/mail` for email-only triage\n- `/slack` for Slack-only triage\n- `/today` for all channels, calendar, and todo\n- `/schedule-reply` followed by the reply text",
         "note": "Slash commands run in Grok Build. There is no claude CLI wrapper."
+      },
+      {
+        "id": "cos-docs",
+        "match": "- [Claude Code](https://docs.anthropic.com/en/docs/claude-code)",
+        "replace": "- [Grok Build](https://docs.grok.com/build)",
+        "note": "The reference link is Grok Build documentation."
       }
     ],
     "opensource-packager": [
@@ -1360,6 +1568,18 @@
     }
   },
   "scriptRewrites": [
+    {
+      "id": "agent-home-drop-config-dir",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "const AGENT_DATA_HOME_ENV = 'ECC_AGENT_DATA_HOME';\nconst CLAUDE_CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR';\n",
+      "replace": "const AGENT_DATA_HOME_ENV = 'ECC_AGENT_DATA_HOME';\n"
+    },
+    {
+      "id": "agent-home-drop-config-export",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": "  AGENT_DATA_HOME_ENV,\n  CLAUDE_CONFIG_DIR_ENV,\n",
+      "replace": "  AGENT_DATA_HOME_ENV,\n"
+    },
     {
       "id": "agent-home-last-branch",
       "file": "scripts/lib/agent-data-home.js",
@@ -1688,7 +1908,8 @@
       "id": "observer-loop-inactive",
       "file": "skills/continuous-learning-v2/agents/observer-loop.sh",
       "match": "# Continuous Learning v2 - Observer background loop\n",
-      "replace": "# Continuous Learning v2 - Observer background loop\n# Not active in Grok Build. The node port is phase 7.\n"
+      "replaceEntireFile": true,
+      "replace": "#!/usr/bin/env bash\n# Continuous Learning v2 - Observer background loop\n# не активен до фазы 7 (будет /loop)\nexit 0\n"
     },
     {
       "id": "observe-skip-mem",
@@ -1717,8 +1938,8 @@
     {
       "id": "observe-not-registered",
       "file": "skills/continuous-learning-v2/hooks/observe.sh",
-      "match": "# Can also be registered manually in ~/.claude/settings.json.",
-      "replace": "# Not active in Grok Build. The node port of this script is phase 7. Do not register it in a Claude settings file."
+      "match": "# Registered via plugin hooks/hooks.json (auto-loaded when plugin is enabled).\n# Can also be registered manually in ~/.claude/settings.json.",
+      "replace": "# хук не активен до фазы 7"
     },
     {
       "id": "instinct-test-tree",
@@ -1727,34 +1948,59 @@
       "replace": "    homunculus = tmp_path / \"homunculus-tree\" / \"homunculus\""
     },
     {
-      "id": "claw-dir",
-      "file": "scripts/claw.js",
-      "match": "const os = require('os');\n",
-      "replace": "const os = require('os');\nconst { getClaudeDir } = require('./lib/utils');\n"
+      "id": "homunculus-dir-target",
+      "file": "skills/continuous-learning-v2/scripts/lib/homunculus-dir.sh",
+      "match": "# Shared continuous-learning-v2 data-directory resolver.",
+      "replaceEntireFile": true,
+      "replace": "#!/usr/bin/env bash\n# Shared continuous-learning-v2 data-directory resolver.\n# Target is resolveAgentDataHome()/homunculus.\n# Default when the resolver cannot be loaded: $HOME/.cursor/ecc/homunculus.\n\n_clv2_resolve_homunculus_dir() {\n  local here root resolver home\n  here=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n  root=\"$(cd \"$here/../../../..\" && pwd)\"\n  resolver=\"$root/scripts/lib/agent-data-home.js\"\n  if command -v node >/dev/null 2>&1 && [ -f \"$resolver\" ]; then\n    if home=\"$(node -e 'process.stdout.write(require(process.argv[1]).resolveAgentDataHome())' \"$resolver\")\"; then\n      if [ -n \"$home\" ]; then\n        printf '%s/homunculus\\n' \"$home\"\n        return 0\n      fi\n    fi\n  fi\n  case \"${HOME:-}\" in\n    /*) printf '%s/.cursor/ecc/homunculus\\n' \"$HOME\" ;;\n    *)\n      printf '[ecc] HOME=%s is not absolute; cannot resolve homunculus dir\\n' \"${HOME:-}\" >&2\n      return 1\n      ;;\n  esac\n}\n"
     },
     {
-      "id": "claw-path",
-      "file": "scripts/claw.js",
-      "match": "return path.join(os.homedir(), '.claude', 'claw');",
-      "replace": "return path.join(getClaudeDir(), 'claw');"
+      "id": "instinct-homunculus-home",
+      "file": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "match": "def _resolve_homunculus_dir() -> Path:\n    override = os.environ.get(\"CLV2_HOMUNCULUS_DIR\")\n    if override:\n        if Path(override).is_absolute():\n            return Path(override)\n        print(f\"[ecc] CLV2_HOMUNCULUS_DIR={override!r} is not absolute; ignoring\", file=sys.stderr)\n\n    xdg = os.environ.get(\"XDG_DATA_HOME\")\n    if xdg:\n        if Path(xdg).is_absolute():\n            return Path(xdg) / \"ecc-homunculus\"\n        print(f\"[ecc] XDG_DATA_HOME={xdg!r} is not absolute; ignoring\", file=sys.stderr)\n\n    return Path.home() / \".local\" / \"share\" / \"ecc-homunculus\"",
+      "replace": "def _resolve_homunculus_dir() -> Path:\n    \"\"\"resolveAgentDataHome()/homunculus. Default ~/.cursor/ecc/homunculus.\"\"\"\n    resolver = Path(__file__).resolve().parents[3] / \"scripts\" / \"lib\" / \"agent-data-home.js\"\n    if resolver.is_file():\n        try:\n            completed = subprocess.run(\n                [\"node\", \"-e\", \"process.stdout.write(require(process.argv[1]).resolveAgentDataHome())\", str(resolver)],\n                stdout=subprocess.PIPE,\n                stderr=subprocess.PIPE,\n                universal_newlines=True,\n            )\n            home = (completed.stdout or \"\").strip()\n            if completed.returncode == 0 and home:\n                return Path(home) / \"homunculus\"\n        except (OSError, ValueError):\n            pass\n    env_home = os.environ.get(\"ECC_AGENT_DATA_HOME\")\n    if env_home and Path(env_home).is_absolute():\n        return Path(env_home) / \"homunculus\"\n    return Path.home() / \".cursor\" / \"ecc\" / \"homunculus\""
     },
     {
-      "id": "claw-bin",
-      "file": "scripts/claw.js",
-      "match": "claude",
-      "replace": "grok"
+      "id": "instinct-legacy-doc",
+      "file": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "match": "    \"\"\"Warn if legacy ~/.claude/homunculus/ contains data while the active\n    path has moved to the XDG directory.\"\"\"",
+      "replace": "    \"\"\"Warn if legacy ~/.claude/homunculus/ contains data. The active\n    directory is resolveAgentDataHome()/homunculus.\"\"\""
     },
     {
-      "id": "plan-canvas-state-home",
+      "id": "instinct-no-legacy-override",
+      "file": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "match": "    if legacy_dir == HOMUNCULUS_DIR:\n        return  # CLV2_HOMUNCULUS_DIR explicitly points at the legacy path\n",
+      "replace": "    if legacy_dir == HOMUNCULUS_DIR:\n        return\n"
+    },
+    {
+      "id": "instinct-no-legacy-hint",
+      "file": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "match": "    print(f\"  Or set CLV2_HOMUNCULUS_DIR={legacy_dir} to use the legacy path.\")\n",
+      "replace": ""
+    },
+    {
+      "id": "start-observer-no-cli",
+      "file": "skills/continuous-learning-v2/agents/start-observer.sh",
+      "match": "# to prevent claude CLI failures from killing the observer loop.",
+      "replace": "# The observer loop is not active until phase 7 (/loop)."
+    },
+    {
+      "id": "ck-session-start-no-skill-dir",
+      "file": "skills/ck/hooks/session-start.mjs",
+      "match": "  // The host does not expand ${CLAUDE_SKILL_DIR} in hook output, so fill it in here.\n",
+      "replace": "  // Bundled commands already name ECC_PLUGIN_ROOT and CURSOR_PLUGIN_ROOT.\n"
+    },
+    {
+      "id": "ck-session-start-no-replace",
+      "file": "skills/ck/hooks/session-start.mjs",
+      "match": ".replaceAll('${CLAUDE_SKILL_DIR}', () => shellSkillDir)",
+      "replace": ""
+    },
+    {
+      "id": "plan-canvas-state-dir",
       "file": "scripts/lib/plan-canvas/sessions.js",
-      "match": "if (!trimmed) return path.join(os.homedir(), '.claude');",
-      "replace": "if (!trimmed) return require('../agent-data-home').resolveAgentDataHome();"
-    },
-    {
-      "id": "plan-canvas-state-comment",
-      "file": "scripts/lib/plan-canvas/sessions.js",
-      "match": "// ~/.claude here regardless would hide queued feedback from them whenever a",
-      "replace": "// the agent data home here regardless would hide queued feedback from them whenever a"
+      "match": "// The producer and the SessionStart/Stop hooks must land on one directory. The\n// hooks resolve CLAUDE_CONFIG_DIR (they cannot require this file: managed\n// installs ship scripts/ without scripts/lib/, see #3259), so writing to\n// ~/.claude here regardless would hide queued feedback from them whenever a\n// session runs under a second profile.\nfunction resolveClaudeConfigDir(env = process.env) {\n  const configured = env.CLAUDE_CONFIG_DIR;\n  const trimmed = configured ? String(configured).trim() : '';\n  if (!trimmed) return path.join(os.homedir(), '.claude');\n  if (trimmed.startsWith('~')) {\n    const remainder = trimmed.slice(1).replace(/^[/\\\\]+/, '');\n    return remainder ? path.join(os.homedir(), remainder) : os.homedir();\n  }\n  return path.resolve(trimmed);\n}\n\nfunction resolveStateDir(env = process.env) {\n  const override = env.ECC_PLAN_CANVAS_STATE_DIR;\n  if (override && String(override).trim()) return path.resolve(String(override).trim());\n  return path.join(resolveClaudeConfigDir(env), 'plan-canvas');\n}",
+      "replace": "// Plan canvas state is resolveAgentDataHome()/plan-canvas.\nfunction resolveStateDir(env = process.env) {\n  const override = env.ECC_PLAN_CANVAS_STATE_DIR;\n  if (override && String(override).trim()) return path.resolve(String(override).trim());\n  return path.join(require('../agent-data-home').resolveAgentDataHome(), 'plan-canvas');\n}"
     },
     {
       "id": "provenance-skill-roots",

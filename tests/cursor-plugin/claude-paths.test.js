@@ -13,6 +13,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { scanClaudeBundle, walkBundleFiles, lineHasMarker } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const { claudeScanExitCode } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -85,7 +86,63 @@ function runTests() {
     assert.strictEqual(lineHasMarker('home is ~/.claude'), true);
     assert.strictEqual(lineHasMarker('file ~/.claude.json'), true);
     assert.strictEqual(lineHasMarker('claude -p "hi"'), true);
-    assert.strictEqual(lineHasMarker('Claude Code docs'), false);
+    assert.strictEqual(lineHasMarker('Claude Code docs'), true);
+    assert.strictEqual(lineHasMarker('edit CLAUDE.md'), true);
+    assert.strictEqual(lineHasMarker('echo $CLAUDE_CONFIG_DIR'), true);
+    assert.strictEqual(lineHasMarker('echo $CLAUDE_PLUGIN_ROOT'), true);
+    assert.strictEqual(lineHasMarker('echo $CLAUDE_SKILL_DIR'), true);
+    assert.strictEqual(lineHasMarker('echo $CLAUDE_PACKAGE_MANAGER'), true);
+    assert.strictEqual(lineHasMarker('grok -p "hi"'), true);
+    assert.strictEqual(lineHasMarker('grok --model haiku'), true);
+    assert.strictEqual(lineHasMarker('runner --print "hi"'), true);
+    assert.strictEqual(lineHasMarker('grok agents'), true);
+    assert.strictEqual(lineHasMarker('ExecStart=/usr/local/bin/grok -p "loop"'), true);
+    assert.strictEqual(lineHasMarker('args = ["claude", "-p"]'), true);
+    assert.strictEqual(lineHasMarker('args = ["grok", "--model", "haiku"]'), true);
+    assert.strictEqual(lineHasMarker("spawn('claude', ['-p', 'hi'])"), true);
+    assert.strictEqual(lineHasMarker("subprocess.run(['claude', '-p', 'hi'])"), true);
+    assert.strictEqual(lineHasMarker('command -v claude'), true);
+  });
+
+  t('each headless and Claude-instruction form is a bundle violation', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-claude-forms-'));
+    const forms = [
+      ['dot-claude.txt', 'use ~/.claude/settings'],
+      ['product.txt', 'See Claude Code docs'],
+      ['agents-md.txt', 'edit CLAUDE.md'],
+      ['config-dir.txt', 'echo $CLAUDE_CONFIG_DIR'],
+      ['plugin-root.txt', 'echo $CLAUDE_PLUGIN_ROOT'],
+      ['skill-dir.txt', 'echo $CLAUDE_SKILL_DIR'],
+      ['package-manager.txt', 'echo $CLAUDE_PACKAGE_MANAGER'],
+      ['user-json.txt', 'file ~/.claude.json'],
+      ['claude-print.txt', 'claude -p "hi"'],
+      ['grok-print.txt', 'grok -p "hi"'],
+      ['grok-model.txt', 'grok --model haiku'],
+      ['print-flag.txt', 'runner --print "hi"'],
+      ['grok-agents.txt', 'grok agents'],
+      ['execstart.txt', 'ExecStart=/usr/local/bin/grok -p "loop"'],
+      ['argv-claude.txt', 'args = ["claude", "-p"]'],
+      ['argv-grok.txt', 'args = ["grok", "--model", "haiku"]'],
+      ['spawn-claude.txt', "spawn('claude', ['-p', 'hi'])"],
+      ['subprocess-claude.txt', "subprocess.run(['claude', '-p', 'hi'])"],
+      ['command-v.txt', 'command -v claude'],
+    ];
+    for (const [name, line] of forms) {
+      fs.writeFileSync(path.join(root, name), `${line}\n`, 'utf8');
+    }
+    const result = scanClaudeBundle(root, { entries: [] });
+    for (const [name] of forms) {
+      assert.ok(
+        result.warnings.some(warning => warning.includes(name)),
+        `missing violation for ${name}:\n${result.warnings.join('\n')}`,
+      );
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  t('scan warnings force a non-zero build exit', () => {
+    assert.strictEqual(claudeScanExitCode([]), 0);
+    assert.strictEqual(claudeScanExitCode(['claude-path: example']), 1);
   });
 
   t('an allowlisted path does not hide a second Claude path on the same line', () => {
@@ -118,6 +175,11 @@ function runTests() {
     const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', cwd: projectDir });
     assert.strictEqual(result.status, 0, `${result.stderr}\n${result.stdout}`);
     assert.ok(result.stdout.trim().endsWith(`${path.sep}.cursor${path.sep}ecc`));
+    const bundledHome = fs.readFileSync(bundled, 'utf8');
+    assert.ok(!bundledHome.includes('CLAUDE_CONFIG_DIR'));
+    const sessions = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'lib', 'plan-canvas', 'sessions.js'), 'utf8');
+    assert.ok(sessions.includes("path.join(require('../agent-data-home').resolveAgentDataHome(), 'plan-canvas')"));
+    assert.ok(!sessions.includes('CLAUDE_CONFIG_DIR'));
   });
 
   t('bytecode caches are not shipped', () => {

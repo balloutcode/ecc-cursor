@@ -1,6 +1,6 @@
 # ecc-cursor
 
-ECC (Everything Claude Code) as a native Cursor plugin: agents, skills,
+ECC as a native Grok Build plugin: agents, skills,
 commands, rules, hooks and memory workflows, built from the upstream ECC
 sources by the fork's builder. This package is generated — do not edit it
 directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
@@ -9,7 +9,7 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 - 121 rules (language and common coding standards)
 - 72 agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
-- 322 skills (workflow and domain knowledge)
+- 321 skills (workflow and domain knowledge)
 - 110 commands (98 upstream + 12 legacy shims pointing at canonical skills)
 - Runtime scripts required by the components above (require-closure)
 

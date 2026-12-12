@@ -118,12 +118,12 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 322 upstream skills, 68 lang skills with paths, 47 path rules, 1 allowlisted', () => {
-    assert.strictEqual(report.skills.total, 322);
-    assert.strictEqual(report.counts.skills, 325); // 322 + 3 context skills
+  t('report.skills: 321 upstream skills, 68 lang skills with paths, 50 path rules, 1 allowlisted', () => {
+    assert.strictEqual(report.skills.total, 321);
+    assert.strictEqual(report.counts.skills, 324); // 321 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 47);
+    assert.strictEqual(report.skills.pathMapRules, 50);
     assert.strictEqual(report.skills.allowlisted.length, 1);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
@@ -136,7 +136,7 @@ function runTests() {
     .filter(d => d.isDirectory()).map(d => d.name);
 
   t('every built skill: SKILL.md with name == folder and description', () => {
-    assert.strictEqual(builtSkillDirs.length, 325);
+    assert.strictEqual(builtSkillDirs.length, 324);
     for (const name of builtSkillDirs) {
       const file = path.join(builtSkillsRoot, name, 'SKILL.md');
       assert.ok(fs.existsSync(file), `SKILL.md missing for ${name}`);

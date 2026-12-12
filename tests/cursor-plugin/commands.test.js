@@ -451,12 +451,13 @@ function runTests() {
     assert.ok(!status.includes('~/.claude/skills/continuous-learning-v2/'), 'legacy skill warning was kept');
     assert.ok(status.includes('`ECC_PLUGIN_ROOT`'), 'instinct-status prose still says CLAUDE_PLUGIN_ROOT');
     assert.ok(!status.includes('CLAUDE_PLUGIN_ROOT'), 'instinct-status still names CLAUDE_PLUGIN_ROOT');
-    assert.ok(status.includes('~/.local/share/ecc-homunculus/projects/'), 'instinct-status store was not aligned');
-    assert.ok(!status.includes('<ECC_AGENT_DATA_HOME>/homunculus'), 'instincts were sent to agent data home');
+    assert.ok(status.includes('~/.cursor/ecc/homunculus/projects/'), 'instinct-status store was not aligned');
+    assert.ok(!status.includes('~/.local/share/ecc-homunculus'), 'instinct-status still uses the XDG store');
+    assert.ok(!status.includes('<ECC_AGENT_DATA_HOME>/homunculus'), 'instincts used an unexplained placeholder');
     for (const name of ['evolve', 'instinct-import', 'promote', 'projects']) {
       const text = read(name);
-      assert.ok(text.includes('~/.local/share/ecc-homunculus'), `${name} homunculus path not aligned`);
-      assert.ok(!text.includes('~/.claude/homunculus') && !text.includes('<ECC_AGENT_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
+      assert.ok(text.includes('~/.cursor/ecc/homunculus'), `${name} homunculus path not aligned`);
+      assert.ok(!text.includes('~/.local/share/ecc-homunculus') && !text.includes('~/.claude/homunculus') && !text.includes('<ECC_AGENT_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
     }
     const learn = read('learn-eval');
     const created = read('skill-create');

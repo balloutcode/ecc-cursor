@@ -1,19 +1,37 @@
 'use strict';
 
 /**
- * Bundle gate for Claude paths and the Claude CLI.
+ * Bundle gate for Claude paths, Claude Code instructions, and headless CLIs.
  *
  * A hit is any `.claude` substring — including before `}`, a quote, end of
- * line, `.json`, and `~/.claude.json` — or `claude` followed by whitespace
- * (a CLI invocation, including inside a longer token such as `continuous-claude`).
+ * line, `.json`, and `~/.claude.json` — the instruction markers `Claude Code`,
+ * `CLAUDE.md`, `CLAUDE_CONFIG_DIR`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_SKILL_DIR`,
+ * and `CLAUDE_PACKAGE_MANAGER`, or `claude` followed by whitespace (a CLI
+ * invocation, including inside a longer token such as `continuous-claude`).
+ * Headless forms are also hits: `grok -p`, `grok --model`, `grok --print`,
+ * `grok agents`, a `--print` flag, `ExecStart=` that runs grok, argv arrays
+ * whose first element is `claude` or `grok`, and `'claude'` / `"claude"` as
+ * the binary of spawn, subprocess, or `command -v`.
  * Allowlist entries name one file, the exact substring, and how many times it
- * occurs. After those substrings are cut from the line, a hit must not remain.
+ * occurs. They cover only a read of the legacy ~/.claude homunculus tree.
+ * After those substrings are cut from the line, a hit must not remain.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const MARKERS = ['.claude/', "'.claude'", '".claude"', '\\.claude\\/', '.claude'];
+const LITERAL_MARKERS = [
+  '.claude',
+  'Claude Code',
+  'CLAUDE.md',
+  'CLAUDE_CONFIG_DIR',
+  'CLAUDE_PLUGIN_ROOT',
+  'CLAUDE_SKILL_DIR',
+  'CLAUDE_PACKAGE_MANAGER',
+  '~/.claude.json',
+];
+
+const MARKERS = LITERAL_MARKERS;
 
 function walkBundleFiles(root) {
   const out = [];
@@ -33,8 +51,40 @@ function lineHasClaudeCli(line) {
   return /claude[ \t]/.test(line);
 }
 
+function lineHasGrokCli(line) {
+  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+(?:-p\b|--print\b|--model\b|agents\b)/.test(line)) return true;
+  if (/(?:^|[^A-Za-z0-9_])grok[ \t]+--[A-Za-z0-9]/.test(line)) return true;
+  if (/ExecStart=[^\n]*\bgrok\b/.test(line)) return true;
+  return false;
+}
+
+function lineHasPrintFlag(line) {
+  return /(?:^|[^A-Za-z0-9_])--print\b/.test(line);
+}
+
+function lineHasArgvCli(line) {
+  return /\[\s*['"]claude['"]\s*,/.test(line) || /\[\s*['"]grok['"]\s*,/.test(line);
+}
+
+function lineHasClaudeBinary(line) {
+  if (/\bcommand\s+-v\s+['"]?claude['"]?\b/.test(line)) return true;
+  if (/(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync)\s*\(\s*['"]claude['"]/.test(line)) return true;
+  if (/\bsubprocess\b[^;\n]{0,240}['"]claude['"]/.test(line)) return true;
+  if (/\bPopen\s*\([^;\n]{0,240}['"]claude['"]/.test(line)) return true;
+  return false;
+}
+
+function lineHasLiteralMarker(line) {
+  return LITERAL_MARKERS.some(marker => line.includes(marker));
+}
+
 function lineHasMarker(line) {
-  return line.includes('.claude') || lineHasClaudeCli(line);
+  return lineHasLiteralMarker(line)
+    || lineHasClaudeCli(line)
+    || lineHasGrokCli(line)
+    || lineHasPrintFlag(line)
+    || lineHasArgvCli(line)
+    || lineHasClaudeBinary(line);
 }
 
 /** Remove every allowlisted substring. A second path on the same line stays. */
@@ -107,8 +157,13 @@ function scanClaudeBundle(root, allowlist) {
 
 module.exports = {
   MARKERS,
+  LITERAL_MARKERS,
   walkBundleFiles,
   lineHasClaudeCli,
+  lineHasGrokCli,
+  lineHasPrintFlag,
+  lineHasArgvCli,
+  lineHasClaudeBinary,
   lineHasMarker,
   stripAllowlisted,
   scanClaudeBundle,

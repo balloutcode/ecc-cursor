@@ -1,8 +1,8 @@
 {
   "name": "ecc-cursor",
-  "displayName": "ECC - Everything Claude Code, for Cursor",
+  "displayName": "ECC for Grok Build",
   "version": "0.1.0",
-  "description": "Production-ready agents, skills, commands, rules, hooks and memory workflows from ECC (Everything Claude Code), packaged as a native Cursor plugin.",
+  "description": "Production-ready agents, skills, commands, rules, hooks and memory workflows from ECC, packaged as a native Grok Build plugin.",
   "author": {
     "name": "balloutcode"
   },

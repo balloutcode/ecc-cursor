@@ -32,7 +32,8 @@
     "openclaw-persona-forge": "OpenClaw-only skill (module agentic-patterns)",
     "deepseek-harness-setup": "DeepSeek harness setup, not Cursor (module workflow-quality)",
     "config-health": "claude-only module (module config-health)",
-    "dmux-workflows": "tmux/dmux orchestration, does not work on Windows/Cursor; replaced by /multitask + worktrees (PLAN.md section 2)"
+    "dmux-workflows": "tmux/dmux orchestration, does not work on Windows/Cursor; replaced by /multitask + worktrees (PLAN.md section 2)",
+    "skill-comply": "не портируется в Grok Build (нужен API-ключ): headless CLI wrapper (SKILL.md, scripts, tests, prompts)"
   },
   "scripts": {
     "scripts/codex": "Codex scripts",
@@ -82,7 +83,9 @@
     "scripts/lib/install/copilot-rule.js": "platform install logic (pruned)",
     "scripts/lib/install/opencode-install-lock.js": "platform install logic (pruned)",
     "scripts/lib/install/opencode-legacy-migration.js": "platform install logic (pruned)",
-    "scripts/lib/install/opencode-script-boundary.js": "platform install logic (pruned)"
+    "scripts/lib/install/opencode-script-boundary.js": "platform install logic (pruned)",
+    "scripts/claw.js": "не портируется в Grok Build (нужен API-ключ): REPL around a headless CLI",
+    "scripts/ci/validate-skill-host-compat.js": "не портируется в Grok Build (нужен API-ключ): scanner embeds Claude host placeholder names"
   },
   "note": "Script exclusions are belt-and-braces: the require-closure (PLAN.md section 2) never reaches them from hooks/skills/commands/agents roots. Listed explicitly for the drift test and for report.json."
 }

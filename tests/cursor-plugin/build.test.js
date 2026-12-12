@@ -97,10 +97,10 @@ function runTests() {
   }
 
   // 2. report counts match phase-1 expectations (PLAN.md section 11)
-  t('report counts: rules 121, agents 72, skills 322+3=325, commands 98+12=110', () => {
+  t('report counts: rules 121, agents 72, skills 321+3=324, commands 98+12=110', () => {
     assert.strictEqual(report.counts.rules, 121);
     assert.strictEqual(report.counts.agents, 72);
-    assert.strictEqual(report.counts.skills, 325);
+    assert.strictEqual(report.counts.skills, 324);
     assert.deepStrictEqual(report.contextSkills, ['ecc-context-dev', 'ecc-context-research', 'ecc-context-review']);
     assert.strictEqual(report.rules.total, 121);
     assert.strictEqual(report.rules.withNativeFrontmatter, 39);

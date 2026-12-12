@@ -171,7 +171,7 @@ function restateAllowedTools(raw, kind) {
     '',
     '## Recommended tools',
     '',
-    `The source ${noun} declared an \`allowed-tools\` list (a Claude Code-only key that Cursor does not read). Treat it as guidance, not enforcement: ${mapped}.`,
+    `The source ${noun} declared an \`allowed-tools\` list (a key Grok Build does not read). Treat it as guidance, not enforcement: ${mapped}.`,
     '',
   ].join('\n');
 }
@@ -228,8 +228,30 @@ const SKILL_CODE_EXTS = new Set(['.sh', '.py', '.mjs', '.js', '.cjs', '.json']);
 function applyListedRewrites(content, rewrites) {
   return (rewrites || []).reduce((out, rule) => {
     if (!rule || !rule.match || !out.includes(rule.match)) return out;
+    if (rule.replaceEntireFile === true) return rule.replace;
     return out.split(rule.match).join(rule.replace);
   }, content);
+}
+
+/** Line-wise path rules. Fenced blocks use codeReplace. */
+function applyPathRulesToDocument(content, compiledRules) {
+  const lines = String(content).split('\n');
+  let inCode = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*```/.test(lines[i])) {
+      inCode = !inCode;
+      continue;
+    }
+    lines[i] = applyPathRulesToLine(lines[i], compiledRules, { code: inCode }).out;
+  }
+  return lines.join('\n');
+}
+
+/** Rules flagged marker:true. Safe to apply to bundled scripts after file rewrites. */
+function applyMarkedRules(content, compiledRules) {
+  const rules = (compiledRules || []).filter(rule => rule.marker === true);
+  if (!rules.length) return String(content);
+  return String(content).split('\n').map(line => applyPathRulesToLine(line, rules, { code: true }).out).join('\n');
 }
 
 function createSkillCodeRewriter({ pathMap, builtSkills }) {
@@ -403,6 +425,8 @@ module.exports = {
   applyLiteral,
   compilePathRules,
   applyPathRulesToLine,
+  applyPathRulesToDocument,
+  applyMarkedRules,
   applyToolTokens,
   lineSkippedByAllowlist,
   createSkillTransform,
