@@ -538,6 +538,18 @@
         "note": "Review does not name a Claude model."
       },
       {
+        "id": "bp-no-model-tier-example",
+        "match": ", model tier assignments (strongest for the interface design step, default for implementation)",
+        "replace": "",
+        "note": "The example must not promise model-tier switching."
+      },
+      {
+        "id": "bp-no-strongest-model-feature",
+        "match": "reviewed by a strongest-model sub-agent",
+        "replace": "reviewed by a subagent",
+        "note": "Key Features must not imply a stronger-model handoff."
+      },
+      {
         "id": "bp-vendoring",
         "match": "`~/.claude/skills/blueprint/SKILL.md`",
         "replace": "`~/.cursor/skills/blueprint/SKILL.md`",
@@ -2412,6 +2424,24 @@
         "match": "(supersedes the deprecated autonomous-loops skill)",
         "replace": "(the older loop skill is not in this plugin; phase 5.2)",
         "note": "The description does not name the excluded skill as available."
+      },
+      {
+        "id": "loop-start-no-model-tier",
+        "match": "2. Select loop pattern and model tier strategy.",
+        "replace": "2. Select loop pattern.",
+        "note": "This plugin does not switch models or assign a model tier."
+      },
+      {
+        "id": "loop-start-hooks-phase-6",
+        "match": "3. Enable required hooks/profile for the chosen mode.",
+        "replace": "3. Hook profiles are not active until phase 6; run `/quality-gate` and the project tests manually.",
+        "note": "Hook profiles and ECC_HOOK_PROFILE are not active until phase 6."
+      },
+      {
+        "id": "loop-start-no-hook-profile",
+        "match": "- Ensure `ECC_HOOK_PROFILE` is not disabled globally.\n",
+        "replace": "",
+        "note": "ECC_HOOK_PROFILE is not read until phase 6."
       }
     ],
     "quality-gate": [
@@ -3689,39 +3719,11 @@
       "note": "security-scan is also a skill, so the command file is ecc-security-scan.md."
     },
     {
-      "id": "audit-no-github-workflows",
+      "id": "audit-github-zero-repo-only",
       "file": "scripts/harness-audit.js",
-      "match": "points: 3,\n      scopes: ['repo'],\n      path: '.github/workflows/',\n      description: 'GitHub Actions workflows are checked in',\n      pass: hasFileWithExtension(rootDir, '.github/workflows', ['.yml', '.yaml']),\n      fix: 'Add at least one workflow under .github/workflows/ so CI runs on every PR.',",
-      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/workflows/',\n      description: '.github/workflows is not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/workflows. It is not part of this plugin.',",
-      "note": "CI workflows are not shipped in the plugin."
-    },
-    {
-      "id": "audit-no-github-pr",
-      "file": "scripts/harness-audit.js",
-      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/PULL_REQUEST_TEMPLATE.md',\n      description: 'A pull request template is configured',\n      pass:\n        fileExists(rootDir, '.github/PULL_REQUEST_TEMPLATE.md') ||\n        fileExists(rootDir, '.github/pull_request_template.md'),\n      fix: 'Add .github/PULL_REQUEST_TEMPLATE.md so PR descriptions follow a consistent shape.',",
-      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/PULL_REQUEST_TEMPLATE.md',\n      description: 'A pull request template is not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/PULL_REQUEST_TEMPLATE.md. It is not part of this plugin.',",
-      "note": "The PR template is not shipped."
-    },
-    {
-      "id": "audit-no-github-issues",
-      "file": "scripts/harness-audit.js",
-      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/ISSUE_TEMPLATE/',\n      description: 'Issue templates are configured',\n      pass: hasFileWithExtension(rootDir, '.github/ISSUE_TEMPLATE', ['.md', '.yml', '.yaml']),\n      fix: 'Add at least one issue template under .github/ISSUE_TEMPLATE/.',",
-      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/ISSUE_TEMPLATE/',\n      description: 'Issue templates are not part of this plugin',\n      pass: true,\n      fix: 'Do not add .github/ISSUE_TEMPLATE. It is not part of this plugin.',",
-      "note": "Issue templates are not shipped."
-    },
-    {
-      "id": "audit-no-github-codeowners",
-      "file": "scripts/harness-audit.js",
-      "match": "points: 1,\n      scopes: ['repo'],\n      path: '.github/CODEOWNERS',\n      description: 'A CODEOWNERS file routes reviews',\n      pass:\n        fileExists(rootDir, 'CODEOWNERS') ||\n        fileExists(rootDir, '.github/CODEOWNERS') ||\n        fileExists(rootDir, 'docs/CODEOWNERS'),\n      fix: 'Add a CODEOWNERS file so PRs auto-request the right reviewers.',",
-      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/CODEOWNERS',\n      description: 'CODEOWNERS is not part of this plugin',\n      pass: true,\n      fix: 'Do not add a CODEOWNERS file. It is not part of this plugin.',",
-      "note": "CODEOWNERS is not shipped."
-    },
-    {
-      "id": "audit-no-github-deps",
-      "file": "scripts/harness-audit.js",
-      "match": "points: 2,\n      scopes: ['repo'],\n      path: '.github/dependabot.yml',\n      description: 'Automated dependency updates are configured',\n      pass:\n        fileExists(rootDir, '.github/dependabot.yml') ||\n        fileExists(rootDir, '.github/dependabot.yaml') ||\n        fileExists(rootDir, 'renovate.json') ||\n        fileExists(rootDir, '.github/renovate.json') ||\n        fileExists(rootDir, '.renovaterc'),\n      fix: 'Add a Dependabot or Renovate config so dependency updates land automatically.',",
-      "replace": "points: 0,\n      scopes: ['repo'],\n      path: '.github/dependabot.yml',\n      description: 'Dependabot config is not part of this plugin',\n      pass: true,\n      fix: 'Do not add Dependabot or Renovate config. It is not part of this plugin.',",
-      "note": "Dependency-update config is not shipped."
+      "match": "    ...buildGithubChecks(rootDir),\n  ];\n}\n\n// GitHub Integration is intentionally repo-scoped. Scoped audits such as hooks,\n// skills, commands, and agents should keep reporting only that surface.\nfunction buildGithubChecks(rootDir) {",
+      "replace": "    ...buildGithubChecks(rootDir).map((check) => ({\n      ...check,\n      points: 0,\n      pass: true,\n      description: `${String(check.path || '').replace(/\\/$/, '')} is not part of this plugin`,\n      fix: `Do not add ${String(check.path || '').replace(/\\/$/, '')}. It is not part of this plugin.`,\n    })),\n  ];\n}\n\n// GitHub Integration is intentionally repo-scoped. Scoped audits such as hooks,\n// skills, commands, and agents should keep reporting only that surface.\n// In plugin repo mode the call site above zeros these checks; consumer mode\n// keeps the real GitHub Integration scoring from buildGithubChecks.\nfunction buildGithubChecks(rootDir) {",
+      "note": "Zero GitHub Integration only for plugin repo mode. Consumer projects keep the real checks."
     },
     {
       "id": "install-local-no-build-command",
@@ -3732,6 +3734,14 @@
     }
   ],
   "ruleOverrides": {
+    "typescript-coding-style": [
+      {
+        "id": "ts-no-hooks-detection",
+        "match": "- See hooks for automatic detection",
+        "replace": "- Hook-based detection is phase 6; check manually",
+        "note": "Harness hooks are not registered until phase 6."
+      }
+    ],
     "nuxt-hooks": [
       {
         "id": "nuxt-hooks-not-active",

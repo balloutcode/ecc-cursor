@@ -110,7 +110,7 @@ function renderToolsSection(ir, warnings) {
     lines.push('');
     for (const server of [...mcp.keys()].sort()) {
       const tools = [...mcp.get(server)].sort().map(t => `\`${t}\``).join(', ');
-      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. If it is not already bundled, add it to \`%USERPROFILE%\\.cursor\\mcp.json\`. See \`docs/cursor-plugin/MCP.md\`.`);
+      lines.push(`MCP tools required: ${tools} from the \`${server}\` MCP server. If it is not already bundled, add it to \`%USERPROFILE%\\.cursor\\mcp.json\`. See https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md.`);
     }
   }
   return lines.join('\n');

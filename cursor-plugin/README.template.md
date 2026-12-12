@@ -8,18 +8,19 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Contents
 
-- 121 rules (language and common coding standards)
-- 72 agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
-- 321 skills (workflow and domain knowledge)
-- 110 commands (98 upstream + 12 legacy shims pointing at canonical skills)
+- {{RULES_COUNT}} rules (language and common coding standards)
+- {{AGENTS_COUNT}} agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
+- {{SKILLS_COUNT}} skills (workflow and domain knowledge)
+- {{COMMANDS_TOTAL}} commands ({{COMMANDS_UPSTREAM}} upstream + {{COMMANDS_OVERRIDES}} legacy shims pointing at canonical skills)
 - Runtime scripts required by the components above (require-closure)
 
 ## Install
 
 - Local development: from a checkout of the fork, run the install-local
-  Node program (documented in docs/cursor-plugin/VERIFY.md), then fully quit
-  and reopen Cursor. That program is a fork tool; it is not part of the
-  installed plugin.
+  Node program (documented in
+  https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md),
+  then fully quit and reopen Cursor. That program is a fork tool; it is not
+  part of the installed plugin.
 - From GitHub (release branch): Customize -> Plugins -> From GitHub Repository
   -> `https://github.com/balloutcode/ecc-cursor` (phase 8).
 

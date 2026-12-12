@@ -199,7 +199,7 @@ function runTests() {
     assert.deepStrictEqual(undeclaredMcpVariables({ mcpServers: { a: { command: '${CURSOR_PLUGIN_ROOT}/bin' } } }, {}), []);
   });
 
-  t('agent emitter points MCP requirements at docs/cursor-plugin/MCP.md', () => {
+  t('agent emitter points MCP requirements at the repo MCP.md URL', () => {
     const emitted = emitCursorAgent({
       id: 'docs-lookup',
       name: 'docs-lookup',
@@ -208,7 +208,8 @@ function runTests() {
       body: 'Look up the library.'
     }, { nameMap: { 'docs-lookup': 'ecc-docs-lookup' } });
     assert.ok(emitted.markdown.includes('%USERPROFILE%\\.cursor\\mcp.json'));
-    assert.ok(emitted.markdown.includes('docs/cursor-plugin/MCP.md'));
+    assert.ok(emitted.markdown.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md'));
+    assert.ok(!emitted.markdown.includes('`docs/cursor-plugin/MCP.md`'));
     assert.ok(!emitted.markdown.includes("project's `.cursor/mcp.json`"));
     assert.ok(!emitted.markdown.includes('reference doc ships with the plugin docs phase'));
     assert.ok(!emitted.markdown.includes('mcp-configs/mcp-servers.json'));

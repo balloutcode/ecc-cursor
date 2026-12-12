@@ -284,6 +284,39 @@ function isSkillCodeRel(rel) {
   return SKILL_CODE_EXTS.has(ext);
 }
 
+const TOOL_TOKEN_NAME = 'Edit|Write|Shell';
+const TOOL_TOKEN_LIST_RE = new RegExp(
+  String.raw`(?:\`?(?:${TOOL_TOKEN_NAME})\`?)(?:\s*(?:[/\\|]|,\s*|\s+or\s+)\s*(?:\`?(?:${TOOL_TOKEN_NAME})\`?))+`,
+  'g'
+);
+
+/** Collapse duplicate Edit/Write/Shell tokens in a delimited list. */
+function collapseToolTokenList(text) {
+  return String(text).replace(TOOL_TOKEN_LIST_RE, (whole) => {
+    const sepMatch = whole.match(/[/\\|]/) || whole.match(/,\s*/) || whole.match(/\s+or\s+/);
+    const sep = sepMatch
+      ? (sepMatch[0].includes('|')
+        ? '|'
+        : sepMatch[0].includes('\\')
+          ? '\\'
+          : /or/.test(sepMatch[0])
+            ? ' or '
+            : sepMatch[0].includes(',')
+              ? ', '
+              : '/')
+      : '/';
+    const parts = whole.split(/\s*(?:[/\\|]|,\s*|\s+or\s+)\s*/).map(part => part.trim()).filter(Boolean);
+    const seen = new Set();
+    const unique = [];
+    for (const part of parts) {
+      if (seen.has(part)) continue;
+      seen.add(part);
+      unique.push(part);
+    }
+    return unique.join(sep);
+  });
+}
+
 function applyToolTokens(line) {
   const bashRewritten = rewriteBashToolLine(line);
   let out = bashRewritten;
@@ -296,12 +329,12 @@ function applyToolTokens(line) {
   let prev = null;
   while (prev !== out) {
     prev = out;
-    out = out.replace(/Edit([/\\|])Edit/g, 'Edit$1');
-    out = out.replace(/\bEdit([/\\|])Write\1Edit\b/g, 'Edit$1Write');
-    out = out.replace(/\bWrite([/\\|])Edit\1Write\b/g, 'Write$1Edit');
+    // Edit|Edit / Edit/Edit must become Edit, not Edit| or Edit/
+    out = out.replace(/Edit([/\\|])Edit/g, 'Edit');
     out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
     out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');
+    out = collapseToolTokenList(out);
   }
   return { out, replacements };
 }
@@ -441,6 +474,7 @@ module.exports = {
   applyPathRulesToLine,
   applyPathRulesToDocument,
   applyMarkedRules,
+  collapseToolTokenList,
   applyToolTokens,
   rewriteBashToolLine,
   lineSkippedByAllowlist,

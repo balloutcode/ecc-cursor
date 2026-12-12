@@ -104,17 +104,24 @@ function collapseAdjacentStringLiterals(text) {
   let prev;
   do {
     prev = out;
+    // 'a' + 'b'
     out = out.replace(/(['"])((?:\\.|[^\\])*?)\1\s*\+\s*(['"])((?:\\.|[^\\])*?)\3/g, (_, q1, a, _q2, b) => `${q1}${a}${b}${q1}`);
+    // 'a' + `b` (template without ${...})
+    out = out.replace(/(['"])((?:\\.|[^\\])*?)\1\s*\+\s*`([^`$\\]*(?:\\.[^`$\\]*)*)`/g, (_, q, a, b) => `${q}${a}${b}${q}`);
+    // `a` + 'b'
+    out = out.replace(/`([^`$\\]*(?:\\.[^`$\\]*)*)`\s*\+\s*(['"])((?:\\.|[^\\])*?)\2/g, (_, a, q, b) => `${q}${a}${b}${q}`);
+    // `a` + `b`
+    out = out.replace(/`([^`$\\]*(?:\\.[^`$\\]*)*)`\s*\+\s*`([^`$\\]*(?:\\.[^`$\\]*)*)`/g, (_, a, b) => `\`${a}${b}\``);
   } while (out !== prev);
   return out;
 }
 
 function lineHasConcatenatedBinary(line) {
   const text = String(line);
-  if (!/['"][^'"]*['"]\s*\+\s*['"]/.test(text)) return false;
+  if (!/['"`][^'"`]*['"`]\s*\+\s*['"`]/.test(text)) return false;
   const collapsed = collapseAdjacentStringLiterals(text);
   if (collapsed === text) return false;
-  return /['"]claude['"]/i.test(collapsed) || /['"]grok['"]/i.test(collapsed);
+  return /['"`]claude['"`]/i.test(collapsed) || /['"`]grok['"`]/i.test(collapsed);
 }
 
 function lineHasVariableCli(line) {

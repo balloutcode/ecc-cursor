@@ -356,6 +356,17 @@ function runTests() {
     const readme = read('README.md');
     assert.ok(!/hooks are executed/i.test(readme), 'README still claims hooks execute');
     assert.ok(!/, hooks and memory/i.test(readme), 'README still lists hooks as shipped');
+    const report = JSON.parse(fs.readFileSync(REPORT_PATH, 'utf8'));
+    assert.ok(readme.includes(`- ${report.counts.rules} rules`), 'README rules count does not match report.json');
+    assert.ok(readme.includes(`- ${report.counts.agents} agents`), 'README agents count does not match report.json');
+    assert.ok(readme.includes(`- ${report.counts.skills} skills`), 'README skills count does not match report.json');
+    assert.ok(
+      readme.includes(`- ${report.counts.commands.total} commands (${report.counts.commands.upstream} upstream + ${report.counts.commands.overrides} legacy shims`),
+      'README commands count does not match report.json'
+    );
+    assert.ok(!/\{\{[A-Z_]+\}\}/.test(readme), 'README still has unsubstituted count placeholders');
+    assert.ok(!/`docs\/cursor-plugin\//.test(readme), 'README still uses a bundle-relative docs path');
+    assert.ok(readme.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md'), 'README lost the VERIFY.md repo URL');
     const pluginManifest = JSON.parse(read('.cursor-plugin/plugin.json'));
     assert.ok(!/\bhooks and memory\b/i.test(pluginManifest.description || ''), 'plugin description still lists hooks as shipped');
     assert.ok(!(pluginManifest.keywords || []).includes('hooks'), 'plugin keywords still list hooks');
@@ -365,9 +376,22 @@ function runTests() {
     const modelRouteCheck = audit.slice(audit.indexOf("id: 'cost-model-route-command'"), audit.indexOf("id: 'cost-model-route-command'") + 450);
     assert.ok(modelRouteCheck.includes('keeps the session model'), 'cost-model-route-command description drifted');
     assert.ok(!modelRouteCheck.includes('complexity-aware routing'), 'cost-model-route-command still claims routing');
+    assert.ok(audit.includes('...buildGithubChecks(rootDir).map((check) => ({'), 'harness-audit does not zero GitHub checks only in repo mode');
+    assert.ok(audit.includes("description: 'GitHub Actions workflows are checked in'"), 'consumer GitHub checks were zeroed in buildGithubChecks');
+    assert.ok(!/points: 0,\n\s*scopes: \['repo'\],\n\s*path: '\.github\/workflows\/'/.test(audit), 'buildGithubChecks permanently zeros GitHub workflows');
     const harnessCmd = read('commands/harness-audit.md');
     assert.ok(!/GitHub Integration is always applicable/.test(harnessCmd), 'harness-audit still says GitHub Integration is always applicable');
     assert.ok(!/71\/80/.test(harnessCmd), 'harness-audit example still shows the old 71/80 scorecard');
+    const loopStart = read('commands/loop-start.md');
+    assert.ok(loopStart.includes('2. Select loop pattern.'), 'loop-start still mentions model tier strategy');
+    assert.ok(loopStart.includes('Hook profiles are not active until phase 6'), 'loop-start still enables hooks/profile');
+    assert.ok(!loopStart.includes('ECC_HOOK_PROFILE'), 'loop-start still checks ECC_HOOK_PROFILE');
+    const tsStyle = read('rules/typescript-coding-style.mdc');
+    assert.ok(tsStyle.includes('Hook-based detection is phase 6; check manually'), 'typescript-coding-style still points at active hooks');
+    assert.ok(!tsStyle.includes('See hooks for automatic detection'), 'typescript-coding-style still claims automatic hook detection');
+    const blueprint = read('skills/blueprint/SKILL.md');
+    assert.ok(!/model tier assignments/.test(blueprint), 'blueprint example still assigns model tiers');
+    assert.ok(!/strongest-model sub-agent/.test(blueprint), 'blueprint still names a strongest-model sub-agent');
     const ck = read('skills/ck/SKILL.md');
     assert.ok(!/in Bash calls/.test(ck), 'ck skill still says Bash calls');
     assert.ok(/in Shell calls/.test(ck), 'ck skill lost Shell calls');

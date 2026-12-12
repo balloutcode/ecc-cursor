@@ -327,7 +327,7 @@ function runTests() {
   t('missingCommandPaths flags node, bash, and docker paths that are not in the tree', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cmd-paths-'));
     try {
-      fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'scripts', 'hooks'), { recursive: true });
       fs.mkdirSync(path.join(root, 'skills', 'demo', 'examples'), { recursive: true });
       fs.writeFileSync(path.join(root, 'scripts', 'present.js'), '');
       fs.writeFileSync(path.join(root, 'skills', 'demo', 'examples', 'local.sh'), '');
@@ -344,31 +344,51 @@ function runTests() {
       const js = path.join(root, 'scripts', 'eval-harness.js');
       fs.writeFileSync(js, [
         "const script = path.join(__dirname, '..', 'examples', 'eval-harness', 'run-example.js');",
+        "const resolved = path.resolve(__dirname, 'effect-fence.js');",
         "const config = path.join('.cursor', 'ecc-agent-data.json');",
         "const preload = path.join(__dirname, 'effect-fence.js');",
         "const nested = path.join(__dirname, 'lib', 'helper.js');",
-        "const output = path.join(__dirname, 'out.json');",
+        "const outputJson = path.join(__dirname, 'out.json');",
+        "const outputBundle = path.join(__dirname, 'dist', 'bundle.js');",
         "const py = os.path.join(os.path.dirname(__file__), 'helper.py')",
+        "const pyAbs = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'abs-helper.py')",
       ].join('\n'));
-      const skillHits = missingCommandPaths(fs.readFileSync(skill, 'utf8'), skill, root).map(hit => hit.token).sort();
+      const nestedJs = path.join(root, 'scripts', 'hooks', 'nested.js');
+      fs.writeFileSync(nestedJs, "const parentLib = path.join(__dirname, '..', 'lib', 'x.js');\n");
+      const tokens = (file) => [...new Set(missingCommandPaths(fs.readFileSync(file, 'utf8'), file, root).map(hit => hit.token))].sort();
+      const skillHits = tokens(skill);
       assert.deepStrictEqual(skillHits, ['docker/plugin-setup/compose.yaml', 'scripts/missing.js', 'tests/scripts/missing.test.js']);
-      const jsHits = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token).sort();
+      const jsHits = tokens(js);
       assert.deepStrictEqual(jsHits, [
         'examples/eval-harness/run-example.js',
+        'scripts/abs-helper.py',
         'scripts/effect-fence.js',
         'scripts/helper.py',
         'scripts/lib/helper.js',
       ]);
+      assert.ok(!jsHits.includes('scripts/dist/bundle.js'), 'dist/bundle.js must not be flagged as a missing script');
+      assert.deepStrictEqual(tokens(nestedJs), ['scripts/lib/x.js']);
       fs.writeFileSync(path.join(root, 'scripts', 'effect-fence.js'), '');
-      const present = missingCommandPaths(fs.readFileSync(js, 'utf8'), js, root).map(hit => hit.token).sort();
+      const present = tokens(js);
       assert.deepStrictEqual(present, [
         'examples/eval-harness/run-example.js',
+        'scripts/abs-helper.py',
         'scripts/helper.py',
         'scripts/lib/helper.js',
       ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  t('applyToolTokens collapses duplicate Edit/Write lists without hanging separators', () => {
+    const { applyToolTokens } = require('../../scripts/lib/cursor-plugin/skills');
+    assert.strictEqual(applyToolTokens('Edit|MultiEdit').out, 'Edit');
+    assert.strictEqual(applyToolTokens('"Edit|MultiEdit|Write"').out, '"Edit|Write"');
+    assert.strictEqual(applyToolTokens('Edit/Write/Edit/Write').out, 'Edit/Write');
+    assert.strictEqual(applyToolTokens('Edit/MultiEdit').out, 'Edit');
+    assert.strictEqual(applyToolTokens('Edit, MultiEdit, Write').out, 'Edit, Write');
+    assert.strictEqual(applyToolTokens('Edit or MultiEdit').out, 'Edit');
   });
 
   t('check-links: excluded skills no longer broken; baseline does not grow', () => {

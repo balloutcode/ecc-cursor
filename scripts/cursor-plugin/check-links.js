@@ -249,8 +249,9 @@ const COMMAND_LINE_RE = /(?:^|[^A-Za-z0-9_])(?:node|nodejs|bash|sh)\s|(?:^|[^A-Z
 const COMMAND_PATH_RE = /(?:^|[\s"'`=(])((?:\.\.\/|\.\/)*(?:scripts|examples|docker|tests)\/[A-Za-z0-9_@+.,~/-]*[A-Za-z0-9_@+-])/g;
 const SPAWN_LINE_RE = /(?:spawn(?:Sync)?|execFile(?:Sync)?|execSync|subprocess(?:\.run)?|Popen|os\.system)\b/;
 const QUOTED_PATH_RE = /['"]((?:scripts|examples|docker|tests)\/[^'"]+)['"]/g;
-const JOIN_CALL_RE = /(?:^|[^\w.])(?:os\.)?path\.join\s*\(/g;
+const JOIN_CALL_RE = /(?:^|[^\w.])(?:(?:os\.)?path\.join|path\.resolve)\s*\(/g;
 const SCRIPT_SIBLING_EXT_RE = /\.(?:js|mjs|cjs|py|sh)$/i;
+const OUTPUT_DIR_RE = /(?:^|\/)(?:dist|build|out|output|coverage|\.next|node_modules)(?:\/|$)/i;
 
 function bundleRel(abs, root) {
   const rel = path.relative(root, abs);
@@ -404,13 +405,19 @@ function extractBalancedArgs(text, openParenIndex) {
 function isDirnameAnchor(token) {
   return token === '__dirname'
     || /^os\.path\.dirname\s*\(\s*__file__\s*\)$/.test(token)
-    || /^path\.dirname\s*\(\s*__file__\s*\)$/.test(token);
+    || /^path\.dirname\s*\(\s*__file__\s*\)$/.test(token)
+    || /^os\.path\.dirname\s*\(\s*os\.path\.abspath\s*\(\s*__file__\s*\)\s*\)$/.test(token)
+    || /^path\.dirname\s*\(\s*(?:path\.)?abspath\s*\(\s*__file__\s*\)\s*\)$/.test(token);
+}
+
+function isOutputBundleRel(rel) {
+  return OUTPUT_DIR_RE.test(String(rel || '').replace(/\\/g, '/'));
 }
 
 function joinedBundlePath(inner, fileAbs, root) {
   if (inner.includes('__filename')) return '';
   const pieces = [];
-  const re = /__dirname|os\.path\.dirname\s*\(\s*__file__\s*\)|path\.dirname\s*\(\s*__file__\s*\)|'([^'\\]*)'|"([^"\\]*)"/g;
+  const re = /__dirname|os\.path\.dirname\s*\(\s*os\.path\.abspath\s*\(\s*__file__\s*\)\s*\)|path\.dirname\s*\(\s*(?:path\.)?abspath\s*\(\s*__file__\s*\)\s*\)|os\.path\.dirname\s*\(\s*__file__\s*\)|path\.dirname\s*\(\s*__file__\s*\)|'([^'\\]*)'|"([^"\\]*)"/g;
   let match;
   let last = 0;
   while ((match = re.exec(inner)) !== null) {
@@ -422,9 +429,6 @@ function joinedBundlePath(inner, fileAbs, root) {
   if (!pieces.length || !/^[\s,]*$/.test(inner.slice(last))) return '';
   const namesCommandRoot = piece => /^(?:scripts|examples|docker|tests)(?:\/|$)/.test(String(piece).replace(/\\/g, '/').replace(/^\.\//, ''));
   const dirnameFirst = pieces[0] === path.dirname(fileAbs);
-  const relativeSegments = dirnameFirst
-    && pieces.length >= 2
-    && pieces.slice(1).every(piece => typeof piece === 'string' && piece !== '' && piece !== '.' && !String(piece).includes('..'));
   const siblingFile = dirnameFirst
     && pieces.length === 2
     && typeof pieces[1] === 'string'
@@ -434,17 +438,24 @@ function joinedBundlePath(inner, fileAbs, root) {
   // Output siblings such as out.json are not shipped inputs; only script-like
   // siblings and tracked command roots are checked.
   const scriptSibling = siblingFile && SCRIPT_SIBLING_EXT_RE.test(pieces[1]);
-  const multiScript = relativeSegments
-    && pieces.length > 2
-    && SCRIPT_SIBLING_EXT_RE.test(String(pieces[pieces.length - 1]));
-  // Markdown samples are copied into another project. Only a real script's
-  // sibling join is a bundle path.
-  if ((scriptSibling || multiScript) && !pieces.some(namesCommandRoot) && /\.(?:md|mdc)$/i.test(fileAbs)) return '';
-  if (!pieces.some(namesCommandRoot) && !scriptSibling && !multiScript) return '';
   const abs = dirnameFirst ? path.resolve(...pieces) : path.resolve(path.dirname(fileAbs), ...pieces);
   const rel = bundleRel(abs, root);
   if (!rel) return '';
-  if (scriptSibling || multiScript || isTrackedCommandPath(rel)) return rel;
+  // Markdown samples are copied into another project. Only a real script's
+  // sibling join is a bundle path.
+  if (scriptSibling && !pieces.some(namesCommandRoot) && /\.(?:md|mdc)$/i.test(fileAbs)) return '';
+  if (scriptSibling) return rel;
+  // Explicit scripts|examples|docker|tests segment in the join.
+  if (pieces.some(namesCommandRoot) && isTrackedCommandPath(rel)) return rel;
+  // Nested or parent-relative script joins under the file dir (lib/x.js,
+  // ../lib/x.js). Skip build-output trees such as dist/bundle.js and
+  // non-script config files that happen to resolve under scripts/.
+  if (dirnameFirst
+    && SCRIPT_SIBLING_EXT_RE.test(path.basename(rel))
+    && !isOutputBundleRel(rel)
+    && !/\.(?:md|mdc)$/i.test(fileAbs)) {
+    return rel;
+  }
   return '';
 }
 

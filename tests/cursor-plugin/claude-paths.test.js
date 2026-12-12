@@ -194,6 +194,9 @@ function runTests() {
     assert.strictEqual(lineHasMarker("spawn('c'+'laude', ['-p'])"), true);
     assert.strictEqual(lineHasMarker("spawn('cla'+'u'+'de', ['-p'])"), true);
     assert.strictEqual(lineHasMarker("spawn('claud'+'e', ['-p'])"), true);
+    assert.strictEqual(lineHasMarker('spawn("cla" + `ude`, ["-p"])'), true);
+    assert.strictEqual(lineHasMarker('spawn(`cla` + "ude", ["-p"])'), true);
+    assert.strictEqual(lineHasMarker('spawn(`cla` + `ude`, ["-p"])'), true);
     assert.strictEqual(lineHasMarker('bin = "claude"; spawn(bin, ["-p"])'), true);
     assert.strictEqual(lineHasMarker('args = ["Claude", "-p"]'), true);
     assert.strictEqual(lineHasMarker('args = ["Grok", "-p"]'), true);
@@ -246,6 +249,7 @@ function runTests() {
       ['continuous.txt', 'Continuous Claude keeps state'],
       ['concat.txt', "spawn('cla'+'ude', ['-p'])"],
       ['concat-claud.txt', "spawn('claud'+'e', ['-p'])"],
+      ['concat-template.txt', 'spawn("cla" + `ude`, ["-p"])'],
       ['var-bin.txt', 'bin = "claude"; spawn(bin, ["-p"])'],
       ['argv-claude-case.txt', 'args = ["Claude", "-p"]'],
       ['argv-grok-case.txt', 'args = ["Grok", "-p"]'],

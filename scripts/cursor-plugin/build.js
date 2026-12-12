@@ -957,10 +957,19 @@ function build() {
   // Empty entries: omit the field so the host does not autodiscover hooks/hooks.json.
   if (!hooks.hooksJson) delete manifest.hooks;
 
+  const skillsCount = skills.included.length + contexts.ops.length;
+  const renderReadme = (content) => String(content)
+    .replace(/\{\{RULES_COUNT\}\}/g, String(rules.ops.length))
+    .replace(/\{\{AGENTS_COUNT\}\}/g, String(agents.ops.length))
+    .replace(/\{\{SKILLS_COUNT\}\}/g, String(skillsCount))
+    .replace(/\{\{COMMANDS_TOTAL\}\}/g, String(commands.ops.length))
+    .replace(/\{\{COMMANDS_UPSTREAM\}\}/g, String(commands.upstreamCount))
+    .replace(/\{\{COMMANDS_OVERRIDES\}\}/g, String(commands.overrideNames.length));
+
   // static files
   const staticOps = [
     createOp(path.join(REPO_ROOT, 'LICENSE'), 'LICENSE'),
-    createOp(path.join(LAYER_ROOT, 'README.template.md'), 'README.md'),
+    createOp(path.join(LAYER_ROOT, 'README.template.md'), 'README.md', renderReadme),
     createOp(path.join(LAYER_ROOT, 'CHANGELOG.template.md'), 'CHANGELOG.md'),
     createOp(path.join(LAYER_ROOT, 'assets', 'logo.svg'), path.join('assets', 'logo.svg')),
   ];
