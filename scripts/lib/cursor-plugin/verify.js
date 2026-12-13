@@ -356,6 +356,18 @@ function runPreflight(opts = {}) {
   };
 }
 
+function normalizeHooksCounts(hooks) {
+  if (hooks == null) return { events: NaN, entries: NaN };
+  if (typeof hooks === 'object') {
+    return {
+      events: Number(hooks.events),
+      entries: Number(hooks.entries),
+    };
+  }
+  // Legacy scalar: treat as events only; entries unknown → NaN forces mismatch.
+  return { events: Number(hooks), entries: NaN };
+}
+
 function normalizeBundleCounts(counts) {
   if (!counts) return null;
   return {
@@ -363,9 +375,7 @@ function normalizeBundleCounts(counts) {
     agents: Number(counts.agents),
     skills: Number(counts.skills),
     commands: typeof counts.commands === 'object' ? Number(counts.commands.total) : Number(counts.commands),
-    hooks: typeof counts.hooks === 'object'
-      ? Number(counts.hooks.events != null ? counts.hooks.events : counts.hooks.entries)
-      : Number(counts.hooks),
+    hooks: normalizeHooksCounts(counts.hooks),
     scripts: Number(counts.scripts),
     files: Number(counts.files),
   };
@@ -373,24 +383,35 @@ function normalizeBundleCounts(counts) {
 
 /**
  * Compare build report counts to baseline.bundle.
+ * hooks requires both events and entries to match.
  * @returns {{ ok: boolean, details: string, diffs: Array }}
  */
 function compareBundleCounts(actualCounts, baselineBundle) {
   const actual = normalizeBundleCounts(actualCounts);
   const expected = normalizeBundleCounts(baselineBundle);
-  const keys = ['rules', 'agents', 'skills', 'commands', 'hooks', 'scripts', 'files'];
+  const scalarKeys = ['rules', 'agents', 'skills', 'commands', 'scripts', 'files'];
   const diffs = [];
-  for (const key of keys) {
+  for (const key of scalarKeys) {
     if (actual[key] !== expected[key]) {
       diffs.push({ key, from: expected[key], to: actual[key] });
     }
   }
+  if (
+    actual.hooks.events !== expected.hooks.events
+    || actual.hooks.entries !== expected.hooks.entries
+  ) {
+    diffs.push({
+      key: 'hooks',
+      from: `${expected.hooks.events}/${expected.hooks.entries}`,
+      to: `${actual.hooks.events}/${actual.hooks.entries}`,
+    });
+  }
+  const detailsParts = [
+    ...scalarKeys.map(k => `${k}=${actual[k]}`),
+    `hooks=${actual.hooks.events}/${actual.hooks.entries}`,
+  ];
   if (diffs.length === 0) {
-    return {
-      ok: true,
-      details: keys.map(k => `${k}=${actual[k]}`).join(' '),
-      diffs,
-    };
+    return { ok: true, details: detailsParts.join(' '), diffs };
   }
   const msg = diffs.map(d => `${d.key}: ${d.from} → ${d.to}`).join('; ');
   return {
@@ -507,25 +528,52 @@ function parseValidateOutput(stdout, stderr) {
 }
 
 /**
- * Parse one file section for === / Results: / Passed: summaries, else PASS:/FAIL: lines.
- * Match whole lines only so prose inside `PASS: … Results: 0 passed, 1 failed …`
- * cannot steal the file total.
+ * Parse one file section for === / Results: / Passed: summary lines.
+ * Takes max(failed) across all summary lines (any failed>0 → that file fails).
+ * PASS:/FAIL: lines without a real summary → { noSummary: true } (not success).
  */
 function parseFileTestSummary(sectionText) {
   const lines = String(sectionText || '').split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const line = lines[i].trim();
+  const summaries = [];
+  for (const raw of lines) {
+    const line = raw.trim();
     let m = line.match(/^===\s*(\d+)\s+passed,\s*(\d+)\s+failed\s*===$/i);
-    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: '===' };
+    if (m) {
+      summaries.push({ passed: Number(m[1]), failed: Number(m[2]), source: '===' });
+      continue;
+    }
     m = line.match(/^Results:\s*(\d+)\s+passed,\s*(\d+)\s+failed\.?$/i);
-    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: 'Results' };
+    if (m) {
+      summaries.push({ passed: Number(m[1]), failed: Number(m[2]), source: 'Results' });
+      continue;
+    }
     m = line.match(/^Passed:\s*(\d+),\s*Failed:\s*(\d+)\.?$/);
-    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: 'Passed' };
+    if (m) {
+      summaries.push({ passed: Number(m[1]), failed: Number(m[2]), source: 'Passed' });
+    }
+  }
+  if (summaries.length > 0) {
+    const failed = Math.max(...summaries.map(s => s.failed));
+    const worst = summaries.filter(s => s.failed === failed);
+    const chosen = worst[worst.length - 1];
+    return {
+      passed: chosen.passed,
+      failed,
+      source: chosen.source,
+      summaries,
+    };
   }
   const passLines = lines.filter(l => /^\s*PASS:/.test(l)).length;
   const failLines = lines.filter(l => /^\s*FAIL:/.test(l)).length;
   if (passLines + failLines > 0) {
-    return { passed: passLines, failed: failLines, source: 'lines' };
+    return {
+      passed: 0,
+      failed: 0,
+      source: 'lines',
+      noSummary: true,
+      passLines,
+      failLines,
+    };
   }
   return null;
 }
@@ -579,7 +627,8 @@ function parseTestRunnerOutput(stdout, stderr) {
     }
   }
 
-  const withSummary = fileResults.filter(f => f.summary);
+  const withSummary = fileResults.filter(f => f.summary && !f.summary.noSummary);
+  const missingSummary = fileResults.filter(f => f.summary && f.summary.noSummary);
   let passed = 0;
   let failed = 0;
   for (const f of withSummary) {
@@ -601,19 +650,26 @@ function parseTestRunnerOutput(stdout, stderr) {
     filesFailed,
     executedFiles,
     filesWithSummary: withSummary.length,
+    missingSummaryCount: missingSummary.length,
     failLineCount,
     fileResults,
-    parsed: withSummary.length > 0,
+    parsed: withSummary.length > 0 && missingSummary.length === 0,
   };
 }
 
 /**
  * Decide tests step ok/FAIL. Unparsed or suspicious zeros never succeed.
+ * @param {object} parsed
+ * @param {number} processStatus
+ * @param {{ expectedDiskFiles?: number }} [opts]
  */
-function evaluateTestResults(parsed, processStatus) {
+function evaluateTestResults(parsed, processStatus, opts = {}) {
   const reasons = [];
   if (!parsed || !parsed.parsed || parsed.filesWithSummary === 0) {
     reasons.push('unparsed');
+  }
+  if (parsed && parsed.missingSummaryCount > 0) {
+    reasons.push('нет итога');
   }
   if (parsed && parsed.failed > 0) {
     reasons.push(`failed ${parsed.failed}`);
@@ -631,6 +687,29 @@ function evaluateTestResults(parsed, processStatus) {
   if (parsed && parsed.passed === 0) {
     reasons.push('passed = 0');
   }
+  if (parsed && Array.isArray(parsed.fileResults)) {
+    for (const f of parsed.fileResults) {
+      if (
+        f.summary
+        && !f.summary.noSummary
+        && f.summary.passed === 0
+        && f.summary.failed === 0
+      ) {
+        reasons.push(`empty 0/0: ${f.file}`);
+        break;
+      }
+    }
+  }
+  if (
+    opts.expectedDiskFiles != null
+    && parsed
+    && parsed.executedFiles != null
+    && parsed.executedFiles !== opts.expectedDiskFiles
+  ) {
+    reasons.push(
+      `executed ${parsed.executedFiles} ≠ disk ${opts.expectedDiskFiles}`
+    );
+  }
   if (processStatus !== 0) {
     reasons.push(`exit ${processStatus}`);
   }
@@ -639,6 +718,30 @@ function evaluateTestResults(parsed, processStatus) {
     ? `exit ${processStatus}; files ${parsed.files}; passed ${parsed.passed}; failed ${parsed.failed}`
     : `exit ${processStatus}; files ${parsed && parsed.files != null ? parsed.files : '?'}; passed ${parsed ? parsed.passed : 0}; failed ${parsed ? parsed.failed : 0}; ${reasons.join('; ')}`;
   return { ok, reasons, details };
+}
+
+/** Count tests/cursor-plugin/*.test.js on disk (not recursive). */
+function countCursorPluginTestFiles(repoRoot = REPO_ROOT) {
+  const dir = path.join(repoRoot, 'tests', 'cursor-plugin');
+  if (!fs.existsSync(dir)) return 0;
+  return fs.readdirSync(dir).filter(name => name.endsWith('.test.js')).length;
+}
+
+/**
+ * Build a child process env: strip ECC_TEST_* and AUDIT_ROOT, then apply overrides.
+ */
+function childEnv(overrides = {}, baseEnv = process.env) {
+  const env = { ...baseEnv };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('ECC_TEST_') || key === 'AUDIT_ROOT') {
+      delete env[key];
+    }
+  }
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (value === undefined || value === null) delete env[key];
+    else env[key] = String(value);
+  }
+  return env;
 }
 
 /**
@@ -669,7 +772,8 @@ function parseBuildStdout(stdout) {
 
 function spawnNode(scriptRelOrAbs, scriptArgs, options = {}) {
   const cwd = options.cwd || REPO_ROOT;
-  const env = options.env ? { ...process.env, ...options.env } : { ...process.env };
+  const envBuilder = options.childEnv || childEnv;
+  const env = envBuilder(options.env || {}, options.baseEnv || process.env);
   const scriptPath = path.isAbsolute(scriptRelOrAbs)
     ? scriptRelOrAbs
     : path.join(cwd, scriptRelOrAbs);
@@ -837,24 +941,18 @@ function runVerify(options = {}) {
     const coreScope = loadScope(options.scopePath);
     narrowedScope = resolvePhaseScope(coreScope, phaseProfile);
   } catch (err) {
-    if (
-      err instanceof PhaseLoadError
-      || err.name === 'PhaseLoadError'
-      || err instanceof SyntaxError
-      || /Unknown phase|Phase cycle|Invalid phase JSON|enlarges allowedRoots/.test(err.message)
-    ) {
-      return {
-        ok: false,
-        exitCode: 2,
-        steps,
-        summary: `## SUMMARY\nVERIFY: FAIL (phase)\n${err.message}`,
-        phaseId: args.phase || null,
-        error: err.message,
-        guardFilesChanged: '',
-        totalMs: Date.now() - started,
-      };
-    }
-    throw err;
+    // Any phase/scope load failure → exit 2 with SUMMARY (incl. ENOENT, applyScopeNarrowing).
+    const message = err && err.message ? err.message : String(err);
+    return {
+      ok: false,
+      exitCode: 2,
+      steps,
+      summary: `## SUMMARY\nVERIFY: FAIL (phase)\n${message}`,
+      phaseId: args.phase || null,
+      error: message,
+      guardFilesChanged: '',
+      totalMs: Date.now() - started,
+    };
   }
 
   const baseline = options.baseline || loadBaseline(options.baselinePath || BASELINE_PATH);
@@ -1015,13 +1113,22 @@ function runVerify(options = {}) {
     const skipped = maybeSkip('tests');
     if (!skipped) {
       const t0 = Date.now();
+      const expectedDiskFiles = (
+        options.countCursorPluginTestFiles || countCursorPluginTestFiles
+      )(repoRoot);
       const result = (options.spawnNode || spawnNode)(
         path.join('tests', 'run-all.js'),
         [],
-        { cwd: repoRoot, env: { ECC_TEST_ONLY: 'cursor-plugin' } }
+        {
+          cwd: repoRoot,
+          env: {
+            ECC_TEST_ONLY: 'cursor-plugin',
+            ECC_TEST_JOBS: '1',
+          },
+        }
       );
       const parsed = parseTestRunnerOutput(result.stdout, result.stderr);
-      const evaluated = evaluateTestResults(parsed, result.status);
+      const evaluated = evaluateTestResults(parsed, result.status, { expectedDiskFiles });
       mark(createStepResult(
         'tests',
         evaluated.ok ? 'ok' : 'FAIL',
@@ -1080,8 +1187,8 @@ function runVerify(options = {}) {
       const t0 = Date.now();
       const result = (options.spawnNode || spawnNode)(
         path.join('scripts', 'harness-audit.js'),
-        ['--format', 'json'],
-        { cwd: repoRoot }
+        ['--root', repoRoot, '--format', 'json'],
+        { cwd: repoRoot, env: {} }
       );
       let cmp = { ok: false, details: `exit ${result.status}; no json` };
       if (result.status === 0 || result.stdout.trim().startsWith('{')) {
@@ -1115,7 +1222,6 @@ function runVerify(options = {}) {
       const skipped = maybeSkip('audit-consumer');
       if (!skipped) {
         const t0 = Date.now();
-        const os = require('os');
         const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-verify-consumer-'));
         const homeDir = path.join(tmpRoot, 'home');
         const consumerDir = path.join(tmpRoot, 'consumer');
@@ -1279,6 +1385,7 @@ module.exports = {
   parseNodeMajor,
   parseEnginesNodeMin,
   normalizeBundleCounts,
+  normalizeHooksCounts,
   compareBundleCounts,
   compareAudit,
   asFiniteNumber,
@@ -1286,6 +1393,8 @@ module.exports = {
   parseFileTestSummary,
   parseTestRunnerOutput,
   evaluateTestResults,
+  countCursorPluginTestFiles,
+  childEnv,
   assertFreshReport,
   parseBuildStdout,
   spawnNode,

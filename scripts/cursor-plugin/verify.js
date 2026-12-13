@@ -8,8 +8,8 @@
  *     [--json] [--report <file>] [--skip <id,...>] [--fast] [--allow-dirty]
  *
  * Exit 0 only when every step is ok.
- * Exit 2 for unknown / cyclic phase profiles.
- * Exit 1 for any FAIL or explicit --skip (SKIPPED counts as non-green).
+ * Exit 2 for unknown / cyclic / unloadable phase profiles.
+ * Exit 1 for any FAIL, explicit --skip, or unexpected internal error.
  */
 
 const fs = require('fs');
@@ -37,50 +37,56 @@ Options:
 }
 
 function main() {
-  let args;
   try {
-    args = parseArgs(process.argv);
+    let args;
+    try {
+      args = parseArgs(process.argv);
+    } catch (err) {
+      console.error(String(err.message || err));
+      usage(1);
+      return;
+    }
+    if (args.help) usage(0);
+
+    const result = runVerify({ args });
+    const reportText = renderFullReport(result);
+
+    if (args.report) {
+      const reportPath = path.isAbsolute(args.report)
+        ? args.report
+        : path.join(process.cwd(), args.report);
+      fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+      fs.writeFileSync(reportPath, `${reportText}\n`, 'utf8');
+    }
+
+    if (args.json) {
+      console.log(JSON.stringify({
+        ok: result.ok,
+        exitCode: result.exitCode,
+        phaseId: result.phaseId,
+        base: result.base,
+        totalMs: result.totalMs,
+        steps: result.steps.map(s => ({
+          id: s.id,
+          status: s.status,
+          details: s.details,
+          ms: s.ms,
+          countsAsFail: s.countsAsFail,
+        })),
+        summary: result.summary,
+        guardFilesChanged: result.guardFilesChanged || '',
+        error: result.error || null,
+      }, null, 2));
+    } else {
+      console.log(reportText);
+    }
+
+    process.exit(result.exitCode);
   } catch (err) {
-    console.error(String(err.message || err));
-    usage(1);
-    return;
+    const message = err && err.message ? err.message : String(err);
+    console.log(`## SUMMARY\nVERIFY: FAIL (internal error)\n${message}`);
+    process.exit(1);
   }
-  if (args.help) usage(0);
-
-  const result = runVerify({ args });
-  const reportText = renderFullReport(result);
-
-  if (args.report) {
-    const reportPath = path.isAbsolute(args.report)
-      ? args.report
-      : path.join(process.cwd(), args.report);
-    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
-    fs.writeFileSync(reportPath, `${reportText}\n`, 'utf8');
-  }
-
-  if (args.json) {
-    console.log(JSON.stringify({
-      ok: result.ok,
-      exitCode: result.exitCode,
-      phaseId: result.phaseId,
-      base: result.base,
-      totalMs: result.totalMs,
-      steps: result.steps.map(s => ({
-        id: s.id,
-        status: s.status,
-        details: s.details,
-        ms: s.ms,
-        countsAsFail: s.countsAsFail,
-      })),
-      summary: result.summary,
-      guardFilesChanged: result.guardFilesChanged || '',
-      error: result.error || null,
-    }, null, 2));
-  } else {
-    console.log(reportText);
-  }
-
-  process.exit(result.exitCode);
 }
 
 if (require.main === module) {

@@ -6,7 +6,10 @@
     "agents": 72,
     "skills": 308,
     "commands": 107,
-    "hooks": 0,
+    "hooks": {
+      "events": 0,
+      "entries": 0
+    },
     "scripts": 41,
     "files": 928
   },

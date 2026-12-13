@@ -22,7 +22,10 @@ const {
   runPreflight,
   parseValidateOutput,
   parseTestRunnerOutput,
+  parseFileTestSummary,
   evaluateTestResults,
+  childEnv,
+  countCursorPluginTestFiles,
   assertFreshReport,
   parseBuildStdout,
   formatSummaryBlock,
@@ -238,7 +241,13 @@ function runTests() {
 
   check('compareBundleCounts match', () => {
     const baseline = {
-      rules: 99, agents: 72, skills: 308, commands: 107, hooks: 0, scripts: 41, files: 928,
+      rules: 99,
+      agents: 72,
+      skills: 308,
+      commands: 107,
+      hooks: { events: 0, entries: 0 },
+      scripts: 41,
+      files: 928,
     };
     const actual = {
       rules: 99,
@@ -252,18 +261,49 @@ function runTests() {
     const cmp = compareBundleCounts(actual, baseline);
     assert.strictEqual(cmp.ok, true);
     assert.strictEqual(cmp.diffs.length, 0);
+    assert.ok(cmp.details.includes('hooks=0/0'));
+  });
+
+  check('compareBundleCounts FAIL when hooks.entries diverge', () => {
+    const baseline = {
+      rules: 99,
+      agents: 72,
+      skills: 308,
+      commands: 107,
+      hooks: { events: 0, entries: 0 },
+      scripts: 41,
+      files: 928,
+    };
+    const actual = {
+      rules: 99,
+      agents: 72,
+      skills: 308,
+      commands: { total: 107 },
+      hooks: { events: 0, entries: 2 },
+      scripts: 41,
+      files: 928,
+    };
+    const cmp = compareBundleCounts(actual, baseline);
+    assert.strictEqual(cmp.ok, false);
+    assert.ok(/hooks: 0\/0 → 0\/2/.test(cmp.details));
   });
 
   check('compareBundleCounts reports было → стало', () => {
     const baseline = {
-      rules: 99, agents: 72, skills: 308, commands: 107, hooks: 0, scripts: 41, files: 928,
+      rules: 99,
+      agents: 72,
+      skills: 308,
+      commands: 107,
+      hooks: { events: 0, entries: 0 },
+      scripts: 41,
+      files: 928,
     };
     const actual = {
       rules: 100,
       agents: 72,
       skills: 308,
       commands: { total: 107 },
-      hooks: { events: 0 },
+      hooks: { events: 0, entries: 0 },
       scripts: 41,
       files: 928,
     };
@@ -441,6 +481,97 @@ function runTests() {
     assert.ok(evaluated.reasons.some(r => /failed 1/.test(r)));
   });
 
+  check('parseFileTestSummary max failed across conflicting lines (false PASS before)', () => {
+    const summary = parseFileTestSummary([
+      'Results: 0 passed, 1 failed',
+      'Passed: 1, Failed: 0',
+    ].join('\n'));
+    assert.strictEqual(summary.failed, 1);
+    assert.strictEqual(summary.passed, 0);
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/x.test.js"]}',
+      '━━━ Running cursor-plugin/x.test.js ━━━',
+      'Results: 0 passed, 1 failed',
+      'Passed: 1, Failed: 0',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    assert.strictEqual(parsed.failed, 1);
+    assert.strictEqual(evaluateTestResults(parsed, 0).ok, false);
+  });
+
+  check('PASS: lines without summary → FAIL нет итога (false PASS before)', () => {
+    const summary = parseFileTestSummary('  PASS: a\n  PASS: b\n');
+    assert.strictEqual(summary.noSummary, true);
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/x.test.js"]}',
+      '━━━ Running cursor-plugin/x.test.js ━━━',
+      '  PASS: a',
+      '  PASS: b',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    assert.strictEqual(parsed.missingSummaryCount, 1);
+    const evaluated = evaluateTestResults(parsed, 0);
+    assert.strictEqual(evaluated.ok, false);
+    assert.ok(evaluated.reasons.includes('нет итога'));
+  });
+
+  check('empty 0/0 file summary → FAIL even if total passed > 0', () => {
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/a.test.js","cursor-plugin/b.test.js"]}',
+      '━━━ Running cursor-plugin/a.test.js ━━━',
+      '=== 5 passed, 0 failed ===',
+      '━━━ Running cursor-plugin/b.test.js ━━━',
+      'Results: 0 passed, 0 failed',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    assert.strictEqual(parsed.passed, 5);
+    assert.strictEqual(parsed.failed, 0);
+    const evaluated = evaluateTestResults(parsed, 0);
+    assert.strictEqual(evaluated.ok, false);
+    assert.ok(evaluated.reasons.some(r => /empty 0\/0/.test(r)));
+  });
+
+  check('executed files must match disk count', () => {
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/a.test.js"]}',
+      '━━━ Running cursor-plugin/a.test.js ━━━',
+      '=== 1 passed, 0 failed ===',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    const evaluated = evaluateTestResults(parsed, 0, { expectedDiskFiles: 9 });
+    assert.strictEqual(evaluated.ok, false);
+    assert.ok(evaluated.reasons.some(r => /executed 1 ≠ disk 9/.test(r)));
+  });
+
+  check('childEnv strips ECC_TEST_* and AUDIT_ROOT then applies overrides', () => {
+    const env = childEnv(
+      { ECC_TEST_ONLY: 'cursor-plugin', ECC_TEST_JOBS: '1', HOME: '/tmp/h' },
+      {
+        ECC_TEST_SKIP: 'mcp',
+        ECC_TEST_JOBS: '4',
+        ECC_TEST_SERIAL: 'x',
+        AUDIT_ROOT: '/tmp/x',
+        PATH: '/usr/bin',
+        HOME: '/old',
+      }
+    );
+    assert.strictEqual(env.ECC_TEST_SKIP, undefined);
+    assert.strictEqual(env.ECC_TEST_SERIAL, undefined);
+    assert.strictEqual(env.AUDIT_ROOT, undefined);
+    assert.strictEqual(env.ECC_TEST_ONLY, 'cursor-plugin');
+    assert.strictEqual(env.ECC_TEST_JOBS, '1');
+    assert.strictEqual(env.HOME, '/tmp/h');
+    assert.strictEqual(env.PATH, '/usr/bin');
+  });
+
+  check('countCursorPluginTestFiles matches disk', () => {
+    const n = countCursorPluginTestFiles(REPO_ROOT);
+    assert.ok(n >= 9);
+    const dir = path.join(REPO_ROOT, 'tests', 'cursor-plugin');
+    const expected = fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).length;
+    assert.strictEqual(n, expected);
+  });
+
   check('parseTestRunnerOutput ignores Results: inside PASS: test names', () => {
     const stdout = [
       'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/verify.test.js"]}',
@@ -464,6 +595,58 @@ function runTests() {
     assert.strictEqual(evaluated.ok, false);
     assert.ok(evaluated.reasons.includes('unparsed'));
     assert.ok(evaluated.reasons.includes('passed = 0'));
+  });
+
+  check('scope load ENOENT / removeDeniedPaths → exit 2 SUMMARY', () => {
+    withTempDir(dir => {
+      fs.writeFileSync(path.join(dir, 'current.json'), '{"phase":"narrow"}');
+      fs.writeFileSync(path.join(dir, 'narrow.json'), JSON.stringify({
+        id: 'narrow',
+        extends: null,
+        scope: { removeDeniedPaths: ['package.json'] },
+        checks: [],
+        acceptance: '',
+      }));
+      const result = runVerify({
+        args: { phase: 'narrow', skip: [...CORE_STEP_IDS] },
+        phasesDir: dir,
+        currentPhasePath: path.join(dir, 'current.json'),
+        scopePath: path.join(dir, 'missing-scope.json'),
+      });
+      // missing scope.json → ENOENT before phase scope apply
+      assert.strictEqual(result.exitCode, 2);
+      assert.ok(result.summary.includes('## SUMMARY'));
+      assert.ok(/VERIFY: FAIL \(phase\)/.test(result.summary));
+    });
+  });
+
+  check('applyScopeNarrowing removeDeniedPaths → exit 2 SUMMARY', () => {
+    withTempDir(dir => {
+      const scopePath = path.join(dir, 'scope.json');
+      fs.writeFileSync(scopePath, JSON.stringify({
+        version: 1,
+        core: {
+          allowedRoots: ['docs/cursor-plugin/'],
+          deniedPaths: ['package.json'],
+          deniedPrefixes: [],
+          guardFiles: [],
+        },
+      }));
+      fs.writeFileSync(path.join(dir, 'bad.json'), JSON.stringify({
+        id: 'bad',
+        extends: null,
+        scope: { removeDeniedPaths: ['package.json'] },
+        checks: [],
+        acceptance: '',
+      }));
+      const result = runVerify({
+        args: { phase: 'bad', skip: [...CORE_STEP_IDS] },
+        phasesDir: dir,
+        scopePath,
+      });
+      assert.strictEqual(result.exitCode, 2);
+      assert.ok(/must not remove denies/.test(result.summary));
+    });
   });
 
   check('assertFreshReport FAIL on stale mtime (false PASS before)', () => {
@@ -528,6 +711,66 @@ function runTests() {
     assert.strictEqual(result.status, 2, `stdout=${result.stdout}\nstderr=${result.stderr}`);
   });
 
+  check('tests step forces ECC_TEST_JOBS=1 and drops ECC_TEST_SKIP', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({
+        counts: {
+          rules: 99, agents: 72, skills: 308,
+          commands: { total: 107 },
+          hooks: { events: 0, entries: 0 },
+          scripts: 41, files: 928,
+        },
+        warnings: [],
+      }));
+      let capturedEnv = null;
+      const nineFiles = Array.from({ length: 9 }, (_, i) => `cursor-plugin/f${i}.test.js`);
+      const runAllOut = [
+        `ECC_TEST_PLAN ${JSON.stringify({ jobs: 1, files: nineFiles })}`,
+        ...nineFiles.flatMap(f => [
+          `━━━ Running ${f} ━━━`,
+          '=== 1 passed, 0 failed ===',
+        ]),
+        `ECC_TEST_COMPLETE ${JSON.stringify({ counts: { planned: 9, attempted: 9, completed: 9, passed: 9, failed: 0 }, integrity: { ok: true, errors: [] } })}`,
+      ].join('\n');
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phase: 'harness',
+          skip: ['preflight', 'scope-guard', 'build', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        countCursorPluginTestFiles: () => 9,
+        spawnNode: (script, _args, opts) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('run-all.js')) {
+            capturedEnv = childEnv(opts && opts.env);
+            return { status: 0, stdout: runAllOut, stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+      });
+      assert.ok(capturedEnv);
+      assert.strictEqual(capturedEnv.ECC_TEST_JOBS, '1');
+      assert.strictEqual(capturedEnv.ECC_TEST_ONLY, 'cursor-plugin');
+      assert.strictEqual(capturedEnv.ECC_TEST_SKIP, undefined);
+      assert.strictEqual(capturedEnv.ECC_TEST_SERIAL, undefined);
+      const testsStep = result.steps.find(s => s.id === 'tests');
+      assert.strictEqual(testsStep.status, 'ok');
+    });
+  });
+
   check('--skip tests yields exit 1 and SKIPPED in SUMMARY (mocked runners)', () => {
     withTempDir(dir => {
       const reportPath = path.join(dir, 'report.json');
@@ -545,7 +788,13 @@ function runTests() {
       }));
       const baseline = {
         bundle: {
-          rules: 99, agents: 72, skills: 308, commands: 107, hooks: 0, scripts: 41, files: 928,
+          rules: 99,
+          agents: 72,
+          skills: 308,
+          commands: 107,
+          hooks: { events: 0, entries: 0 },
+          scripts: 41,
+          files: 928,
         },
         audit: {
           repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity', reason: 'upstream' }] },
