@@ -1,0 +1,212 @@
+/**
+ * Scope classification + scope-guard fixtures.
+ *
+ * Run with: node tests/cursor-plugin/scope-guard.test.js
+ * (picked up by tests/run-all.js; ECC_TEST_ONLY=cursor-plugin selects it)
+ */
+
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const {
+  loadScope,
+  resolveScope,
+  classifyPath,
+  classifyChange,
+  parseNameStatusLine,
+  normalizeRepoPath,
+} = require('../../scripts/lib/cursor-plugin/scope');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const SCOPE_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'scope.json');
+const SCOPE_GUARD = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'scope-guard.js');
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  PASS: ${name}`);
+    return true;
+  } catch (err) {
+    console.log(`  FAIL: ${name}`);
+    console.log(`    Error: ${err.message}`);
+    return false;
+  }
+}
+
+function runTests() {
+  console.log('\n=== Testing cursor-plugin scope-guard ===\n');
+  let passed = 0;
+  let failed = 0;
+  const check = (name, fn) => {
+    if (test(name, fn)) passed += 1;
+    else failed += 1;
+  };
+
+  const scope = loadScope(SCOPE_PATH);
+
+  check('loads scope.json with five allowed roots', () => {
+    assert.strictEqual(scope.allowedRoots.length, 5);
+    assert.ok(scope.allowedRoots.includes('scripts/cursor-plugin/'));
+    assert.ok(scope.allowedRoots.includes('docs/cursor-plugin/'));
+    assert.ok(scope.phases && typeof scope.phases.profiles === 'object');
+  });
+
+  check('allowed path under scripts/cursor-plugin', () => {
+    assert.strictEqual(classifyPath('scripts/cursor-plugin/build.js', scope), 'allowed');
+  });
+
+  check('allowed path under docs/cursor-plugin', () => {
+    assert.strictEqual(classifyPath('docs/cursor-plugin/AGENT-RULES.md', scope), 'guard');
+  });
+
+  check('upstream skills path is out of scope', () => {
+    assert.strictEqual(classifyPath('skills/tdd-workflow/SKILL.md', scope), 'out_of_scope');
+  });
+
+  check('upstream agents path is out of scope', () => {
+    assert.strictEqual(classifyPath('agents/planner.md', scope), 'out_of_scope');
+  });
+
+  check('root package.json is out of scope', () => {
+    assert.strictEqual(classifyPath('package.json', scope), 'out_of_scope');
+  });
+
+  check('yarn.lock is out of scope', () => {
+    assert.strictEqual(classifyPath('yarn.lock', scope), 'out_of_scope');
+  });
+
+  check('.github path is out of scope', () => {
+    assert.strictEqual(classifyPath('.github/workflows/ci.yml', scope), 'out_of_scope');
+  });
+
+  check('root AGENTS.md is out of scope; nested AGENTS.md is allowed/guard', () => {
+    assert.strictEqual(classifyPath('AGENTS.md', scope), 'out_of_scope');
+    assert.strictEqual(classifyPath('cursor-plugin/AGENTS.md', scope), 'allowed');
+  });
+
+  check('guard file (scope.json) classified as guard', () => {
+    assert.strictEqual(classifyPath('cursor-plugin/maps/scope.json', scope), 'guard');
+  });
+
+  check('future guard files are listed even if absent on disk', () => {
+    assert.strictEqual(classifyPath('cursor-plugin/maps/bundle-facts.json', scope), 'guard');
+    assert.strictEqual(classifyPath('cursor-plugin/maps/review-ledger.json', scope), 'guard');
+  });
+
+  check('rename from allowed folder into forbidden path is out of scope', () => {
+    const change = parseNameStatusLine(
+      'R100\tscripts/cursor-plugin/build.js\tpackage.json'
+    );
+    assert.ok(change);
+    assert.strictEqual(change.fromPath, 'scripts/cursor-plugin/build.js');
+    assert.strictEqual(change.path, 'package.json');
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'out_of_scope');
+  });
+
+  check('rename within allowed trees stays allowed', () => {
+    const change = parseNameStatusLine(
+      'R100\tscripts/cursor-plugin/a.js\tscripts/cursor-plugin/b.js'
+    );
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'allowed');
+  });
+
+  check('rename into upstream is out of scope', () => {
+    const change = {
+      status: 'R',
+      fromPath: 'docs/cursor-plugin/PLAN.md',
+      path: 'skills/tdd-workflow/SKILL.md',
+    };
+    assert.strictEqual(classifyChange(change, scope).kind, 'out_of_scope');
+  });
+
+  check('normalizeRepoPath strips ./ and backslashes', () => {
+    assert.strictEqual(normalizeRepoPath('.\\scripts\\cursor-plugin\\x.js'), 'scripts/cursor-plugin/x.js');
+    assert.strictEqual(normalizeRepoPath('./docs/cursor-plugin/x.md'), 'docs/cursor-plugin/x.md');
+  });
+
+  check('phase profile can only narrow allowedRoots', () => {
+    const withProfile = {
+      ...scope,
+      phases: {
+        profiles: {
+          'harness-1': {
+            allowedRoots: ['docs/cursor-plugin/', 'tests/cursor-plugin/'],
+            deniedPaths: ['cursor-plugin/hooks-src/run.js'],
+          },
+        },
+      },
+    };
+    const resolved = resolveScope(withProfile, 'harness-1');
+    assert.strictEqual(classifyPath('docs/cursor-plugin/AGENT-RULES.md', resolved), 'guard');
+    assert.strictEqual(classifyPath('scripts/cursor-plugin/build.js', resolved), 'out_of_scope');
+    assert.strictEqual(classifyPath('cursor-plugin/hooks-src/run.js', resolved), 'out_of_scope');
+  });
+
+  check('phase profile that enlarges roots throws', () => {
+    const bad = {
+      ...scope,
+      phases: {
+        profiles: {
+          bad: { allowedRoots: ['skills/', 'docs/cursor-plugin/'] },
+        },
+      },
+    };
+    assert.throws(() => resolveScope(bad, 'bad'), /enlarges allowedRoots/);
+  });
+
+  check('scope-guard.js --help exits 0', () => {
+    const result = spawnSync(process.execPath, [SCOPE_GUARD, '--help'], {
+      encoding: 'utf8',
+      cwd: REPO_ROOT,
+    });
+    assert.strictEqual(result.status, 0, result.stderr || result.stdout);
+    assert.ok(/Usage:/.test(result.stdout));
+  });
+
+  check('scope-guard.js without --base exits non-zero', () => {
+    const result = spawnSync(process.execPath, [SCOPE_GUARD], {
+      encoding: 'utf8',
+      cwd: REPO_ROOT,
+    });
+    assert.notStrictEqual(result.status, 0);
+  });
+
+  check('fixture scope file classifies the same denied set', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-scope-'));
+    try {
+      const fixture = {
+        version: 1,
+        core: {
+          allowedRoots: ['docs/cursor-plugin/'],
+          deniedPaths: ['package.json', 'yarn.lock'],
+          deniedPrefixes: ['.github/', 'skills/'],
+          guardFiles: ['docs/cursor-plugin/AGENT-RULES.md'],
+        },
+        phases: { profiles: {} },
+      };
+      const fixturePath = path.join(dir, 'scope.json');
+      fs.writeFileSync(fixturePath, JSON.stringify(fixture, null, 2));
+      const s = loadScope(fixturePath);
+      assert.strictEqual(classifyPath('docs/cursor-plugin/x.md', s), 'allowed');
+      assert.strictEqual(classifyPath('package.json', s), 'out_of_scope');
+      assert.strictEqual(classifyPath('yarn.lock', s), 'out_of_scope');
+      assert.strictEqual(classifyPath('.github/a.yml', s), 'out_of_scope');
+      assert.strictEqual(classifyPath('skills/x/SKILL.md', s), 'out_of_scope');
+      assert.strictEqual(classifyPath('docs/cursor-plugin/AGENT-RULES.md', s), 'guard');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+runTests();
