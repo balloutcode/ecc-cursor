@@ -376,7 +376,7 @@
       "description": "Lines with observers? after stripping UI/framework observer phrases; a working-observer claim on the same line still counts.",
       "kind": "ratchet",
       "baseline": 23,
-      "countHow": "2026-12-13 recount: \\bobservers?\\b after stripUiObserverPhrases. Baseline 23 — bare Observer only when comma-listed with Flutter widgets (Builder, Consumer, Observer, Obx); a working-observer claim on the same line as Consumer still counts.",
+      "countHow": "2026-12-13 recount: \\bobservers?\\b after stripUiObserverPhrases. Baseline 23 — bare Observer only as a list element (comma/and/or, or before )/EOL) among Flutter widgets; not stripped when followed by is/are running|active|enabled|on.",
       "source": "observer-ratchet",
       "pattern": "\\bobservers?\\b",
       "flags": "i"

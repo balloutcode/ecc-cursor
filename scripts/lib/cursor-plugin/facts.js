@@ -323,12 +323,13 @@ function validateAllowEntry(entry, label) {
 }
 
 /**
- * Allow substrings must themselves contain a forbid match (the forbidden
- * phrase/regex must match the substring). A short decoy like "e" must not
- * strip letters before the forbid regex runs.
+ * Allow substrings must contain a forbid match PLUS enough surrounding context
+ * (≥ ALLOW_EXTRA_CONTEXT_MIN chars outside that match) so a bare forbid token
+ * like "Reload Window" cannot erase both legal and illegal lines.
  */
-function assertAllowCoversForbid(entry, forbidRules, label) {
-  const sub = entry.substring;
+const ALLOW_EXTRA_CONTEXT_MIN = 10;
+
+function firstForbidMatchInSubstring(sub, forbidRules) {
   for (const rule of forbidRules || []) {
     if (rule.pattern != null) {
       let re;
@@ -337,14 +338,30 @@ function assertAllowCoversForbid(entry, forbidRules, label) {
       } catch (_) {
         continue;
       }
-      if (re.test(sub)) return;
+      const m = re.exec(sub);
+      if (m) return { rule, match: m[0], index: m.index };
     } else if (typeof rule.substring === 'string' && rule.substring) {
-      if (sub.includes(rule.substring)) return;
+      const idx = sub.indexOf(rule.substring);
+      if (idx >= 0) return { rule, match: rule.substring, index: idx };
     }
   }
-  throw new Error(
-    `${label}: allow не покрывает нарушение: substring must match a forbid rule of the fact`
-  );
+  return null;
+}
+
+function assertAllowCoversForbid(entry, forbidRules, label) {
+  const sub = entry.substring;
+  const hit = firstForbidMatchInSubstring(sub, forbidRules);
+  if (!hit) {
+    throw new Error(
+      `${label}: allow не покрывает нарушение: substring must match a forbid rule of the fact`
+    );
+  }
+  const extra = sub.length - hit.match.length;
+  if (extra < ALLOW_EXTRA_CONTEXT_MIN) {
+    throw new Error(
+      `${label}: allow не покрывает нарушение: substring needs ≥${ALLOW_EXTRA_CONTEXT_MIN} chars of context outside the forbid match (have ${extra})`
+    );
+  }
 }
 
 function validateRuleList(list, label, keySet) {
@@ -611,7 +628,7 @@ function countSubstring(text, substring) {
   return text.split(substring).length - 1;
 }
 
-function checkAllowCounts(textByRel, allowEntries) {
+function checkAllowCounts(textByRel, allowEntries, coverCounts) {
   const problems = [];
   for (const entry of allowEntries || []) {
     const file = textByRel.get(entry.file);
@@ -626,29 +643,51 @@ function checkAllowCounts(textByRel, allowEntries) {
       });
       continue;
     }
-    const found = countSubstring(file.text, entry.substring);
-    if (found !== entry.count) {
-      const kind = found < entry.count ? 'stale-allow' : 'allow-overflow';
+    const occurrences = countSubstring(file.text, entry.substring);
+    const key = `${entry.file}::${entry.substring}`;
+    const covered = coverCounts ? (coverCounts.get(key) || 0) : null;
+
+    // Substring must still appear exactly `count` times (stale/overflow guard).
+    if (occurrences !== entry.count) {
+      const kind = occurrences < entry.count ? 'stale-allow' : 'allow-overflow';
       problems.push({
         type: kind,
         file: entry.file,
         substring: entry.substring,
         expected: entry.count,
-        found,
-        message: found < entry.count
-          ? `stale allow: ${entry.file} '${entry.substring.slice(0, 60)}' found ${found}, expected ${entry.count}`
-          : `allow overflow: ${entry.file} '${entry.substring.slice(0, 60)}' found ${found}, expected ${entry.count}`,
+        found: occurrences,
+        message: occurrences < entry.count
+          ? `stale allow: ${entry.file} '${entry.substring.slice(0, 60)}' found ${occurrences}, expected ${entry.count}`
+          : `allow overflow: ${entry.file} '${entry.substring.slice(0, 60)}' found ${occurrences}, expected ${entry.count}`,
+      });
+      continue;
+    }
+    // When coverage was tracked, count must equal forbid matches actually covered.
+    if (covered != null && covered !== entry.count) {
+      problems.push({
+        type: covered < entry.count ? 'stale-allow' : 'allow-overflow',
+        file: entry.file,
+        substring: entry.substring,
+        expected: entry.count,
+        found: covered,
+        message: `allow cover mismatch: ${entry.file} '${entry.substring.slice(0, 60)}' covered ${covered}, expected ${entry.count}`,
       });
     }
   }
   return problems;
 }
 
-/** Normalize prose for path-ish matching: markdown wraps, Windows paths, env homes. */
+/**
+ * (B) Normalize prose for path/label matching in one place:
+ * unwrap ` ** * _ around tokens, \ → /, home env/drive → ~.
+ * Path compares that need case-folding use normalizePathProseFold.
+ */
 function normalizePathProse(text) {
   let s = String(text);
   s = s.replace(/`([^`]+)`/g, '$1');
   s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+  s = s.replace(/\*([^*]+)\*/g, '$1');
+  s = s.replace(/_([^_\s][^_]*)_/g, '$1');
   s = s.replace(/%USERPROFILE%/gi, '~');
   s = s.replace(/\$HOME\b/g, '~');
   s = s.replace(/\$\{HOME\}/g, '~');
@@ -659,41 +698,205 @@ function normalizePathProse(text) {
   return s;
 }
 
-/** True when a path match at index sits in a "do not / not / instead of" clause. */
-function isNegatedPathContext(text, index) {
-  const before = String(text).slice(0, index);
-  // Split only on sentence/clause enders. A bare '.' inside ~/.cursor/... is
-  // not a phrase boundary (otherwise "Do not replace ~/.cursor/... with ..."
-  // loses its negation before the second path).
-  const clause = (before.split(/[.;!?](?=\s|$)/).pop() || before);
-  if (/\binstead\s+of\b/i.test(clause)) return true;
-  if (/\b(?:do\s+not|don't|does\s+not|did\s+not)\b/i.test(clause)) return true;
-  // "not ~/.cursor/..." or "not install to ..."
-  if (/\bnot\b[\s\S]{0,40}$/i.test(clause)) return true;
+function normalizePathProseFold(text) {
+  return normalizePathProse(text).toLowerCase();
+}
+
+/** True when text[i] is a sentence ender that is not inside a path/number/abbrev. */
+function isSentenceBoundaryAt(text, i) {
+  const ch = text[i];
+  if (ch !== '.' && ch !== ';' && ch !== '!' && ch !== '?') return false;
+  const next = i + 1 < text.length ? text[i + 1] : '';
+  if (next && !/\s/.test(next)) {
+    // ".cursor", "1.5", "e.g.foo" — not a sentence end
+    return false;
+  }
+  if (ch === '.') {
+    const before = text.slice(Math.max(0, i - 4), i + 1);
+    if (/(?:e\.g|i\.e|etc)\.$/i.test(before)) return false;
+    // digit before '.' with optional digits already handled by next-char check
+    if (/\d\.$/.test(text.slice(Math.max(0, i - 1), i + 1))) {
+      // "1." at EOL / before space — treat as boundary only if not "1. " mid-list? OK as boundary.
+    }
+  }
+  return true;
+}
+
+const TRAILING_CLAUSE_RE = /,\s*(?:which|that|but|and)\b/gi;
+
+/**
+ * (A) Clause bounds for a match: sentence enders (not in paths/e.g./i.e./etc./
+ * numbers) and trailing ", which|that|but|and …" tails.
+ */
+function clauseBoundsForMatch(text, matchStart, matchEnd) {
+  const s = String(text);
+  let start = 0;
+  for (let i = matchStart - 1; i >= 0; i -= 1) {
+    if (isSentenceBoundaryAt(s, i)) {
+      start = i + 1;
+      break;
+    }
+  }
+  // If a trailing-clause marker sits before the match, the match lives in that tail.
+  TRAILING_CLAUSE_RE.lastIndex = 0;
+  let m;
+  let lastTrail = -1;
+  const before = s.slice(0, matchStart);
+  while ((m = TRAILING_CLAUSE_RE.exec(before)) !== null) {
+    let blocked = false;
+    for (let i = m.index; i < matchStart; i += 1) {
+      if (isSentenceBoundaryAt(s, i)) {
+        blocked = true;
+        break;
+      }
+    }
+    if (!blocked) lastTrail = m.index;
+  }
+  if (lastTrail >= 0) start = lastTrail;
+
+  let end = s.length;
+  for (let i = matchEnd; i < s.length; i += 1) {
+    if (isSentenceBoundaryAt(s, i)) {
+      end = i;
+      break;
+    }
+  }
+  // Truncate at a trailing-clause marker that starts AFTER the match
+  // (so ", which are not …" does not belong to the match clause).
+  const from = s.slice(matchEnd);
+  const trailAfter = from.match(/,\s*(?:which|that|but|and)\b/i);
+  if (trailAfter && trailAfter.index != null) {
+    const abs = matchEnd + trailAfter.index;
+    if (abs < end) end = abs;
+  }
+  return { start, end, clause: s.slice(start, end) };
+}
+
+const NEGATION_BEFORE_RE =
+  /\b(?:never|unlike|instead\s+of|rather\s+than|do\s+not|does\s+not|did\s+not|don't|doesn't|didn't|is\s+not|are\s+not|isn't|aren't|not)\b/i;
+
+/**
+ * (A) Negation extinguishes a match only in the same clause, when it precedes
+ * the object or immediately follows as "X is/are not …". Parenthetical /
+ * trailing ", which are not …" tails are other clauses and do not extinguish.
+ */
+function isMatchNegated(text, matchStart, matchLength) {
+  const len = matchLength == null ? 0 : matchLength;
+  const matchEnd = matchStart + Math.max(len, 0);
+  const { clause, start } = clauseBoundsForMatch(text, matchStart, matchEnd);
+  const localStart = matchStart - start;
+  const localEnd = matchEnd - start;
+  const before = clause.slice(0, localStart);
+  const after = clause.slice(localEnd);
+
+  if (NEGATION_BEFORE_RE.test(before)) return true;
+  // "X is not …" / "X are not …" / "X isn't …" immediately after the object
+  if (/^\s+(?:is|are|was|were)\s+not\b/i.test(after)) return true;
+  if (/^\s+(?:isn't|aren't|wasn't|weren't)\b/i.test(after)) return true;
+  // "X not the …" short form right after a path/token
+  if (/^\s+not\s+(?:the|a|an)\b/i.test(after)) return true;
   return false;
 }
 
-function ruleMatchesText(rule, text) {
+/** Prefer isMatchNegated with a real match length; this estimates a token run. */
+function isNegatedPathContext(text, index) {
+  const m = String(text).slice(index).match(/^[^\s,;]+/);
+  return isMatchNegated(text, index, m ? m[0].length : 0);
+}
+
+function findRuleMatches(rule, text) {
   const hay = rule.normalizePaths ? normalizePathProse(text) : text;
+  const out = [];
   if (rule.re) {
     const flags = rule.re.flags.includes('g') ? rule.re.flags : `${rule.re.flags}g`;
     const re = new RegExp(rule.re.source, flags);
     let match;
-    let found = false;
     while ((match = re.exec(hay)) !== null) {
-      if (rule.skipIfNegated && isNegatedPathContext(hay, match.index)) {
-        if (match[0].length === 0) break;
-        continue;
-      }
-      found = true;
-      break;
+      out.push({ index: match.index, length: match[0].length, text: match[0], hay });
+      if (match[0].length === 0) break;
     }
-    return found;
+    return out;
   }
   if (rule.substring) {
-    const idx = hay.indexOf(rule.substring);
-    if (idx < 0) return false;
-    if (rule.skipIfNegated && isNegatedPathContext(hay, idx)) return false;
+    const needle = rule.normalizePaths ? normalizePathProse(rule.substring) : rule.substring;
+    let from = 0;
+    while (from <= hay.length) {
+      const idx = hay.indexOf(needle, from);
+      if (idx < 0) break;
+      out.push({ index: idx, length: needle.length, text: needle, hay });
+      from = idx + Math.max(needle.length, 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * Allow spans on a line: each occurrence of an allow substring covers at most
+ * one forbid match (consumed when used).
+ */
+function collectAllowSpans(line, fileAllows) {
+  const spans = [];
+  for (const entry of fileAllows || []) {
+    const sub = entry.substring;
+    if (!sub) continue;
+    let from = 0;
+    while (from <= line.length) {
+      const idx = line.indexOf(sub, from);
+      if (idx < 0) break;
+      spans.push({
+        start: idx,
+        end: idx + sub.length,
+        entry,
+        used: false,
+      });
+      from = idx + Math.max(sub.length, 1);
+    }
+  }
+  // Prefer longer spans first so the documented phrase wins over a short token.
+  spans.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
+  return spans;
+}
+
+/**
+ * A forbid match is covered when it lies entirely inside an allow substring
+ * occurrence. One occurrence may cover multiple overlapping forbid rules on
+ * the same line (e.g. "Reload Window" + "Developer: Reload"), but still only
+ * counts once toward allow.count. A short allow token cannot cover a match on
+ * another line where that full phrase does not appear.
+ */
+function coverMatchWithAllow(match, allowSpans, coverCounts) {
+  for (const span of allowSpans) {
+    if (match.index >= span.start && match.index + match.length <= span.end) {
+      if (!span.used) {
+        span.used = true;
+        if (coverCounts && span.entry) {
+          const key = `${span.entry.file}::${span.entry.substring}`;
+          coverCounts.set(key, (coverCounts.get(key) || 0) + 1);
+        }
+      }
+      return span;
+    }
+  }
+  return null;
+}
+
+/**
+ * True when rule matches text with at least one uncovered forbid hit.
+ * Shared allowSpans/coverCounts let overlapping forbid rules on one line share
+ * a single allow occurrence.
+ */
+function ruleMatchesText(rule, text, fileAllows, coverCounts, sharedAllowSpans) {
+  const matches = findRuleMatches(rule, text);
+  if (matches.length === 0) return false;
+  const haystack = rule.normalizePaths ? normalizePathProse(text) : text;
+  const allowSpans = sharedAllowSpans || collectAllowSpans(haystack, fileAllows);
+  for (const match of matches) {
+    // skipIfNegated defaults to on for path/prose facts; explicit false disables.
+    const applyNegation = rule.skipIfNegated !== false;
+    if (applyNegation && isMatchNegated(match.hay, match.index, match.length)) {
+      continue;
+    }
+    if (coverMatchWithAllow(match, allowSpans, coverCounts)) continue;
     return true;
   }
   return false;
@@ -709,19 +912,14 @@ function lineLooksLikeRemoteClientsIntro(line) {
   return /\bremote(?:\s+MCP)?\s+clients?\b/i.test(norm);
 }
 
-function proseDeniesRemoteClient(text) {
-  const t = String(text);
-  return /\b(?:is\s+not|isn'?t|are\s+not|aren'?t|unlike|rather\s+than|not\s+a)\b/i.test(t)
-    || /\(\s*not\s+remote\s*\)/i.test(t)
-    || /\b(?:starts|launches)\s+the\s+process\b/i.test(t);
-}
-
 function sectionIntroIsNonRemoteClients(introNorm) {
   const t = String(introNorm);
-  if (proseDeniesRemoteClient(t)) return true;
+  // Unlike / local-stdio intros are not remote-client listings (clause-level).
+  if (/\bunlike\b/i.test(t) && /\bremote\b/i.test(t)) return true;
   if (/\blocal\b/i.test(t) && /\bstdio\b/i.test(t)) return true;
   if (/\blocal(?:\s+MCP)?\s+clients?\b/i.test(t)) return true;
   if (/\bthese\s+are\s+local\b/i.test(t)) return true;
+  if (/\brather\s+than\b/i.test(t) && /\bremote\b/i.test(t)) return true;
   return false;
 }
 
@@ -729,27 +927,46 @@ function tableHeaderIsHostOrServer(cell) {
   return /^(?:host|hosts|server|servers)\b/i.test(String(cell).trim());
 }
 
+const URL_TRANSPORT_RE =
+  /\bvia\s+(?:SSE|Streamable\s+HTTP|HTTPS?|URL)\b|\bStreamable\s+HTTP\b|\bSSE\b|\bURL\s+transport\b/i;
+
+function stripClientAnnotations(text) {
+  return String(text)
+    .replace(/\bGrok Build\b/ig, '')
+    .replace(/\([^)]{0,64}\)/g, '')
+    .replace(URL_TRANSPORT_RE, '')
+    .replace(/\bvia\b/gi, '')
+    .replace(/^[-–—:,;.]+/, '')
+    .trim();
+}
+
 /**
  * Extract client name tokens from a list item / table cell / comma enumeration.
  * Only those tokens count as "listed clients" — not prose mentions of Grok Build.
- * A client cell/item is the product name itself (optional short mark), not a
- * sentence about the host starting a process.
+ * Transport marks (via SSE / Streamable HTTP / URL) still count as a client row.
+ * Explicit "(not remote)" means the item is not listed as a remote client.
+ * Trailing ", which are not …" does not extinguish (clause-level negation).
  */
 function extractListedClientTokens(itemText) {
-  // Only Grok Build is illegal as a listed remote MCP client (it is the host).
-  // Cursor/Windsurf/etc. under "Remote MCP clients for Grok Build" are legitimate.
   const t = String(itemText).replace(/`/g, '').trim();
-  if (!t || proseDeniesRemoteClient(t)) return [];
+  if (!t) return [];
   if (!/\bGrok Build\b/i.test(t)) return [];
-  // Bare / short client listing: name plus optional short parenthetical.
-  const remainder = t
-    .replace(/\bGrok Build\b/ig, '')
-    .replace(/\([^)]{0,48}\)/g, '')
-    .replace(/^[-–—:,;.]+/, '')
-    .trim();
-  if (remainder.length === 0) return ['Grok Build'];
-  // Allow a very short annotation (e.g. "beta"); reject sentence leftovers.
-  if (remainder.length <= 16 && !/\b(?:starts|launches|process|remote)\b/i.test(remainder)) {
+  // Explicit mark: this bullet is not a remote client.
+  if (/\(\s*not\s+remote\s*\)/i.test(t)) return [];
+
+  const idx = t.search(/\bGrok Build\b/i);
+  if (idx >= 0 && isMatchNegated(t, idx, 'Grok Build'.length)) return [];
+
+  const hasUrlTransport = URL_TRANSPORT_RE.test(t);
+  // Host-process prose without a URL transport is not a client listing.
+  if (/\b(?:starts|launches)\s+the\s+process\b/i.test(t) && !hasUrlTransport) {
+    return [];
+  }
+
+  const remainder = stripClientAnnotations(t);
+  if (remainder.length === 0 || hasUrlTransport) return ['Grok Build'];
+  // Short leftover annotation (beta, etc.) still counts.
+  if (remainder.length <= 40 && !/\b(?:starts|launches)\s+the\s+process\b/i.test(remainder)) {
     return ['Grok Build'];
   }
   return [];
@@ -757,12 +974,16 @@ function extractListedClientTokens(itemText) {
 
 function parseCommaClientList(textAfterColon) {
   const raw = String(textAfterColon).replace(/`/g, '');
-  if (proseDeniesRemoteClient(raw)) return [];
-  const parts = raw.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
+  // Drop trailing relative clause before splitting clients
+  // ("… Windsurf, which are not local processes").
+  const main = raw.split(/,\s*(?:which|that|but)\b/i)[0];
+  const parts = main.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
   const out = [];
   for (const part of parts) {
-    if (proseDeniesRemoteClient(part)) continue;
-    if (/\bGrok Build\b/i.test(part)) out.push('Grok Build');
+    if (!/\bGrok Build\b/i.test(part)) continue;
+    const idx = part.search(/\bGrok Build\b/i);
+    if (idx >= 0 && isMatchNegated(part, idx, 'Grok Build'.length)) continue;
+    out.push('Grok Build');
   }
   return out;
 }
@@ -863,26 +1084,56 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
   return hits;
 }
 
-const SESSION_DATA_PATH_RE = /^~\/\.cursor\/ecc\/session-data\/?/;
+const SESSION_DATA_PATH_RE = /^~\/\.cursor\/ecc\/session-data\/?/i;
 
 function immediatePathValue(raw) {
   let v = String(raw).trim();
-  v = v.replace(/^`/, '').replace(/`\s*$/, '').trim();
+  v = v.replace(/^[`*_]+/, '').replace(/[`*_]+$/, '').trim();
   // Stop at sentence end so trailing prose is not part of the value
-  const cut = v.search(/[.;](?:\s|$)/);
-  if (cut >= 0) v = v.slice(0, cut).trim();
+  for (let i = 0; i < v.length; i += 1) {
+    if (isSentenceBoundaryAt(v, i)) {
+      v = v.slice(0, i).trim();
+      break;
+    }
+  }
   return v;
 }
 
 function valueIsSessionDataHome(raw) {
-  return SESSION_DATA_PATH_RE.test(immediatePathValue(raw));
+  return SESSION_DATA_PATH_RE.test(immediatePathValue(normalizePathProse(raw)));
 }
 
-const DATA_HOME_LABEL_RE = /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)/i;
+/**
+ * True when raw claims session-data is the data home (path present and not
+ * clause-negated: "… is not the home").
+ */
+function valueClaimsSessionDataAsHome(raw) {
+  const norm = normalizePathProse(raw);
+  if (!valueIsSessionDataHome(norm)) return false;
+  const folded = normalizePathProseFold(norm);
+  const m = folded.match(/~\/\.cursor\/ecc\/session-data\/?/);
+  if (!m) return false;
+  // Map match index back to norm via case-folded search on norm lowercased
+  const idx = folded.indexOf(m[0]);
+  if (idx < 0) return false;
+  if (isMatchNegated(folded, idx, m[0].length)) return false;
+  return true;
+}
 
-/** Label at line start: optional The/Default/Agent, then data home|directory. */
+// Labels: "(default )? (agent )? data home" OR "agent data directory".
+// "session data directory/folder" is NOT a data-home label.
+const DATA_HOME_LABEL_RE =
+  /(?:default\s+)?(?:agent\s+)?data\s+home\b|(?:default\s+)?agent\s+data\s+directory\b/i;
+
+/** Label at line start: optional The/Default/Agent + data home, or Agent data directory. */
 const DATA_HOME_LABEL_COLON_RE =
-  /^(?:\*\*)?(?:The\s+)?(?:Default\s+)?(?:Agent\s+)?data\s+(?:home|directory)(?:\*\*)?\s*:\s*(.*)$/i;
+  /^(?:\*\*)?(?:The\s+)?(?:Default\s+)?(?:Agent\s+)?data\s+home(?:\*\*)?\s*:\s*(.*)$|^(?:\*\*)?(?:The\s+)?(?:Default\s+)?Agent\s+data\s+directory(?:\*\*)?\s*:\s*(.*)$/i;
+
+const DATA_HOME_IS_RE =
+  /(?:default\s+)?(?:agent\s+)?data\s+home\s+is(?!\s+not\b)\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s+is(?!\s+not\b)\s*(.*)$/i;
+
+const DATA_HOME_EQ_RE =
+  /(?:default\s+)?(?:agent\s+)?data\s+home\s*=\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s*=\s*(.*)$/i;
 
 function nextNonEmptyNormalized(lines, fromIndex) {
   let j = fromIndex;
@@ -908,7 +1159,7 @@ function scanDataHomeMisclaims(lines) {
         return !(idx === 0 && c === '') && !(idx === arr.length - 1 && c === '');
       });
       for (let c = 0; c + 1 < cells.length; c += 1) {
-        if (DATA_HOME_LABEL_RE.test(cells[c]) && valueIsSessionDataHome(cells[c + 1])) {
+        if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
           hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-table' });
         }
       }
@@ -917,7 +1168,7 @@ function scanDataHomeMisclaims(lines) {
     // Heading: value may be after ":" on the same line, or the next non-empty line
     if (markdownHeadingLevel(trimmed) > 0 && DATA_HOME_LABEL_RE.test(trimmed)) {
       const colonTail = trimmed.match(/:\s*(.+)$/);
-      if (colonTail && valueIsSessionDataHome(colonTail[1])) {
+      if (colonTail && valueClaimsSessionDataAsHome(colonTail[1])) {
         hits.push({
           line: i + 1,
           text: lines[i].trim().slice(0, 200),
@@ -925,7 +1176,7 @@ function scanDataHomeMisclaims(lines) {
         });
       } else {
         const next = nextNonEmptyNormalized(lines, i + 1);
-        if (next.value && valueIsSessionDataHome(next.value)) {
+        if (next.value && valueClaimsSessionDataAsHome(next.value)) {
           hits.push({
             line: i + 1,
             text: lines[i].trim().slice(0, 200),
@@ -936,41 +1187,35 @@ function scanDataHomeMisclaims(lines) {
     }
 
     // The/Default/Agent data home: path (same line or next non-empty)
-    // Skip pure headings already handled above when the only signal is heading+next.
     const labelColon = trimmed.match(DATA_HOME_LABEL_COLON_RE);
     if (labelColon && markdownHeadingLevel(trimmed) === 0) {
-      let val = (labelColon[1] || '').trim();
+      let val = (labelColon[1] || labelColon[2] || '').trim();
       if (!val) {
         val = nextNonEmptyNormalized(lines, i + 1).value;
       }
-      if (valueIsSessionDataHome(val)) {
+      if (valueClaimsSessionDataAsHome(val)) {
         hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-label' });
       }
     }
 
-    // … data home/directory is <value>   (value immediate; not "is ~/.cursor/ecc. … session-data")
-    const isForm = trimmed.match(
-      /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)\s+is(?!\s+not\b)\s*(.*)$/i
-    );
+    const isForm = trimmed.match(DATA_HOME_IS_RE);
     if (isForm) {
-      let val = (isForm[1] || '').trim();
+      let val = (isForm[1] || isForm[2] || '').trim();
       if (!val) {
         val = nextNonEmptyNormalized(lines, i + 1).value;
       }
-      if (valueIsSessionDataHome(val)) {
+      if (valueClaimsSessionDataAsHome(val)) {
         hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-is' });
       }
     }
 
-    const eqForm = trimmed.match(
-      /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)\s*=\s*(.*)$/i
-    );
+    const eqForm = trimmed.match(DATA_HOME_EQ_RE);
     if (eqForm) {
-      let val = (eqForm[1] || '').trim();
+      let val = (eqForm[1] || eqForm[2] || '').trim();
       if (!val) {
         val = nextNonEmptyNormalized(lines, i + 1).value;
       }
-      if (valueIsSessionDataHome(val)) {
+      if (valueClaimsSessionDataAsHome(val)) {
         hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-eq' });
       }
     }
@@ -1080,13 +1325,15 @@ function scanFactHits(fact, textByRel) {
     list.push(entry);
     allowByFile.set(entry.file, list);
   }
+  // file::substring → number of forbid matches covered by that allow
+  const allowCoverCounts = new Map();
 
   let scopedFiles = 0;
   for (const [rel, file] of textByRel) {
     if (file.text == null) continue;
     if (!matchScope(rel, fact.scope)) continue;
     scopedFiles += 1;
-    const fileAllows = allowByFile.get(rel) || [];
+    const fileAllows = (allowByFile.get(rel) || []).map((e) => ({ ...e, file: rel }));
     const lines = file.lines;
 
     // mcp-transport: section scanner (list/table/comma enum only)
@@ -1135,26 +1382,33 @@ function scanFactHits(fact, textByRel) {
       if (fact.id === 'data-home') return;
       if (fact.id === 'mcp-transport') return;
 
-      const residual = stripAllowlisted(line, fileAllows.map(a => ({ contains: a.substring })));
+      // Frontmatter forbid lines: strip YAML comments before matching values.
+      let scanLine = line;
+      if (fact.id === 'subagent-frontmatter') {
+        scanLine = line.replace(/\s+#.*$/, '');
+      }
+
+      // One allow occurrence covers at most one forbid match across rules on this line.
+      let lineAllowSpans = null;
       for (const rule of fact.forbidCompiled || []) {
         const window = rule.window != null ? rule.window : 0;
-        let matched = false;
+        let text = scanLine;
         if (window > 0 || rule.kind === 'block') {
-          const slice = [residual];
+          const slice = [scanLine];
           for (let w = 1; w <= (window || 6); w += 1) {
             if (index + w < lines.length) {
-              slice.push(stripAllowlisted(
-                lines[index + w],
-                fileAllows.map(a => ({ contains: a.substring }))
-              ));
+              let extra = lines[index + w];
+              if (fact.id === 'subagent-frontmatter') {
+                extra = extra.replace(/\s+#.*$/, '');
+              }
+              slice.push(extra);
             }
           }
-          const joined = slice.join('\n');
-          matched = ruleMatchesText(rule, joined);
-        } else {
-          matched = ruleMatchesText(rule, residual);
+          text = slice.join('\n');
         }
-        if (matched) {
+        const hay = rule.normalizePaths ? normalizePathProse(text) : text;
+        if (!lineAllowSpans) lineAllowSpans = collectAllowSpans(hay, fileAllows);
+        if (ruleMatchesText(rule, text, fileAllows, allowCoverCounts, lineAllowSpans)) {
           hits.push({
             file: rel,
             line: index + 1,
@@ -1199,7 +1453,7 @@ function scanFactHits(fact, textByRel) {
           }
           text = slice.join('\n');
         }
-        if (ruleMatchesText(rule, text)) found += 1;
+        if (ruleMatchesText(rule, text, [], null)) found += 1;
       });
     }
     if (found < min) {
@@ -1215,12 +1469,14 @@ function scanFactHits(fact, textByRel) {
 
   // Dedupe identical file:line
   const seen = new Set();
-  return hits.filter((h) => {
+  const deduped = hits.filter((h) => {
     const key = `${h.file}:${h.line}:${h.rule || ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+  deduped.allowCoverCounts = allowCoverCounts;
+  return deduped;
 }
 
 function scanUnknownAgentFrontmatterKeys(text, rel) {
@@ -1267,11 +1523,18 @@ function stripUiObserverPhrases(line) {
     .replace(/\bObx\b/g, '')
     .replace(/\bConsumerWidget\b/g, '')
     .replace(/`Observer`/g, '');
-  // Bare Observer only as a comma-list peer of Flutter/GetX widgets
-  // (Builder, Consumer, Observer, Obx, …). A working-observer claim on the
-  // same line as "Consumer" still counts.
+  // Bare Observer only as a list element among Flutter/GetX widgets:
+  // comma / and / or on both sides, or before ")" / end-of-string.
+  // Do NOT strip when followed by is/are running|active|enabled|on
+  // ("… Observer is running in production" still counts).
   if (/\b(?:Builder|Consumer|Watch|GetBuilder|Selector)\b/.test(s)) {
-    s = s.replace(/,\s*Observer\b|\bObserver\s*,/g, (m) => (m.startsWith(',') ? ',' : ''));
+    const notClaim = '(?!\\s+(?:is|are)\\s+(?:running|active|enabled|on)\\b)';
+    s = s.replace(new RegExp(`,\\s*Observer\\b${notClaim}`, 'g'), ',');
+    s = s.replace(new RegExp(`\\bObserver\\s*,${notClaim}`, 'g'), '');
+    s = s.replace(new RegExp(`\\b(?:and|or)\\s+Observer\\b${notClaim}`, 'gi'), '');
+    s = s.replace(new RegExp(`\\bObserver\\s+(?:and|or)\\b${notClaim}`, 'gi'), '');
+    s = s.replace(new RegExp(`\\bObserver\\b(?=\\s*\\))${notClaim}`, 'g'), '');
+    s = s.replace(new RegExp(`\\bObserver\\b(?=\\s*$)${notClaim}`, 'g'), '');
   }
   return s;
 }
@@ -1546,9 +1809,13 @@ function runBundleFacts(options = {}) {
     const allowProblems = [];
     const factResults = [];
     for (const fact of registry.facts) {
-      const allowIssues = checkAllowCounts(textByRel, fact.allow);
-      for (const issue of allowIssues) allowProblems.push({ factId: fact.id, ...issue });
       const hits = scanFactHits(fact, textByRel);
+      const allowIssues = checkAllowCounts(
+        textByRel,
+        fact.allow,
+        hits.allowCoverCounts || new Map()
+      );
+      for (const issue of allowIssues) allowProblems.push({ factId: fact.id, ...issue });
       // Empty-scope hits always fail the step (even observe/block)
       factResults.push({
         id: fact.id,
@@ -1767,6 +2034,7 @@ module.exports = {
   hasReDoSRisk,
   probeRegexReDoS,
   normalizePathProse,
+  normalizePathProseFold,
   checkAllowCounts,
   checkFrozenEntry,
   sha256Hex,
@@ -1779,6 +2047,10 @@ module.exports = {
   scanBrokenRulesGlobs,
   scanUnknownAgentFrontmatterKeys,
   isNegatedPathContext,
+  isMatchNegated,
+  clauseBoundsForMatch,
+  isSentenceBoundaryAt,
+  ALLOW_EXTRA_CONTEXT_MIN,
   stripBom,
   failSummary,
 };
