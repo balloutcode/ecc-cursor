@@ -23,6 +23,8 @@ Canonical stretch-guard cases for `bundle-facts.json` (loaded registry).
 
 - `expect`: `"hit"` in `bad/`, `"0"` in `good/`
 - `line` (optional): at least one hit must report this physical line
+- `lines` (optional): exact set of hit lines (order-insensitive)
+- `file` (optional): bundle-relative path (e.g. allow-file `README.md`)
 - `source`: originating review/test name
 
 Runner: `facts corpus: bad hits / good stays 0` in `tests/cursor-plugin/facts.test.js`.

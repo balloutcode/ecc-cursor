@@ -730,6 +730,34 @@
       "line": 2,
       "source": "review#10 LOW",
       "text": "Restart Grok Build, or run Developer: Reload Window.\nThen Developer: Reload Window.\n"
+    },
+    {
+      "id": "r11-low-fence-reload-allow-readme",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "file": "README.md",
+      "line": 3,
+      "lines": [3],
+      "source": "review#11 LOW",
+      "text": "```text\nRestart Grok Build, or run Developer: Reload Window\nThen Developer: Reload Window.\n```\n"
+    },
+    {
+      "id": "r11-low-fence-reload-no-allow",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "line": 3,
+      "lines": [2, 3],
+      "source": "review#11 LOW",
+      "text": "```text\nRestart Grok Build, or run Developer: Reload Window\nThen Developer: Reload Window.\n```\n"
+    },
+    {
+      "id": "r11-low-fence-plugin-local-dir",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "line": 3,
+      "lines": [3],
+      "source": "review#11 LOW",
+      "text": "```bash\necho hello\ninstall to ~/.cursor/plugins/ecc-cursor\n```\n"
     }
   ]
 }

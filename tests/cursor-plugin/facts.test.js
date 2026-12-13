@@ -1603,7 +1603,9 @@ function runTests() {
         const bucket = c.expect === 'hit' ? 'corpus-bad' : 'corpus-good';
         const safeId = String(c.id).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 140);
         let rel;
-        if (c.fact === 'rules-globs') {
+        if (typeof c.file === 'string' && c.file) {
+          rel = c.file;
+        } else if (c.fact === 'rules-globs') {
           rel = `rules/${bucket}-${safeId}.mdc`;
         } else if (c.fact === 'subagent-frontmatter') {
           rel = `agents/${bucket}-${safeId}.md`;
@@ -1638,6 +1640,20 @@ function runTests() {
               source: c.source,
               text: c.text.slice(0, 120),
             });
+          }
+          if (Array.isArray(c.lines)) {
+            const got = [...new Set(hits.map((h) => h.line))].sort((a, b) => a - b);
+            const want = [...c.lines].sort((a, b) => a - b);
+            if (JSON.stringify(got) !== JSON.stringify(want)) {
+              mismatches.push({
+                id: c.id,
+                fact: c.fact,
+                expect: `hit lines ${want.join(',')}`,
+                got,
+                source: c.source,
+                text: c.text.slice(0, 120),
+              });
+            }
           }
         } else if (hits.length > 0) {
           mismatches.push({

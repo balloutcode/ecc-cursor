@@ -2109,7 +2109,9 @@ function lineForForbidMatch(unit, match) {
   // Absolute offset: sentence units are relative to unit.startOffset; never
   // indexOf(match.text) — a second identical forbid token would inherit the
   // first (often allow-covered) line.
-  if (unit.isTableCell) return unit.startLine;
+  // Fence body units are already one physical line (startLine = fence+1+i);
+  // match.index is in-line, but offsetToLine is fence-block-relative.
+  if (unit.isTableCell || unit.isFenceLine) return unit.startLine;
   if (unit.isSentence && typeof unit.startOffset === 'number') {
     return block.offsetToLine(unit.startOffset + match.index);
   }
