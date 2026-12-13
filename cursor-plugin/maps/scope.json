@@ -40,14 +40,20 @@
       "cursor-plugin/maps/module-target-overrides.json",
       "cursor-plugin/maps/bundle-facts.json",
       "cursor-plugin/maps/review-ledger.json",
+      "cursor-plugin/maps/verify-baseline.json",
+      "cursor-plugin/maps/phases/current.json",
+      "cursor-plugin/maps/phases/harness.json",
       "docs/cursor-plugin/AGENT-RULES.md",
       "scripts/lib/cursor-plugin/scope.js",
       "scripts/cursor-plugin/scope-guard.js",
       "tests/cursor-plugin/scope-guard.test.js"
+    ],
+    "guardPrefixes": [
+      "cursor-plugin/maps/phases/"
     ]
   },
   "phases": {
-    "comment": "Named profiles only narrow core. Empty until verify.js --phase ships.",
+    "comment": "Inline profiles optional; canonical phase profiles live in cursor-plugin/maps/phases/<id>.json and are loaded by verify.js --phase.",
     "profiles": {}
   }
 }

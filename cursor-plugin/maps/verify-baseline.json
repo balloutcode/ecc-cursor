@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "comment": "Mechanical expectations for node scripts/cursor-plugin/verify.js. Update deliberately after upstream merge or intentional bundle/audit shifts; this file is a scope guard.",
+  "bundle": {
+    "rules": 99,
+    "agents": 72,
+    "skills": 308,
+    "commands": 107,
+    "hooks": 0,
+    "scripts": 41,
+    "files": 928
+  },
+  "audit": {
+    "repo": {
+      "score": 78,
+      "max": 80,
+      "knownFailures": [
+        {
+          "id": "tool-command-parity",
+          "reason": "upstream"
+        }
+      ]
+    },
+    "consumer": {
+      "score": 0,
+      "max": 39
+    }
+  }
+}

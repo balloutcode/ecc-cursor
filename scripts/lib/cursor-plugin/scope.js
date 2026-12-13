@@ -34,6 +34,7 @@ function loadScope(scopePath = DEFAULT_SCOPE_PATH) {
     deniedPaths: new Set((core.deniedPaths || []).map(normalizeRepoPath)),
     deniedPrefixes: [...(core.deniedPrefixes || [])].map(normalizeRoot),
     guardFiles: new Set((core.guardFiles || []).map(normalizeRepoPath)),
+    guardPrefixes: [...(core.guardPrefixes || [])].map(normalizeRoot),
     phases: raw.phases || { profiles: {} },
     raw,
   };
@@ -67,26 +68,31 @@ function isAllowed(filePath, scope) {
 }
 
 function isGuardFile(filePath, scope) {
-  return scope.guardFiles.has(normalizeRepoPath(filePath));
+  const p = normalizeRepoPath(filePath);
+  if (scope.guardFiles.has(p)) return true;
+  const prefixes = scope.guardPrefixes || [];
+  for (const prefix of prefixes) {
+    if (underRoot(p, prefix)) return true;
+  }
+  return false;
 }
 
 /**
- * Resolve a phase profile over core. Profile may only narrow.
- * Throws if the profile would enlarge the writable surface.
+ * Apply a narrowing profile object over core scope.
+ * Profile may only narrow. Throws if it would enlarge the writable surface.
  */
-function resolveScope(scope, phaseName = null) {
-  if (!phaseName) return scope;
-  const profile = (scope.phases && scope.phases.profiles && scope.phases.profiles[phaseName]) || null;
-  if (!profile) {
-    throw new Error(`Unknown phase profile: ${phaseName}`);
+function applyScopeNarrowing(scope, profile, phaseName = null) {
+  if (!profile || Object.keys(profile).length === 0) {
+    return phaseName ? { ...scope, phase: phaseName } : scope;
   }
 
+  const label = phaseName || 'phase';
   const narrowedRoots = profile.allowedRoots
     ? profile.allowedRoots.map(normalizeRoot)
     : scope.allowedRoots;
   for (const root of narrowedRoots) {
     if (!scope.allowedRoots.some(coreRoot => underRoot(root.slice(0, -1), coreRoot) || root === coreRoot)) {
-      throw new Error(`Phase "${phaseName}" enlarges allowedRoots with: ${root}`);
+      throw new Error(`Phase "${label}" enlarges allowedRoots with: ${root}`);
     }
   }
 
@@ -102,9 +108,15 @@ function resolveScope(scope, phaseName = null) {
   const guardFiles = new Set(scope.guardFiles);
   for (const p of profile.guardFiles || []) guardFiles.add(normalizeRepoPath(p));
 
+  const guardPrefixes = [...(scope.guardPrefixes || [])];
+  for (const p of profile.guardPrefixes || []) {
+    const n = normalizeRoot(p);
+    if (!guardPrefixes.includes(n)) guardPrefixes.push(n);
+  }
+
   // Removing a deny is enlargement — reject.
   if (profile.removeDeniedPaths || profile.removeDeniedPrefixes || profile.addAllowedRoots) {
-    throw new Error(`Phase "${phaseName}" must not remove denies or add roots`);
+    throw new Error(`Phase "${label}" must not remove denies or add roots`);
   }
 
   return {
@@ -113,8 +125,28 @@ function resolveScope(scope, phaseName = null) {
     deniedPaths,
     deniedPrefixes,
     guardFiles,
+    guardPrefixes,
     phase: phaseName,
   };
+}
+
+/**
+ * Resolve a phase profile over core. Profile may only narrow.
+ * Accepts a phase name (looked up in scope.phases.profiles) or a profile object
+ * with the same shape as an inline narrowing scope.
+ * Throws if the profile would enlarge the writable surface.
+ */
+function resolveScope(scope, phaseNameOrProfile = null) {
+  if (!phaseNameOrProfile) return scope;
+  if (typeof phaseNameOrProfile === 'object') {
+    return applyScopeNarrowing(scope, phaseNameOrProfile, phaseNameOrProfile.id || null);
+  }
+  const phaseName = phaseNameOrProfile;
+  const profile = (scope.phases && scope.phases.profiles && scope.phases.profiles[phaseName]) || null;
+  if (!profile) {
+    throw new Error(`Unknown phase profile: ${phaseName}`);
+  }
+  return applyScopeNarrowing(scope, profile, phaseName);
 }
 
 /**
@@ -221,6 +253,7 @@ module.exports = {
   normalizeRepoPath,
   loadScope,
   resolveScope,
+  applyScopeNarrowing,
   isDenied,
   isAllowed,
   isGuardFile,

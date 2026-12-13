@@ -29,8 +29,9 @@ Deferred (must remain untouched):
 2. Each finding has before/after quotes from the **built** bundle (or an
    explicit N/A if the phase must not change the bundle).
 3. No deferred item was “helpfully” fixed. No Claude-as-this-agent prose.
-4. Checks with numbers: build.js 0 warnings, validate.js, cursor-plugin tests,
-   check-links, harness:audit repo (= main baseline) + consumer 0/39, scope-guard.
+4. Checks: run `node scripts/cursor-plugin/verify.js --base {{BASE}}` and paste
+   the `## SUMMARY` block verbatim into the review.
+   **SUMMARY — отправная точка, а не потолок.**
 5. Bundle tree unchanged unless the phase intentionally ships a change.
 
 ## Output

@@ -29,7 +29,8 @@ Deferred (must still be open):
 1. `git diff {{BASE}}...{{HEAD}} --stat` — only the five allowed trees.
 2. `node scripts/cursor-plugin/scope-guard.js --base {{BASE}}` — green (guard
    files may be listed).
-3. Full check table from AGENT-RULES with numbers attached.
+3. Checks: `node scripts/cursor-plugin/verify.js --base {{BASE}}` — paste the
+   `## SUMMARY` block verbatim.
 4. Bundle identical to `{{BASE}}` when the phase requires a frozen bundle
    (ignore only `report.json` date noise if present and explained).
 5. Confirm deferred items remain deferred (phase 8 Customize/From GitHub;
