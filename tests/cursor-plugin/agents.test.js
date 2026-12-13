@@ -173,15 +173,20 @@ function runTests() {
     const docsLookup = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-docs-lookup.md'), 'utf8');
     assert.ok(docsLookup.includes('MCP tools required:'), 'docs-lookup: no MCP requirement');
     assert.ok(docsLookup.includes('`context7` MCP server'), 'docs-lookup: context7 not named');
-    assert.ok(docsLookup.includes('docs/cursor-plugin/MCP.md'), 'docs-lookup: MCP doc path missing');
+    assert.ok(docsLookup.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md'), 'docs-lookup: MCP doc URL missing');
+    assert.ok(!docsLookup.includes('`docs/cursor-plugin/MCP.md`'), 'docs-lookup: bundled-relative MCP doc path leaked');
     assert.ok(!/mcp__context7/.test(docsLookup), 'docs-lookup: raw mcp__ tool leaked');
     const ganEval = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-gan-evaluator.md'), 'utf8');
     assert.ok(ganEval.includes('`playwright` MCP server'), 'gan-evaluator: playwright not named');
-    assert.ok(ganEval.includes('docs/cursor-plugin/MCP.md'), 'gan-evaluator: MCP doc path missing');
+    assert.ok(ganEval.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md'), 'gan-evaluator: MCP doc URL missing');
+    assert.ok(!ganEval.includes('`docs/cursor-plugin/MCP.md`'), 'gan-evaluator: bundled-relative MCP doc path leaked');
     assert.ok(!/mcp__playwright/.test(ganEval), 'gan-evaluator: raw mcp__ tool leaked');
-    // Bash is rendered under its Cursor name
+    // Bash is rendered under its Grok Build name, without a source-tool gloss.
     const codeReviewer = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-code-reviewer.md'), 'utf8');
-    assert.ok(codeReviewer.includes('Shell (source `Bash`)'), 'code-reviewer: Bash not mapped to Shell');
+    const tools = codeReviewer.split('## Recommended tools')[1] || '';
+    assert.ok(tools.includes('Shell'), 'code-reviewer: Bash not mapped to Shell');
+    assert.ok(!tools.includes('source Claude'), 'code-reviewer tools section still names Claude');
+    assert.ok(!tools.includes('source `Bash`'), 'code-reviewer tools section still glosses the source tool');
   });
 
   // 5. agent-names.json: one entry per upstream agent, unique, in sync (drift)

@@ -30,7 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const T = require('./transforms');
 const R = require('./rules');
-const { neutralizeMcpRefs } = require('./tool-map');
+const { neutralizeMcpRefs, rewriteBashToolLine } = require('./tool-map');
 
 const FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
 const ARGUMENTS_REPLACEMENT = 'the text after the skill name';
@@ -161,17 +161,24 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
 
 /** Restate a Claude allowed-tools list with Cursor-equivalent tool names. */
 function restateAllowedTools(raw, kind) {
-  const mapped = raw
+  const mapped = String(raw)
+    .replace(/\bAskUserQuestion\b/g, '')
     .replace(/\bBash\b/g, 'Shell')
     .replace(/\bMultiEdit\b/g, 'Edit')
     .replace(/\bNotebookEdit\b/g, 'Edit');
+  const unique = [];
+  for (const part of mapped.split(',')) {
+    const tool = part.trim();
+    if (!tool || unique.includes(tool)) continue;
+    unique.push(tool);
+  }
   const noun = kind === 'command' ? 'command' : 'skill';
   return [
     '',
     '',
     '## Recommended tools',
     '',
-    `The source ${noun} declared an \`allowed-tools\` list (a Claude Code-only key that Cursor does not read). Treat it as guidance, not enforcement: ${mapped}.`,
+    `The source ${noun} declared an \`allowed-tools\` list (a key Grok Build does not read). Treat it as guidance, not enforcement: ${unique.join(', ')}.`,
     '',
   ].join('\n');
 }
@@ -191,19 +198,26 @@ function compilePathRules(pathMap, builtSkills) {
   }));
 }
 
-function applyPathRulesToLine(line, compiledRules) {
+function ruleReplacement(rule, code) {
+  if (code && typeof rule.codeReplace === 'string') return rule.codeReplace;
+  return rule.replace;
+}
+
+function applyPathRulesToLine(line, compiledRules, options = {}) {
+  const code = options.code === true;
   let out = line;
   let replacements = 0;
   for (const rule of compiledRules) {
+    const replacement = ruleReplacement(rule, code);
     if (rule.re) {
       rule.re.lastIndex = 0;
       out = out.replace(rule.re, (whole, ...groups) => {
         if (rule.builtSkillsOnly && !rule.builtSkills.has(groups[0])) return whole;
         replacements += 1;
-        return rule.replace.replace(/\$(\d)/g, (m, idx) => groups[Number(idx) - 1]);
+        return replacement.replace(/\$(\d)/g, (m, idx) => groups[Number(idx) - 1]);
       });
     } else {
-      const res = applyLiteral(out, rule.match, rule.replace);
+      const res = applyLiteral(out, rule.match, replacement);
       out = res.content;
       replacements += res.count;
     }
@@ -211,9 +225,107 @@ function applyPathRulesToLine(line, compiledRules) {
   return { out, replacements };
 }
 
+const SKILL_CODE_EXTS = new Set(['.sh', '.py', '.mjs', '.js', '.cjs', '.json']);
+
+/**
+ * Path-map rewrite for non-markdown skill files. `code: true` selects
+ * `codeReplace` (a concrete ~/.cursor/ecc path) instead of the prose
+ * `<ECC_AGENT_DATA_HOME>` placeholder, which shell and Python do not expand.
+ */
+function applyListedRewrites(content, rewrites) {
+  return (rewrites || []).reduce((out, rule) => {
+    if (!rule || !rule.match || !out.includes(rule.match)) return out;
+    if (rule.replaceEntireFile === true) return rule.replace;
+    return out.split(rule.match).join(rule.replace);
+  }, content);
+}
+
+/** Line-wise path rules. Fenced blocks use codeReplace. */
+function applyPathRulesToDocument(content, compiledRules) {
+  const lines = String(content).split('\n');
+  let inCode = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*```/.test(lines[i])) {
+      inCode = !inCode;
+      continue;
+    }
+    lines[i] = applyPathRulesToLine(lines[i], compiledRules, { code: inCode }).out;
+  }
+  return lines.join('\n');
+}
+
+/** Rules flagged marker:true. Safe to apply to bundled scripts after file rewrites. */
+function applyMarkedRules(content, compiledRules) {
+  const rules = (compiledRules || []).filter(rule => rule.marker === true);
+  if (!rules.length) return String(content);
+  return String(content).split('\n').map(line => applyPathRulesToLine(line, rules, { code: true }).out).join('\n');
+}
+
+function createSkillCodeRewriter({ pathMap, builtSkills }) {
+  const rules = compilePathRules(pathMap, builtSkills);
+  const allowlist = pathMap.claudeAllowlist || {};
+  const rewrites = pathMap.scriptRewrites || [];
+  return function rewriteSkillCode(content, ctx = {}) {
+    const skillName = ctx.skillName;
+    const rel = String(ctx.rel || '').split('\\').join('/');
+    const repoRel = rel ? `skills/${skillName}/${rel}` : '';
+    const fileRewrites = rewrites.filter(rule => rule.file === repoRel);
+    const lines = applyListedRewrites(String(content), fileRewrites).split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
+      lines[i] = rewriteBashToolLine(applyPathRulesToLine(lines[i], rules, { code: true }).out);
+    }
+    return T.stripClaudeModelPins(lines.join('\n'));
+  };
+}
+
+function isSkillCodeRel(rel) {
+  const ext = path.extname(rel).toLowerCase();
+  return SKILL_CODE_EXTS.has(ext);
+}
+
+// Word-bounded tool names. Spaced `| Edit |` is markdown table syntax.
+// Bare `|Token|Token|` is also treated as table cells (compact tables), not a
+// tool list. Backslash is never a tool-list separator (Windows paths like
+// Edit\Edit). Adjacent Edit|Edit / Edit/Edit still collapse via pairwise replace.
+const TOOL_TOKEN = String.raw`\`?\b(?:Edit|Write|Shell)\b\`?`;
+const TOOL_SEP = String.raw`(?:\/|,\s*|\s+or\s+)`;
+const TOOL_TOKEN_LIST_RE = new RegExp(
+  String.raw`${TOOL_TOKEN}(?:\s*${TOOL_SEP}\s*${TOOL_TOKEN})+`,
+  'g'
+);
+const TOOL_SEP_SPLIT_RE = /\s*(?:\/|,\s*|\s+or\s+)\s*/;
+
+/** Collapse duplicate Edit/Write/Shell tokens in a delimited list. */
+function collapseToolTokenList(text) {
+  return String(text).replace(TOOL_TOKEN_LIST_RE, (whole) => {
+    const parts = whole.split(TOOL_SEP_SPLIT_RE).map(part => part.trim()).filter(Boolean);
+    const seen = new Set();
+    const unique = [];
+    for (const part of parts) {
+      if (seen.has(part)) continue;
+      seen.add(part);
+      unique.push(part);
+    }
+    // No duplicates: keep the original punctuation (e.g. Edit/Write, Shell).
+    if (unique.length === parts.length) return whole;
+    const sepMatch = whole.match(/\s+or\s+/) || whole.match(/,\s*/) || whole.match(/\//);
+    const sep = sepMatch
+      ? (/or/.test(sepMatch[0])
+        ? ' or '
+        : sepMatch[0].includes(',')
+          ? ', '
+          : '/')
+      : '/';
+    return unique.join(sep);
+  });
+}
+
 function applyToolTokens(line) {
-  let out = line;
-  let replacements = 0;
+  const bashRewritten = rewriteBashToolLine(line);
+  let out = bashRewritten;
+  let replacements = line.split('Bash').length - bashRewritten.split('Bash').length;
+  if (replacements < 0) replacements = 0;
   out = out.replace(/\bTodoWrite\b/g, () => { replacements += 1; return 'the agent task list'; });
   out = out.replace(/\bNotebookEdit\b/g, () => { replacements += 1; return 'Edit'; });
   out = out.replace(/\bMultiEdit\b/g, () => { replacements += 1; return 'Edit'; });
@@ -221,16 +333,22 @@ function applyToolTokens(line) {
   let prev = null;
   while (prev !== out) {
     prev = out;
-    out = out.replace(/Edit([/\\|])Edit/g, 'Edit$1');
+    // Edit|Edit / Edit/Edit must become Edit, not Edit| or Edit/.
+    // Do not treat Edit\Edit as a tool list (Windows path fragment).
+    out = out.replace(/\bEdit([/|])Edit\b/g, 'Edit');
+    out = out.replace(/\bEdit,\s+or\s+Edit\b/g, 'Edit');
+    out = out.replace(/\bEdit\s+or\s+Edit\b/g, 'Edit');
+    out = out.replace(/\bEdit,\s+Edit\b/g, 'Edit');
+    out = collapseToolTokenList(out);
   }
   return { out, replacements };
 }
 
 function lineSkippedByAllowlist(allowlist, componentName, line) {
   const entry = allowlist && allowlist[componentName];
-  if (!entry) return false;
-  if (entry.patterns.includes('*')) return true;
-  return entry.patterns.some(pattern => line.includes(pattern));
+  if (!entry || !Array.isArray(entry.patterns)) return false;
+  // A "*" pattern is not a mask. It does not skip the rest of the file.
+  return entry.patterns.some(pattern => pattern && pattern !== '*' && line.includes(pattern));
 }
 
 /**
@@ -268,9 +386,17 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
       argumentsRewritten: 0,
     };
 
-    // 1. frontmatter
-    const parts = T.splitFrontmatter(content);
-    let body = parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content;
+    // 1. per-skill literal overrides on the whole file, including description
+    let source = content;
+    for (const ov of overridesBySkill.get(skillName) || []) {
+      const res = applyLiteral(source, ov.match, ov.replace);
+      source = res.content;
+      meta.overridesApplied += res.count;
+    }
+
+    // 2. frontmatter, then the same path rules as the body
+    const parts = T.splitFrontmatter(source);
+    let body = parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : source;
     let frontmatter = parts.frontmatter;
     let allowedTools = null;
     if (frontmatter !== null && frontmatter !== undefined) {
@@ -281,20 +407,27 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
       allowedTools = clean.allowedTools;
       meta.allowedToolsRestated = Boolean(allowedTools);
       meta.pathsAdded = skillPaths.length;
+      const fmLines = frontmatter.split('\n');
+      for (let i = 0; i < fmLines.length; i += 1) {
+        if (lineSkippedByAllowlist(allowlist, skillName, fmLines[i])) continue;
+        const rewritten = applyPathRulesToLine(fmLines[i], rules);
+        meta.pathRewrites += rewritten.replacements;
+        fmLines[i] = rewritten.out;
+      }
+      frontmatter = fmLines.join('\n');
     }
 
-    // 2. per-skill literal overrides (before the global rules)
-    for (const ov of overridesBySkill.get(skillName) || []) {
-      const res = applyLiteral(body, ov.match, ov.replace);
-      body = res.content;
-      meta.overridesApplied += res.count;
-    }
-
-    // 3. ordered path rules + tool tokens, line-wise with allowlist skips
+    // 3. ordered path rules + tool tokens, line-wise with allowlist skips.
+    // Fenced shell is executable: use the concrete Cursor path (codeReplace),
+    // not the prose <ECC_AGENT_DATA_HOME> placeholder, which bash treats as a redirect.
     const lines = body.split('\n');
+    let inCodeFence = false;
     for (let i = 0; i < lines.length; i += 1) {
+      const fenceLine = /^\s*```/.test(lines[i]);
+      if (fenceLine) inCodeFence = !inCodeFence;
       if (lineSkippedByAllowlist(allowlist, skillName, lines[i])) continue;
-      const p = applyPathRulesToLine(lines[i], rules);
+      const inCode = inCodeFence && !fenceLine;
+      const p = applyPathRulesToLine(lines[i], rules, { code: inCode });
       const t = applyToolTokens(p.out);
       meta.pathRewrites += p.replacements;
       meta.toolTokens += t.replacements;
@@ -344,7 +477,14 @@ module.exports = {
   applyLiteral,
   compilePathRules,
   applyPathRulesToLine,
+  applyPathRulesToDocument,
+  applyMarkedRules,
+  collapseToolTokenList,
   applyToolTokens,
+  rewriteBashToolLine,
   lineSkippedByAllowlist,
   createSkillTransform,
+  createSkillCodeRewriter,
+  isSkillCodeRel,
+  SKILL_CODE_EXTS,
 };

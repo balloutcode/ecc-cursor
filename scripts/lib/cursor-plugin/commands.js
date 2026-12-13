@@ -218,7 +218,7 @@ function rewriteSessionStore(content) {
     next = next.replace('Create `~/.claude/session-data/', 'Create `$SESSION_DIR/');
     next = next.replace(
       '- Use the canonical global session store: `~/.claude/session-data/`',
-      '- Session files live in `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`.'
+      '- Session files live in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default).'
     );
   }
   if (isResume) {
@@ -234,7 +234,7 @@ function rewriteSessionStore(content) {
   if (isSave) {
     next = next.replace(
       "Create the canonical sessions folder in the user's Claude home directory:",
-      'Create `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`:'
+      'Create the sessions directory `session-data` inside the agent data home (`~/.cursor/ecc` by default; sessions path `~/.cursor/ecc/session-data/`):'
     );
   }
   next = next.split('~/.claude/session-data').join('~/.cursor/ecc/session-data');
@@ -250,12 +250,12 @@ function rewriteSessionsCommand(content) {
   let next = content.split(
     '- Sessions are stored as markdown files in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    '- Sessions are stored as markdown files in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`.'
+    '- Sessions are stored as markdown files in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default), with legacy reads from `~/.cursor/ecc/sessions/`.'
   );
   next = next.split(
     'stored in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    'stored in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`'
+    'stored in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default), with legacy reads from `~/.cursor/ecc/sessions/`'
   );
   next = next.split(
     '- Aliases are stored in `~/.claude/session-aliases.json`'
@@ -280,17 +280,17 @@ function rewriteUnshippedCommandScripts(content) {
     next = replaceFenceContaining(
       next,
       'scripts/auto-update.js',
-      'This plugin does not run the multi-platform installer. The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.'
+      'This plugin does not run the multi-platform installer. The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.'
     );
     next = next.split('`install-apply.js`').join('the platform installer');
     next = next.split('Pull the latest ECC repo changes and reinstall the current managed targets.')
-      .join('The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.');
+      .join('The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.');
     next = next.split([
       '- This command uses the recorded install-state request and reruns the platform installer after pulling the latest repo changes.',
       '- Reinstall is intentional: it handles upstream renames and deletions that `repair.js` cannot safely reconstruct from stale operations alone.',
       '- Use `--dry-run` first if you want to see the reconstructed reinstall plan before mutating anything.',
     ].join('\n')).join([
-      '- The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.',
+      '- The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.',
       '- This plugin does not reinstall other harness targets and does not run an installer dry-run.',
     ].join('\n'));
   }
@@ -331,12 +331,15 @@ function rewriteUnshippedCommandScripts(content) {
 
 function rewriteCostReportProse(content) {
   if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
-  const explained = 'costs.jsonl inside the agent data home from resolveAgentDataHome() (`ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc` when `CURSOR_VERSION` or `CURSOR_PROJECT_DIR` is set, otherwise `CLAUDE_CONFIG_DIR` or `~/.claude`)';
+  const pathText = '`~/.cursor/ecc/metrics/costs.jsonl`';
+  const note = 'The file appears after `stop:cost-tracker` is registered in phase 6. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`.';
   return content
     .split('to\n`~/.claude/metrics/costs.jsonl`.')
-    .join(`to ${explained}.`)
+    .join(`to ${pathText}.\n${note}`)
     .split('Check that `~/.claude/metrics/costs.jsonl` exists.')
-    .join(`Check that ${explained} exists.`);
+    .join(`Check that ${pathText} exists. ${note}`)
+    .split('Enable the stop:cost-tracker hook and finish a session first.')
+    .join('The cost log is not written until phase 6.');
 }
 
 const ARGV_NOTE = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';

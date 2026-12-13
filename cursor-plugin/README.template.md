@@ -1,30 +1,32 @@
 # ecc-cursor
 
-ECC (Everything Claude Code) as a native Cursor plugin: agents, skills,
-commands, rules, hooks and memory workflows, built from the upstream ECC
-sources by the fork's builder. This package is generated — do not edit it
+ECC as a native Grok Build plugin: agents, skills,
+commands, rules, and memory workflows, built from the upstream ECC
+sources by the fork's builder. Hooks land in phase 6 and are not active
+in this build. This package is generated — do not edit it
 directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Contents
 
-- 121 rules (language and common coding standards)
-- 72 agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
-- 322 skills (workflow and domain knowledge)
-- 110 commands (98 upstream + 12 legacy shims pointing at canonical skills)
+- {{RULES_COUNT}} rules (language and common coding standards)
+- {{AGENTS_COUNT}} agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
+- {{SKILLS_COUNT}} skills (workflow and domain knowledge)
+- {{COMMANDS_TOTAL}} commands ({{COMMANDS_UPSTREAM}} upstream + {{COMMANDS_OVERRIDES}} legacy shims pointing at canonical skills)
 - Runtime scripts required by the components above (require-closure)
 
 ## Install
 
-- Local development: from a checkout of the fork, run the install-local
-  Node program (documented in docs/cursor-plugin/VERIFY.md), then fully quit
-  and reopen Cursor. That program is a fork tool; it is not part of the
-  installed plugin.
+- Local development: from a clone of the ecc-cursor fork, run the install-local
+  Node program (documented in
+  https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md),
+  then Restart Grok Build, or run Developer: Reload Window. That program is a fork tool; it is not
+  part of the installed plugin.
 - From GitHub (release branch): Customize -> Plugins -> From GitHub Repository
   -> `https://github.com/balloutcode/ecc-cursor` (phase 8).
 
 ## Requirements
 
-- Node.js >= 18 in PATH (hooks are executed through node; no bash on Windows).
+- Node.js >= 18 in PATH (plugin runtime scripts run through node; no bash on Windows).
 
 ## License
 

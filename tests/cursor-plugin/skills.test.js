@@ -14,6 +14,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -25,7 +26,8 @@ const R = require('../../scripts/lib/cursor-plugin/rules');
 const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
-const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
+const { checkLinks, unresolvedRelativeLinks, missingCommandPaths } = require('../../scripts/cursor-plugin/check-links');
+const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 function runNode(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -47,6 +49,21 @@ function test(name, fn) {
     console.log(`    Error: ${err.message}`);
     return false;
   }
+}
+
+function walkText(root) {
+  const out = [];
+  const walk = d => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name === '__pycache__' || e.name === 'node_modules') continue;
+        walk(full);
+      } else if (e.isFile() && !e.name.endsWith('.pyc')) out.push(full);
+    }
+  };
+  if (fs.existsSync(root)) walk(root);
+  return out;
 }
 
 function walkMd(root) {
@@ -102,13 +119,14 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 322 upstream skills, 68 lang skills with paths, 23 path rules, 17 allowlisted', () => {
-    assert.strictEqual(report.skills.total, 322);
-    assert.strictEqual(report.counts.skills, 325); // 322 + 3 context skills
+  t('report.skills: 305 upstream skills, 68 lang skills with paths, 53 path rules, 2 allowlisted', () => {
+    assert.strictEqual(report.skills.total, 305);
+    assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 23);
-    assert.strictEqual(report.skills.allowlisted.length, 17);
+    assert.strictEqual(report.skills.pathMapRules, 53);
+    assert.strictEqual(report.skills.allowlisted.length, 2);
+    assert.deepStrictEqual([...report.skills.allowlisted].sort(), ['continuous-learning-v2', 'token-card']);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
     assert.ok(report.skills.agentRefsRenamed > 0, 'no agent refs renamed');
@@ -120,7 +138,7 @@ function runTests() {
     .filter(d => d.isDirectory()).map(d => d.name);
 
   t('every built skill: SKILL.md with name == folder and description', () => {
-    assert.strictEqual(builtSkillDirs.length, 325);
+    assert.strictEqual(builtSkillDirs.length, 308);
     for (const name of builtSkillDirs) {
       const file = path.join(builtSkillsRoot, name, 'SKILL.md');
       assert.ok(fs.existsSync(file), `SKILL.md missing for ${name}`);
@@ -161,13 +179,16 @@ function runTests() {
   t('0 .claude/ outside the path-map allowlist', () => {
     const allowlist = S.loadPathMap(REPO_ROOT).claudeAllowlist;
     for (const name of builtSkillDirs) {
-      for (const file of walkMd(path.join(builtSkillsRoot, name))) {
+      for (const file of walkText(path.join(builtSkillsRoot, name))) {
         const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
         lines.forEach((line, i) => {
-          if (!line.includes('.claude/')) return;
+          if (!lineHasMarker(line)) return;
           const entry = allowlist[name];
-          const ok = entry && (entry.patterns.includes('*') || entry.patterns.some(p => line.includes(p)));
-          assert.ok(ok, `.claude/ outside allowlist: ${name}/${path.basename(file)}:${i + 1}: ${line.trim().slice(0, 100)}`);
+          assert.ok(!entry || !entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
+          const patterns = entry && entry.patterns ? entry.patterns : [];
+          const residual = stripAllowlisted(line, patterns.filter(p => p && p !== '*').map(contains => ({ contains })));
+          const rel = path.relative(path.join(builtSkillsRoot, name), file);
+          assert.ok(!lineHasMarker(residual), `.claude outside allowlist: ${name}/${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
         });
       }
     }
@@ -176,16 +197,51 @@ function runTests() {
   t('allowlist drift guard: allowlisted content still present in the build', () => {
     const allowlist = S.loadPathMap(REPO_ROOT).claudeAllowlist;
     for (const [name, entry] of Object.entries(allowlist)) {
-      const file = path.join(builtSkillsRoot, name, 'SKILL.md');
-      assert.ok(fs.existsSync(file), `allowlisted skill not in build: ${name}`);
-      const content = fs.readFileSync(file, 'utf8');
-      if (entry.patterns.includes('*')) {
-        assert.ok(content.includes('.claude/'), `allowlist stale for ${name}: no .claude/ left (drop the entry)`);
-      } else {
-        for (const p of entry.patterns) {
-          assert.ok(content.includes(p), `allowlist stale for ${name}: '${p}' not found`);
-        }
+      const skillDir = path.join(builtSkillsRoot, name);
+      assert.ok(fs.existsSync(path.join(skillDir, 'SKILL.md')), `allowlisted skill not in build: ${name}`);
+      const content = walkText(skillDir).map(file => fs.readFileSync(file, 'utf8')).join('\n');
+      assert.ok(!entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
+      for (const p of entry.patterns) {
+        assert.ok(content.includes(p), `allowlist stale for ${name}: '${p}' not found`);
       }
+    }
+  });
+
+  t('executable stocktake blocks use ~/.cursor/ecc; prose may keep the placeholder', () => {
+    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['continuous-learning', 'skill-stocktake']));
+    const learned = S.applyPathRulesToLine('LEARNED_SKILLS_PATH="${HOME}/.claude/skills/learned"', rules, { code: true });
+    assert.strictEqual(learned.out, 'LEARNED_SKILLS_PATH="${HOME}/.cursor/ecc/skills/learned"');
+    const tilde = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules, { code: true });
+    assert.strictEqual(tilde.out, 'save ~/.cursor/ecc/skills/learned/');
+    const prose = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules);
+    assert.strictEqual(prose.out, 'save <ECC_AGENT_DATA_HOME>/skills/learned/');
+    const stock = fs.readFileSync(path.join(builtSkillsRoot, 'skill-stocktake', 'SKILL.md'), 'utf8');
+    assert.ok(stock.includes('~/.cursor/ecc/skills/skill-stocktake/results.json'), 'executable results cache was not retargeted');
+    const executable = stock.split('\n').filter(line => /bash |RESULTS_JSON=|<<< /.test(line));
+    for (const line of executable) {
+      assert.ok(!line.includes('<ECC_AGENT_DATA_HOME>'), `angle brackets in executable stocktake line: ${line.trim().slice(0, 140)}`);
+    }
+  });
+
+  t('bare ECC_PLUGIN_ROOT shell forms get the three-tier resolver', () => {
+    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['my-skill']));
+    const full = T.PLUGIN_ROOT_SHELL_RESOLVER;
+    const cases = [
+      ['bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh', `bash ${full}/skills/x/scripts/a.sh`],
+      ['"$ECC_PLUGIN_ROOT"/commands \\', `"${full}"/commands \\`],
+      ['echo ${ECC_PLUGIN_ROOT}', `echo ${full}`],
+      [`node "${full}/scripts/x.js"`, `node "${full}/scripts/x.js"`],
+      [
+        'process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT',
+        'process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT',
+      ],
+      [
+        'node "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js"',
+        `node "${full}/scripts/x.js"`,
+      ],
+    ];
+    for (const [input, expected] of cases) {
+      assert.strictEqual(S.applyPathRulesToLine(input, rules).out, expected, input);
     }
   });
 
@@ -212,13 +268,17 @@ function runTests() {
   // 6. per-skill overrides
   t('every skill override fires on the source and lands in the build', () => {
     const pathMap = S.loadPathMap(REPO_ROOT);
+    const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
     for (const [skill, overrides] of Object.entries(pathMap.skillOverrides)) {
       const srcDir = path.join(REPO_ROOT, 'skills', skill);
       const srcFiles = walkMd(srcDir);
       for (const ov of overrides) {
         const srcHit = srcFiles.find(file => fs.readFileSync(file, 'utf8').includes(ov.match));
         assert.ok(srcHit, `override ${ov.id}: match not found in source skills/${skill} (upstream drift)`);
+        if (exclusions.skills[skill]) continue;
         const rel = path.relative(srcDir, srcHit);
+        const repoRel = `skills/${skill}/${rel.split('\\').join('/')}`;
+        if (exclusions.files && exclusions.files[repoRel]) continue;
         const built = fs.readFileSync(path.join(builtSkillsRoot, skill, rel), 'utf8');
         assert.ok(!built.includes(ov.match), `override ${ov.id}: match survived in the build`);
         if (ov.replace) assert.ok(built.includes(ov.replace), `override ${ov.id}: replacement not in the build`);
@@ -259,7 +319,9 @@ function runTests() {
       const built = fs.readFileSync(path.join(builtSkillsRoot, name, 'SKILL.md'), 'utf8');
       assert.ok(!/^allowed-tools:/m.test(built), `${name} still has allowed-tools key`);
       assert.ok(built.includes('\n\n## Recommended tools\n'), `${name} missing Recommended tools paragraph`);
-      assert.ok(!/\bBash\b/.test(built.split('## Recommended tools')[1]), `${name} restatement still says Bash`);
+      const restated = built.split('## Recommended tools')[1];
+      assert.ok(!/\bBash\b/.test(restated), `${name} restatement still says Bash`);
+      assert.ok(!restated.includes('AskUserQuestion'), `${name} restatement still lists AskUserQuestion`);
     }
   });
 
@@ -274,11 +336,120 @@ function runTests() {
     }
   });
 
+  t('relative markdown links with ../ are resolved, including a missing target', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-links-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'here.md'), 'See [gone](../missing.md) and [ok](./here.md).\n```\n[example](../path/to/related-entry.md)\n```\n');
+      const missing = unresolvedRelativeLinks(fs.readFileSync(path.join(dir, 'here.md'), 'utf8'), path.join(dir, 'here.md'), dir);
+      assert.deepStrictEqual(missing.map(hit => hit.target), ['../missing.md']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  t('bare relative markdown links (name.md / dir/name.md) are checked; URLs skipped', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-links-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'sub'));
+      fs.writeFileSync(path.join(dir, 'here.md'), '');
+      fs.writeFileSync(path.join(dir, 'sub', 'ok.md'), '');
+      fs.writeFileSync(path.join(dir, 'doc.md'), [
+        'See [gone](missing.md) and [ok](here.md) and [sub](sub/ok.md).',
+        'Also [nested-miss](sub/gone.md#anchor) and [ext](https://example.com/missing.md).',
+        'Absolute [/abs](/tmp/nope.md) and [#hash](#only) stay unchecked.',
+      ].join('\n'));
+      const missing = unresolvedRelativeLinks(
+        fs.readFileSync(path.join(dir, 'doc.md'), 'utf8'),
+        path.join(dir, 'doc.md'),
+        dir
+      );
+      assert.deepStrictEqual(missing.map(hit => hit.target).sort(), ['missing.md', 'sub/gone.md']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  t('missingCommandPaths flags node, bash, and docker paths that are not in the tree', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cmd-paths-'));
+    try {
+      fs.mkdirSync(path.join(root, 'scripts', 'hooks'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'skills', 'demo', 'examples'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'scripts', 'present.js'), '');
+      fs.writeFileSync(path.join(root, 'skills', 'demo', 'examples', 'local.sh'), '');
+      const skill = path.join(root, 'skills', 'demo', 'SKILL.md');
+      fs.writeFileSync(skill, [
+        'node scripts/present.js',
+        'node scripts/missing.js',
+        'bash examples/local.sh',
+        'docker compose -f docker/plugin-setup/compose.yaml config --quiet',
+        'See docker/plugin-setup/compose.yaml in prose.',
+        'https://example.com/examples/not-a-command.js',
+        'node tests/scripts/missing.test.js',
+      ].join('\n'));
+      const js = path.join(root, 'scripts', 'eval-harness.js');
+      fs.writeFileSync(js, [
+        "const script = path.join(__dirname, '..', 'examples', 'eval-harness', 'run-example.js');",
+        "const resolved = path.resolve(__dirname, 'effect-fence.js');",
+        "const config = path.join('.cursor', 'ecc-agent-data.json');",
+        "const preload = path.join(__dirname, 'effect-fence.js');",
+        "const nested = path.join(__dirname, 'lib', 'helper.js');",
+        "const outputJson = path.join(__dirname, 'out.json');",
+        "const outputBundle = path.join(__dirname, 'dist', 'bundle.js');",
+        "const py = os.path.join(os.path.dirname(__file__), 'helper.py')",
+        "const pyAbs = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'abs-helper.py')",
+      ].join('\n'));
+      const nestedJs = path.join(root, 'scripts', 'hooks', 'nested.js');
+      fs.writeFileSync(nestedJs, "const parentLib = path.join(__dirname, '..', 'lib', 'x.js');\n");
+      const tokens = (file) => [...new Set(missingCommandPaths(fs.readFileSync(file, 'utf8'), file, root).map(hit => hit.token))].sort();
+      const skillHits = tokens(skill);
+      assert.deepStrictEqual(skillHits, ['docker/plugin-setup/compose.yaml', 'scripts/missing.js', 'tests/scripts/missing.test.js']);
+      const jsHits = tokens(js);
+      assert.deepStrictEqual(jsHits, [
+        'examples/eval-harness/run-example.js',
+        'scripts/abs-helper.py',
+        'scripts/effect-fence.js',
+        'scripts/helper.py',
+        'scripts/lib/helper.js',
+      ]);
+      assert.ok(!jsHits.includes('scripts/dist/bundle.js'), 'dist/bundle.js must not be flagged as a missing script');
+      assert.deepStrictEqual(tokens(nestedJs), ['scripts/lib/x.js']);
+      fs.writeFileSync(path.join(root, 'scripts', 'effect-fence.js'), '');
+      const present = tokens(js);
+      assert.deepStrictEqual(present, [
+        'examples/eval-harness/run-example.js',
+        'scripts/abs-helper.py',
+        'scripts/helper.py',
+        'scripts/lib/helper.js',
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  t('applyToolTokens collapses duplicate Edit/Write lists without hanging separators', () => {
+    const { applyToolTokens } = require('../../scripts/lib/cursor-plugin/skills');
+    assert.strictEqual(applyToolTokens('Edit|MultiEdit').out, 'Edit');
+    assert.strictEqual(applyToolTokens('"Edit|MultiEdit|Write"').out, '"Edit|Write"');
+    assert.strictEqual(applyToolTokens('Edit/Write/Edit/Write').out, 'Edit/Write');
+    assert.strictEqual(applyToolTokens('Edit/MultiEdit').out, 'Edit');
+    assert.strictEqual(applyToolTokens('Edit, MultiEdit, Write').out, 'Edit, Write');
+    assert.strictEqual(applyToolTokens('Edit or MultiEdit').out, 'Edit');
+    // Non-tool / table / no-duplicate cases must stay unchanged.
+    assert.strictEqual(applyToolTokens('Edit, Editor settings').out, 'Edit, Editor settings');
+    assert.strictEqual(applyToolTokens('| Edit | Write |').out, '| Edit | Write |');
+    assert.strictEqual(applyToolTokens('| Shell | Shell |').out, '| Shell | Shell |');
+    assert.strictEqual(applyToolTokens('|Shell|Shell|').out, '|Shell|Shell|');
+    assert.strictEqual(applyToolTokens('Edit\\Edit').out, 'Edit\\Edit');
+    assert.strictEqual(applyToolTokens('Edit/Write, Shell').out, 'Edit/Write, Shell');
+  });
+
   t('check-links: excluded skills no longer broken; baseline does not grow', () => {
     const { broken, total } = checkLinks();
     assert.ok(!broken.skills.has('dmux-workflows'), 'dmux-workflows still a broken target');
     assert.ok(!broken.skills.has('hermes-imports'), 'hermes-imports still a broken target');
-    assert.strictEqual(total, 0, `broken targets remain: ${total}`);
+    const linkHits = [...(broken.links ? broken.links.keys() : [])].join(' | ');
+    const commandHits = [...(broken.commandPaths ? broken.commandPaths.keys() : [])].join(' | ');
+    assert.strictEqual(total, 0, `broken targets remain: ${total} ${linkHits} ${commandHits}`);
   });
 
   t('every node script referenced from built skills resolves in the build (repo scripts/ or skill-local)', () => {

@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "comment": "Path entries: only continuous-learning-v2 reads of the legacy homunculus tree may keep a Claude path. Each entry is one bundle file, the exact substring, and how many times that substring occurs. Word entries: a bare or hyphenated Claude token is allowed only as an exact foreign id (another product, a legacy package name, or a third-party URL), with that substring and its count. A hyphen is not a general exception. Homunculus paths are not word entries.",
+  "entries": [
+    {
+      "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "contains": "~/.claude/homunculus/",
+      "count": 1,
+      "reason": "Docstring for the legacy-directory warning. The check reads the old homunculus tree so it can be migrated."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
+      "contains": "\".claude\"",
+      "count": 1,
+      "reason": "Path.home() / \".claude\" / \"homunculus\" opens the legacy tree. This is the migration read, not a Grok Build path."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "contains": "${HOME}/.claude/homunculus",
+      "count": 1,
+      "reason": "OLD path. The script's job is to read the legacy homunculus directory."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "contains": "${HOME}/.claude/settings.json",
+      "count": 1,
+      "reason": "Reads Claude settings only to find a CLV2_CONFIG value that still points at the old homunculus path."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "contains": "\\.claude/homunculus",
+      "count": 1,
+      "reason": "grep for the legacy homunculus path inside the old settings file."
+    },
+    {
+      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "contains": "~/.claude/settings.json still sets",
+      "count": 1,
+      "reason": "Advisory that the old settings file still points CLV2_CONFIG at the homunculus tree. The script does not edit it."
+    },
+    {
+      "path": "skills/continuous-learning-v2/SKILL.md",
+      "contains": "~/.claude/homunculus",
+      "count": 3,
+      "reason": "Documents the legacy global homunculus directory as a one-time migration source."
+    },
+    {
+      "path": "skills/token-card/SKILL.md",
+      "contains": "Claude Code (~/.claude*/projects/**/*.jsonl)",
+      "count": 2,
+      "reason": "Documents Token Card (@tokenchit/cli) foreign session-log sources. Not a plugin path."
+    }
+  ],
+  "words": [
+    {
+      "path": "skills/ecc-contribution-review/docs/WORKFLOW.md",
+      "contains": "Claude, Codex, and Grok Build",
+      "count": 1,
+      "reason": "The review contract names Claude as another harness, not the agent running this plugin."
+    },
+    {
+      "path": "skills/ecc-contribution-review/references/contribution-review-contract.md",
+      "contains": "Claude, Codex, and cursor (the Grok Build surface)",
+      "count": 1,
+      "reason": "Parity requirement uses harness id cursor; Grok Build is that surface. Claude is another product."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "Claude, Codex, and cursor (the Grok Build surface)",
+      "count": 1,
+      "reason": "Validation message keeps harness id cursor and names Grok Build as that surface."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "\"claude\"",
+      "count": 2,
+      "reason": "Harness id in the validator. Changing it would stop the script from recognizing that other product."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "\"claude\"",
+      "count": 1,
+      "reason": "Fixture harness id for the other product."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "claude,codex,cursor",
+      "count": 1,
+      "reason": "Fixture target list. The id is the other harness, not this agent."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "parity:claude",
+      "count": 1,
+      "reason": "Fixture evidence id for the other harness."
+    },
+    {
+      "path": "scripts/harness-audit.js",
+      "contains": "everything-claude-code",
+      "count": 9,
+      "reason": "Legacy package and plugin ids. The audit still recognizes older checkouts by that name."
+    },
+    {
+      "path": "scripts/lib/session-aliases.js",
+      "contains": "claude-settings-lock",
+      "count": 1,
+      "reason": "Module filename scripts/lib/install/claude-settings-lock.js. The require path is the file, not a product name."
+    },
+    {
+      "path": "skills/agent-eval/SKILL.md",
+      "contains": "claude-code",
+      "count": 2,
+      "reason": "Comparison-harness agent id in the sample command and the results table. It is another product, not this agent."
+    },
+    {
+      "path": "skills/benchmark-optimization-loop/references/sources.md",
+      "contains": "- [How we made claude.ai 3x faster in two weeks](https://claude.dev/blog/how-we-made-claude-ai-faster/)",
+      "count": 1,
+      "reason": "Citation of a third-party post. The hostname and the post slug are that site, not this agent."
+    },
+    {
+      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "contains": "everything-claude-code",
+      "count": 2,
+      "reason": "Fixture repo root name for the upstream repository identity check."
+    },
+    {
+      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "contains": "everything-claude-code",
+      "count": 3,
+      "reason": "Synthetic fixture names the upstream repository, not this agent."
+    },
+    {
+      "path": "skills/token-budget-advisor/SKILL.md",
+      "contains": "https://github.com/Xabilimon1/Token-Budget-Advisor-Claude-Code-",
+      "count": 1,
+      "reason": "Third-party repository URL. The link text does not call that project this agent."
+    }
+  ]
+}

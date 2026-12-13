@@ -83,16 +83,31 @@ function yamlQuote(value) {
  *   ](../common/<f>.md)      -> ](common-<f>.mdc)
  *   ](../<ns>/<f>.md)        -> ](<ns>-<f>.mdc)
  *   ](./<f>.md)              -> ](<ns>-<f>.mdc)   (same-namespace sibling)
+ *   ](<f>.md) / ](<f>.md#a)  -> ](<ns>-<f>.mdc[#a]) when <f>.md is a sibling
  *   ](../../skills/<rest>)   -> ](../skills/<rest>)  (plugin layout depth)
  *   `~/.claude/settings.json` -> `~/.cursor/ecc/setup.json` (hook config)
  *   `.claude/settings.json`   -> `.cursor/hooks.json` (project hook config)
  *   `~/.claude/agents/`       -> plugin agents directory
  *   ~/.claude/rules/ecc/<ns>/<f>.md -> <ns>-<f> rule name
+ *
+ * `siblingFiles` is the set of same-namespace rule basenames (e.g. testing.md).
+ * Bare ](name.md) links rewrite only when name.md is in that set; external
+ * URLs, absolute paths, anchors-only, and non-sibling targets are untouched.
  */
-function transformRuleBody(body, namespace) {
+function transformRuleBody(body, namespace, siblingFiles) {
+  const siblings = siblingFiles instanceof Set
+    ? siblingFiles
+    : new Set(siblingFiles || []);
+  const flatSibling = (file, hash) =>
+    `](${namespace}-${file.replace(/\.md$/, '.mdc')}${hash || ''})`;
   let out = body;
-  out = out.replace(/\]\(\.\.\/([\w-]+)\/([\w-]+\.md)\)/g, (m, ns, f) => `](${ns}-${f.replace(/\.md$/, '.mdc')})`);
-  out = out.replace(/\]\(\.\/([\w-]+\.md)\)/g, (m, f) => `](${namespace}-${f.replace(/\.md$/, '.mdc')})`);
+  out = out.replace(/\]\(\.\.\/([\w-]+)\/([\w-]+\.md)(#[^)\s]*)?\)/g, (m, ns, f, hash) =>
+    `](${ns}-${f.replace(/\.md$/, '.mdc')}${hash || ''})`);
+  out = out.replace(/\]\(\.\/([\w-]+\.md)(#[^)\s]*)?\)/g, (m, f, hash) => flatSibling(f, hash));
+  // Bare same-namespace sibling: ](name.md) or ](name.md#anchor). Whole-target
+  // match only — no scheme, slash, or ./../ prefix — so foreign URLs and paths stay.
+  out = out.replace(/\]\(([\w-]+\.md)(#[^)\s]*)?\)/g, (m, f, hash) =>
+    (siblings.has(f) ? flatSibling(f, hash) : m));
   out = out.replace(/\]\(\.\.\/\.\.\/skills\//g, '](../skills/');
   out = out.replace(/~\/\.claude\/settings\.json/g, '~/.cursor/ecc/setup.json');
   out = out.replace(/(?<!~\/)`?\.claude\/settings\.json`?/g, '`.cursor/hooks.json`');
@@ -112,7 +127,7 @@ function transformRuleBody(body, namespace) {
  * names) after the phase-2 link fixes. Bare agent references are renamed to
  * the plugin's ecc-* agents; the replacement count lands in meta.
  */
-function transformRule({ namespace, relFile, content, nativeContent, agentRefs }) {
+function transformRule({ namespace, relFile, content, nativeContent, agentRefs, siblingFiles }) {
   const applyAgentRefs = body => {
     if (!agentRefs) return { body, agentRefReplacements: 0, agentRefStructured: 0 };
     const r = agentRefs(body);
@@ -126,7 +141,11 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs }
   if (nativeContent !== null && nativeContent !== undefined) {
     const parts = T.splitFrontmatter(nativeContent);
     const frontmatter = parts.frontmatter || '';
-    const renamed = applyAgentRefs(transformRuleBody(parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeContent, namespace));
+    const renamed = applyAgentRefs(transformRuleBody(
+      parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeContent,
+      namespace,
+      siblingFiles
+    ));
     const alwaysApply = T.getFrontmatterField(frontmatter, 'alwaysApply') === 'true';
     return {
       content: `---\n${frontmatter}\n---\n${renamed.body}`,
@@ -143,7 +162,11 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs }
 
   const parts = T.splitFrontmatter(content);
   const globs = parsePathsList(parts.frontmatter);
-  const renamed = applyAgentRefs(transformRuleBody(parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content, namespace));
+  const renamed = applyAgentRefs(transformRuleBody(
+    parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content,
+    namespace,
+    siblingFiles
+  ));
   const h1 = extractH1(renamed.body);
   const description = h1 || `ECC ${namespace} rules (${relFile.replace(/\.md$/, '')})`;
   // PLAN.md section 2: alwaysApply true for the 10 common rules (as in

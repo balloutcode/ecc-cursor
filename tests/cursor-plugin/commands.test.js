@@ -19,11 +19,12 @@ const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
 const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
+const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 const COLLISIONS = [
   'ecc-guide', 'issue-review', 'marketing-campaign', 'orch-add-feature', 'orch-build-mvp',
   'orch-change-feature', 'orch-fix-defect', 'orch-refine-code', 'plan-canvas', 'security-scan',
-  'skill-host-compat', 'token-card',
+  'token-card',
 ];
 const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'orch-review', 'santa-loop'];
 const BODY_REPLACEMENTS = [...WRAPPER_COMMANDS, 'astra-review', 'auto-update', 'project-init'].sort();
@@ -243,16 +244,16 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 110 commands, 12 collisions, 12 shims, 10 replaced bodies, 15 argument hints', () => {
+  t('report: 107 commands, 11 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
     assert.strictEqual(report.phase, 5);
-    assert.strictEqual(report.counts.commands.total, 110);
-    assert.strictEqual(report.counts.commands.upstream, 98);
+    assert.strictEqual(report.counts.commands.total, 107);
+    assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.from), COLLISIONS);
     assert.deepStrictEqual(report.commands.collisions.map(c => c.to), COLLISIONS.map(name => `ecc-${name}`));
     assert.deepStrictEqual(report.commands.legacyShims, SHIMS);
     assert.deepStrictEqual(report.commands.bodiesReplaced, BODY_REPLACEMENTS);
-    assert.strictEqual(report.commands.argumentHintsFolded, 15);
+    assert.strictEqual(report.commands.argumentHintsFolded, 14);
     assert.ok(report.commands.argumentsRewritten > 0, 'no $ARGUMENTS rewrites');
     assert.ok(report.commands.pathRewrites > 0, 'no path rewrites');
     assert.ok(report.commands.agentRefsRenamed > 0, 'no agent refs');
@@ -313,10 +314,11 @@ function runTests() {
       const stem = base.startsWith('ecc-') && COLLISIONS.includes(base.slice(4)) ? base.slice(4) : base;
       const lines = fs.readFileSync(file, 'utf8').split(/\n/);
       lines.forEach((line, i) => {
-        if (!line.includes('.claude/')) return;
+        if (!lineHasMarker(line)) return;
         const entry = allowlist[stem];
-        const ok = entry && (entry.patterns.includes('*') || entry.patterns.some(p => line.includes(p)));
-        assert.ok(ok, `.claude/ outside command allowlist: ${base}:${i + 1}: ${line.trim().slice(0, 120)}`);
+        const patterns = entry && entry.patterns ? entry.patterns : [];
+        const residual = stripAllowlisted(line, patterns.filter(p => p && p !== '*').map(contains => ({ contains })));
+        assert.ok(!lineHasMarker(residual), `.claude outside command allowlist: ${base}:${i + 1}: ${line.trim().slice(0, 120)}`);
       });
     }
     for (const [stem, entry] of Object.entries(allowlist)) {
@@ -338,7 +340,10 @@ function runTests() {
       return candidates.find(candidate => fs.existsSync(path.join(OUT_ROOT, candidate))) || null;
     };
     for (const file of walkMd(commandsDir)) {
-      const shellVarRe = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+      const shellVarRe = new RegExp(
+        `(?:\\$(ECC_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+        'g'
+      );
       const concatRe = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
       const plainRe = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/g;
       const content = fs.readFileSync(file, 'utf8');
@@ -346,7 +351,9 @@ function runTests() {
       const note = (label, rel) => {
         if (!resolveBuilt(rel)) missing.push(`${label} ${rel} <- ${base}`);
       };
-      for (const matched of content.matchAll(shellVarRe)) note(`$${matched[1]}`, matched[2]);
+      for (const matched of content.matchAll(shellVarRe)) {
+        note(matched[1] ? `$${matched[1]}` : 'plugin-root', matched[2]);
+      }
       for (const matched of content.matchAll(concatRe)) note('require(_r)', matched[1]);
       for (const matched of content.matchAll(plainRe)) {
         let rel = matched[1];
@@ -422,8 +429,9 @@ function runTests() {
     const orchestrate = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'plan-orchestrate', 'SKILL.md'), 'utf8');
     const tdd = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'tdd-workflow', 'SKILL.md'), 'utf8');
     assert.ok(prompt.includes('ecc-planner, ecc-tdd-guide, ecc-code-reviewer'), 'prompt-optimizer table not rewritten');
-    assert.ok(!pipeline.includes('subagent_type="opensource-forker"'), 'bare subagent_type survived');
-    assert.ok(pipeline.includes('subagent_type="ecc-opensource-forker"'));
+    assert.ok(!pipeline.includes('subagent_type='), 'Agent(subagent_type=...) survived');
+    assert.ok(!pipeline.includes('Agent('), 'Agent() tool call survived');
+    assert.ok(pipeline.includes('ecc-opensource-forker'));
     assert.ok(brown.includes('ecc-planner (scope the row)'));
     assert.ok(orch.includes('ecc-security-reviewer'));
     assert.ok(orchestrate.includes('ecc-tdd-guide') && orchestrate.includes('ecc-python-reviewer'));
@@ -446,26 +454,25 @@ function runTests() {
       assert.ok(!text.includes(')")""'), `${name} instinct resolver has a doubled quote`);
     }
     const status = read('instinct-status');
-    assert.ok(status.includes('legacy `~/.claude/skills/continuous-learning-v2/`'), 'legacy skill warning was rewritten');
+    assert.ok(!status.includes('~/.claude/skills/continuous-learning-v2/'), 'legacy skill warning was kept');
     assert.ok(status.includes('`ECC_PLUGIN_ROOT`'), 'instinct-status prose still says CLAUDE_PLUGIN_ROOT');
     assert.ok(!status.includes('CLAUDE_PLUGIN_ROOT'), 'instinct-status still names CLAUDE_PLUGIN_ROOT');
-    assert.ok(status.includes('~/.local/share/ecc-homunculus/projects/'), 'instinct-status store was not aligned');
-    assert.ok(!status.includes('<ECC_AGENT_DATA_HOME>/homunculus'), 'instincts were sent to agent data home');
+    assert.ok(status.includes('~/.cursor/ecc/homunculus/projects/'), 'instinct-status store was not aligned');
+    assert.ok(!status.includes('~/.local/share/ecc-homunculus'), 'instinct-status still uses the XDG store');
+    assert.ok(!status.includes('<ECC_AGENT_DATA_HOME>/homunculus'), 'instincts used an unexplained placeholder');
     for (const name of ['evolve', 'instinct-import', 'promote', 'projects']) {
       const text = read(name);
-      assert.ok(text.includes('~/.local/share/ecc-homunculus'), `${name} homunculus path not aligned`);
-      assert.ok(!text.includes('~/.claude/homunculus') && !text.includes('<ECC_AGENT_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
+      assert.ok(text.includes('~/.cursor/ecc/homunculus'), `${name} homunculus path not aligned`);
+      assert.ok(!text.includes('~/.local/share/ecc-homunculus') && !text.includes('~/.claude/homunculus') && !text.includes('<ECC_AGENT_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
     }
     const learn = read('learn-eval');
     const created = read('skill-create');
     assert.ok(learn.includes('`.cursor/skills/<pattern-name>/SKILL.md` in current project'), 'learn-eval project skills path');
     assert.ok(created.includes('`.cursor/skills/`'), 'skill-create project root');
     assert.ok(!learn.includes('.ecc/skills/') && !created.includes('.ecc/skills/'), 'project skills became .ecc/skills');
-    const cost = read('cost-report');
-    assert.ok(cost.includes('resolveAgentDataHome'), 'cost-report snippet does not call resolveAgentDataHome');
-    assert.ok(cost.includes('/scripts/lib/agent-data-home'), 'cost-report snippet does not load the bundled resolver');
-    assert.ok(!cost.includes('".cursor","ecc"'), 'cost-report snippet still hardcodes the Cursor data directory');
-    assert.ok(!cost.includes('".claude"'), 'cost-report snippet still joins .claude');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'hooks', 'cost-tracker.js')), 'cost-tracker.js is excluded until phase 6');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', 'cost-tracking')), 'cost-tracking is excluded until phase 6');
     const quoted = /['"]\.claude['"]/;
     const slashCollision = /(?:^|[\s`"(])\/(?:plan-canvas|ecc-guide)(?![\w-])/m;
     for (const file of walkMd(commandsDir)) {
@@ -483,11 +490,13 @@ function runTests() {
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
     const pm = read('setup-pm');
-    assert.ok(pm.includes('**Project config**: `.claude/package-manager.json`'), 'project package-manager path was rewritten');
-    assert.ok(pm.includes('// .claude/package-manager.json'), 'project example was rewritten');
+    assert.ok(pm.includes('**Project config**: `.cursor/ecc/package-manager.json`'), 'project package-manager path was not retargeted');
+    assert.ok(pm.includes('// .cursor/ecc/package-manager.json'), 'project example was not retargeted');
+    assert.ok(!pm.includes('.claude/package-manager.json'), 'project package-manager path still says .claude/');
     assert.ok(!pm.includes('.ecc/package-manager.json'), 'project config became .ecc');
     assert.ok(pm.includes('~/.cursor/ecc/package-manager.json'), 'Cursor default global path missing');
-    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('CURSOR_PROJECT_DIR'), 'global resolution prose missing');
+    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('.cursor/ecc-agent-data.json') && pm.includes('~/.cursor/ecc'), 'global resolution prose missing');
+    assert.ok(!pm.includes('~/.claude') && !pm.includes('legacy config directory'), 'setup-pm still names a legacy directory');
     assert.ok(!pm.includes('<ECC_AGENT_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
     const astra = read('astra-review');
     assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
@@ -497,30 +506,33 @@ function runTests() {
     }
     assert.ok(!/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])/i.test(astra), 'astra still has a model pin');
     const init = read('project-init');
-    const loop = read('loop-status');
-    assert.ok(loop.includes('`~/.claude/projects/**`'), 'loop-status lost the projects path the script reads');
-    assert.ok(loop.includes('~/.claude/loops'), 'loop-status lost the loops path the script reads');
-    assert.ok(!loop.includes('<ECC_AGENT_DATA_HOME>'), 'loop-status rewrote a path the script does not read');
-    const cost = read('cost-report');
-    assert.ok(cost.includes('costs.jsonl inside the agent data home from resolveAgentDataHome()'), 'cost-report prose does not name the resolver');
-    assert.ok(cost.includes('CURSOR_VERSION') && cost.includes('~/.cursor/ecc') && cost.includes('~/.claude'), 'cost-report prose does not describe resolveAgentDataHome');
-    assert.ok(cost.includes('resolveAgentDataHome()'), 'cost-report snippet does not call the bundled resolver');
-    assert.ok(!cost.includes('<ECC_AGENT_DATA_HOME>'), 'cost-report prose still uses an angle-bracket path');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'loop-status.md')), 'loop-status should be excluded until a Grok Build transcript source exists');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'loop-status.js')), 'loop-status.js should not be seeded while the command is excluded');
+    const commandExclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')).commands;
+    assert.ok(Object.prototype.hasOwnProperty.call(commandExclusions, 'loop-status'), 'loop-status exclusion missing');
+    assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
+    assert.ok(!read('sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');
       if (!text.includes('<ECC_AGENT_DATA_HOME>')) continue;
       assert.ok(text.includes('process.env.ECC_AGENT_DATA_HOME') && text.includes('~/.cursor/ecc'), `${path.basename(file)} has an unexplained agent-data placeholder`);
     }
-    assert.ok(init.includes('.claude/settings.local.json'), 'project-init lost the Claude local settings file');
-    assert.ok(init.includes('.cursor/'), 'project-init lost .cursor/');
+    assert.ok(init.includes('.cursor/hooks.json'), 'project-init does not read .cursor/hooks.json');
+    assert.ok(init.includes('Third-Party Imports'), 'project-init does not name the third-party import switch');
+    assert.ok(init.includes('https://docs.grok.com/build/agents-window/reference/third-party-hooks'), 'project-init does not cite third-party hooks');
+    assert.ok(!init.includes('only a migration source'), 'project-init still calls settings.local.json migration-only');
+    assert.ok(!init.includes('Grok Build has no settings.local.json'), 'project-init still denies settings.local.json');
+    assert.ok(!init.includes('Grok Build settings.local.json'), 'project-init glued the product name onto settings.local.json');
+    assert.ok(!init.includes('.claude/'), 'project-init still names a .claude/ path');
     assert.ok(!init.includes('.ecc/settings.local.json'), 'project-init rewrote settings.local.json');
     assert.ok(!init.includes('exact dry-run command') && !init.includes('exact apply command'), 'project-init still asks for an installer command');
     for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target']) {
       assert.ok(!init.includes(banned), `project-init still contains ${banned}`);
     }
     const auto = read('auto-update');
-    assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Reload Window'), 'auto-update does not describe the Cursor update path');
+    assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Developer: Reload Window'), 'auto-update does not describe the Grok Build update path');
+    assert.ok(auto.includes('Grok Build') && !/\bThe Cursor plugin\b/.test(auto), 'auto-update still names Cursor as the product');
     assert.ok(!auto.includes('regenerate') && !auto.includes('install-state'), 'auto-update still regenerates install state');
     for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target', '--dry-run']) {
       assert.ok(!auto.includes(banned), `auto-update still contains ${banned}`);
@@ -530,10 +542,15 @@ function runTests() {
     assert.ok(save.includes("resolveAgentDataHome(),'session-data'"), 'save-session resolver missing');
     assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
     assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
+    assert.ok(save.includes('agent data home (`~/.cursor/ecc` by default'), 'save-session does not name ~/.cursor/ecc as the agent data home');
+    assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(save), 'save-session still calls session-data the agent data home');
     assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
     const sessions = read('sessions');
     assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
-    assert.ok(sessions.includes('session-data inside the agent data home'), 'sessions prose does not name the agent data home');
+    assert.ok(sessions.includes('agent data home (`~/.cursor/ecc` by default)'), 'sessions does not name ~/.cursor/ecc as the agent data home');
+    assert.ok(sessions.includes('sessions directory `~/.cursor/ecc/session-data/`'), 'sessions does not name the sessions directory');
+    assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(sessions), 'sessions still calls session-data the agent data home');
+    assert.ok(!/On Cursor the default/i.test(sessions), 'sessions still names Cursor as the product for the default path');
     assert.ok(sessions.includes('~/.cursor/ecc/session-data/'), 'sessions default session-data path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/session-aliases.json'), 'sessions alias path missing');
@@ -551,7 +568,7 @@ function runTests() {
   });
 
   t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
-    const names = ['instinct-status', 'skill-health', 'ecc-skill-host-compat'];
+    const names = ['instinct-status', 'skill-health'];
     for (const name of names) {
       const text = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
       assert.ok(!text.includes(')")""'), `${name} still has a doubled closing quote`);
@@ -626,6 +643,9 @@ function runTests() {
     assert.ok(review.includes('every non-empty diff'), 'orch-review gates security review on keywords');
     assert.ok(review.includes('never APPROVE'), 'orch-review can approve a review that did not finish');
     assert.ok(review.includes('one argv argument'), 'orch-review does not say how user text is passed');
+    assert.ok(review.includes('delegates to plugin subagents directly'), 'orch-review lost the direct-delegation sentence');
+    assert.ok(!review.includes('does not provide the Grok Build workflow runtime'), 'orch-review still denies Grok Build workflow runtime');
+    assert.ok(!review.includes('Claude Code workflow runtime'), 'orch-review still names Claude Code workflow runtime');
     const argvNote = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
     assert.ok(sessions.includes(argvNote), 'sessions does not warn against nesting arguments in shell quotes');
     assert.ok(fs.readFileSync(path.join(commandsDir, 'prp-implement.md'), 'utf8').includes(argvNote), 'prp-implement does not warn against nesting arguments in shell quotes');

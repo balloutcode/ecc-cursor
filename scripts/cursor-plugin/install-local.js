@@ -5,8 +5,8 @@
  * Installs the built ecc-cursor plugin for local development:
  * copies (never symlinks) build/cursor-plugin/ecc-cursor to
  * $USERPROFILE/.cursor/plugins/local/ecc-cursor, overwriting only that
- * folder. Requires node >= 18 in PATH (Cursor runs hooks through node).
- * After install: Developer: Reload Window in Cursor.
+ * folder. Requires node >= 18 in PATH (plugin runtime scripts run through node).
+ * After install: Restart Grok Build, or run Developer: Reload Window.
  */
 
 const fs = require('fs');
@@ -21,7 +21,7 @@ const DEST = path.join(os.homedir(), '.cursor', 'plugins', 'local', 'ecc-cursor'
 function checkNode() {
   const result = spawnSync('node', ['--version'], { encoding: 'utf8' });
   if (result.error) {
-    console.error('node not found in PATH. Hooks require node >= 18 in PATH.');
+    console.error('node not found in PATH. Plugin scripts require node >= 18 in PATH.');
     process.exit(1);
   }
   const major = parseInt(String(result.stdout).trim().replace(/^v/, '').split('.')[0], 10);
@@ -53,7 +53,7 @@ if (require.main === module) {
     return n;
   };
   console.log(`installed ecc-cursor -> ${DEST} (${countFiles(DEST)} files, copy)`);
-  console.log('next: in Cursor run "Developer: Reload Window", then check Customize -> Plugins.');
+  console.log('next: Restart Grok Build, or run Developer: Reload Window, then check Customize -> Plugins.');
 }
 
 module.exports = { DEST, SRC };

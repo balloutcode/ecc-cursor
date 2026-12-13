@@ -44,9 +44,14 @@ function agentModelInherit(content) {
   return `---\n${updated}\n---\n${parts.body.replace(/^\r?\n/, '')}`;
 }
 
-/** Drop Claude model pins (`model: opus`, `model: "fable"`, ...) from built text. */
+/** Drop Claude model pins (`model: opus`, `"model": "fable"`, `--model haiku`, `claude-sonnet-…`) from built text. */
 function stripClaudeModelPins(content) {
-  return content.replace(/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])["']?/gi, 'model: inherit');
+  let out = String(content);
+  out = out.replace(/\bmodel:\s*["']?(?:sonnet|opus|haiku|fable)(?![\w-])["']?/gi, 'model: inherit');
+  out = out.replace(/(["'])model\1\s*:\s*(["'])(?:sonnet|opus|haiku|fable)\2/gi, '$1model$1: $2inherit$2');
+  out = out.replace(/--model\s+(?:sonnet|opus|haiku|fable)(?![\w-])/gi, '--model inherit');
+  out = out.replace(/\bclaude-(?:sonnet|opus|haiku|fable)[a-z0-9-]*/gi, 'inherit');
+  return out;
 }
 
 function hasForbiddenModel(content) {
@@ -72,6 +77,18 @@ function toPosix(p) {
   return p.replace(/\\/g, '/');
 }
 
+/** Three-tier shell plugin-root resolver used in bundled markdown. */
+const PLUGIN_ROOT_SHELL_RESOLVER =
+  '${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}';
+
+/**
+ * Shell plugin-root forms that may appear in the bundle: the three-tier
+ * resolver, plus legacy bare `$ECC_PLUGIN_ROOT` / `${ECC_PLUGIN_ROOT}` so
+ * link and script-closure scanners still see pre-upgrade text.
+ */
+const PLUGIN_ROOT_SHELL_PATTERN =
+  String.raw`(?:\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/ecc-cursor\}\}|\$ECC_PLUGIN_ROOT|\$\{ECC_PLUGIN_ROOT\})`;
+
 module.exports = {
   identity,
   splitFrontmatter,
@@ -82,4 +99,6 @@ module.exports = {
   flattenRuleName,
   toPosix,
   FORBIDDEN_MODEL_PATTERN,
+  PLUGIN_ROOT_SHELL_RESOLVER,
+  PLUGIN_ROOT_SHELL_PATTERN,
 };
