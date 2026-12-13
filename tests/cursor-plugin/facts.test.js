@@ -32,6 +32,7 @@ const {
   segmentMarkdown,
   splitSentences,
   isHooksEnabledConditional,
+  KNOWN_MCP_CLIENT_NAMES,
   ALLOW_EXTRA_CONTEXT_MIN,
   AGENT_FRONTMATTER_ALLOW,
 } = require('../../scripts/lib/cursor-plugin/facts');
@@ -1577,6 +1578,92 @@ function runTests() {
     const patterns = (fact.forbid || []).map(r => r.pattern || '').join('\n');
     assert.ok(!/listing deadline/i.test(patterns), patterns);
     assert.strictEqual(fact.status, 'unverified');
+  });
+
+  check('facts corpus: bad hits / good stays 0 (loaded registry)', () => {
+    const corpusRoot = path.join(__dirname, 'fixtures', 'facts-corpus');
+    const meta = JSON.parse(fs.readFileSync(path.join(corpusRoot, 'meta.json'), 'utf8'));
+    const badDoc = JSON.parse(fs.readFileSync(path.join(corpusRoot, 'bad', 'cases.json'), 'utf8'));
+    const goodDoc = JSON.parse(fs.readFileSync(path.join(corpusRoot, 'good', 'cases.json'), 'utf8'));
+    const bad = badDoc.cases || [];
+    const good = goodDoc.cases || [];
+    assert.ok(bad.length >= 50, `expected substantial bad corpus, got ${bad.length}`);
+    assert.ok(good.length >= 30, `expected substantial good corpus, got ${good.length}`);
+    assert.ok(
+      Array.isArray(KNOWN_MCP_CLIENT_NAMES) && KNOWN_MCP_CLIENT_NAMES.includes('Cursor'),
+      'KNOWN_MCP_CLIENT_NAMES'
+    );
+    assert.deepStrictEqual(meta.knownMcpClients, [...KNOWN_MCP_CLIENT_NAMES]);
+
+    const mismatches = [];
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      const files = {};
+      for (const c of [...bad, ...good]) {
+        const bucket = c.expect === 'hit' ? 'corpus-bad' : 'corpus-good';
+        const safeId = String(c.id).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 140);
+        let rel;
+        if (c.fact === 'rules-globs') {
+          rel = `rules/${bucket}-${safeId}.mdc`;
+        } else if (c.fact === 'subagent-frontmatter') {
+          rel = `agents/${bucket}-${safeId}.md`;
+        } else {
+          rel = `${bucket}/${safeId}.md`;
+        }
+        files[rel] = c.text;
+        c._rel = rel;
+      }
+      writeBundle(dir, files);
+      const result = runReal(dir);
+      const checkCase = (c, wantHit) => {
+        const hits = factHits(result, c.fact).filter((h) => h.file === c._rel);
+        if (wantHit) {
+          if (hits.length === 0) {
+            mismatches.push({
+              id: c.id,
+              fact: c.fact,
+              expect: 'hit',
+              got: 0,
+              source: c.source,
+              text: c.text.slice(0, 120),
+            });
+            return;
+          }
+          if (c.line != null && !hits.some((h) => h.line === c.line)) {
+            mismatches.push({
+              id: c.id,
+              fact: c.fact,
+              expect: `hit line ${c.line}`,
+              got: hits.map((h) => h.line),
+              source: c.source,
+              text: c.text.slice(0, 120),
+            });
+          }
+        } else if (hits.length > 0) {
+          mismatches.push({
+            id: c.id,
+            fact: c.fact,
+            expect: '0',
+            got: hits.length,
+            lines: hits.map((h) => `${h.line}:${h.text.slice(0, 80)}`),
+            source: c.source,
+            text: c.text.slice(0, 120),
+          });
+        }
+      };
+      for (const c of bad) checkCase(c, true);
+      for (const c of good) checkCase(c, false);
+    });
+
+    if (mismatches.length > 0) {
+      const diff = mismatches.slice(0, 25).map((m) => {
+        const got = m.lines ? m.lines.join(' | ') : JSON.stringify(m.got);
+        return `- ${m.id} [${m.fact}] expect=${m.expect} got=${got} source=${m.source}\n  ${JSON.stringify(m.text)}`;
+      }).join('\n');
+      assert.fail(
+        `facts corpus mismatches: ${mismatches.length}/${bad.length + good.length}\n${diff}`
+      );
+    }
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

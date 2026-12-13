@@ -1181,11 +1181,32 @@ const CLIENT_ACTION_VERB_RE =
   /^(?:Restart|Open|Install|Configure|Run|Start|Stop|Enable|Disable|Use|Call|Invoke|Launch|Reload|Update|Remove|Delete|Create|Add|Write|Read|Copy|Paste|Click|Select)\b/i;
 
 /**
- * Instruction adverbs / extra verbs that are not client names even when
- * capitalized. Action verbs stay in CLIENT_ACTION_VERB_RE (one list).
+ * Known remote MCP client product names (not arbitrary Capitalized words).
+ * After an action verb, an enumeration counts only when another of these appears
+ * beside Grok Build — Settings / MCP / Terminal / Window do not.
+ * Longest-first for multi-word matches (Visual Studio Code before VS).
  */
-const CLIENT_LIST_CONTINUATION_RE =
-  /^(?:then|again|also|now|next|just|still|here|there|locally|instead|rather|please|once|before|after|when|soon|later|already|back|only|not|try|check|see|make|set|keep|let|get|look|wait|confirm|verify|ensure|follow|go|do)\b/i;
+const KNOWN_MCP_CLIENT_NAMES = Object.freeze([
+  'Visual Studio Code',
+  'Claude Desktop',
+  'Claude Code',
+  'Gemini CLI',
+  'JetBrains',
+  'Windsurf',
+  'Continue',
+  'VS Code',
+  'Copilot',
+  'Cursor',
+  'Codex',
+  'Cline',
+  'Goose',
+  'Zed',
+]);
+
+const KNOWN_MCP_CLIENT_NAME_RE = new RegExp(
+  `\\b(?:${KNOWN_MCP_CLIENT_NAMES.map((n) => n.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')).join('|')})\\b`,
+  'i'
+);
 
 /** Dash / colon annotations after a client name (like parentheses). */
 const CLIENT_NAME_ANNOTATION_RE =
@@ -1211,35 +1232,19 @@ function grokAnnotationDeniesRemote(text) {
   return CLIENT_NAME_ANNOTATION_RE.test(suffix) && annotationDeniesRemote(suffix);
 }
 
-function wordIsVerbOrAdverb(word) {
-  const w = String(word || '').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
-  if (!w) return false;
-  return CLIENT_ACTION_VERB_RE.test(w) || CLIENT_LIST_CONTINUATION_RE.test(w);
-}
-
 /**
- * A comma/and element looks like a client name when its head is capitalized
- * and is not a verb/adverb (Cursor, Windsurf, VS Code, Claude Desktop, Zed).
- * One leading action verb is skipped so "Use Cursor" still counts;
- * "reload the window" / "then check …" / "try again" do not.
+ * True when a comma/and element names a known MCP client (not Settings/MCP/Window).
+ * A leading action verb is stripped so "Use Cursor" still matches.
  */
-function partLooksLikeClientName(part) {
-  let s = String(part).replace(/[`*]/g, '').trim();
+function partContainsKnownClientName(part) {
+  let s = String(part).replace(/[`*_]/g, '').trim();
   s = s.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
   s = s.replace(/[.,;:!?]+$/g, '').trim();
   if (!s) return false;
-  let words = s.split(/\s+/);
-  if (words.length > 1 && CLIENT_ACTION_VERB_RE.test(words[0])) {
-    words = words.slice(1);
+  if (CLIENT_ACTION_VERB_RE.test(s)) {
+    s = s.replace(CLIENT_ACTION_VERB_RE, '').trim();
   }
-  while (words.length > 0 && /^(?:the|a|an)$/i.test(words[0])) {
-    words = words.slice(1);
-  }
-  if (words.length === 0) return false;
-  const first = words[0].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
-  if (!first || !/^[A-Z]/.test(first)) return false;
-  if (wordIsVerbOrAdverb(first)) return false;
-  return true;
+  return KNOWN_MCP_CLIENT_NAME_RE.test(s);
 }
 
 function splitClientEnumeration(text) {
@@ -1248,10 +1253,10 @@ function splitClientEnumeration(text) {
   return main.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
 }
 
-/** True when an element other than the Grok Build one looks like a client name. */
+/** True when an element other than the Grok Build one names a known MCP client. */
 function enumerationHasAnotherClientName(body) {
   return splitClientEnumeration(body).some((part) => (
-    !/\bGrok Build\b/i.test(part) && partLooksLikeClientName(part)
+    !/\bGrok Build\b/i.test(part) && partContainsKnownClientName(part)
   ));
 }
 
@@ -1285,7 +1290,7 @@ function extractListedClientTokens(itemText) {
     .replace(/\*\*/g, '')
     .trim();
 
-  // Comma / and: a leading action verb counts only with another client-like name.
+  // Comma / and: a leading action verb counts only with another known MCP client.
   if (/,|\band\b/i.test(body)) {
     if (CLIENT_ACTION_VERB_RE.test(body) && !enumerationHasAnotherClientName(body)) {
       return [];
@@ -1354,11 +1359,20 @@ function normalizeIntroProse(text) {
 /**
  * Affirming remote-clients intro on a sentence (not the whole block): heading,
  * paragraph, or list item that mentions remote clients without Unlike/negation.
+ * Subject claims ("Grok Build is a remote client") are hit targets under a
+ * section, not section openers — otherwise the body paragraph is scanned twice.
  */
 function sentenceIsRemoteClientsIntro(sentenceText) {
   const introNorm = normalizeIntroProse(sentenceText);
   if (!lineLooksLikeRemoteClientsIntro(introNorm)) return false;
   if (sectionIntroIsNonRemoteClients(introNorm)) return false;
+  const withoutHeading = introNorm.replace(/^\s*#+\s*/, '').replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/, '');
+  if (
+    /^Grok Build\s+(?:is|are)\s+/i.test(withoutHeading)
+    && !REMOTE_CLIENTS_INLINE_ENUM_RE.test(introNorm)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -1380,16 +1394,20 @@ function blockIsRemoteClientsIntro(block) {
   return sentences.some((s) => sentenceIsRemoteClientsIntro(s.text));
 }
 
+/**
+ * Inline remote-clients enumeration after :, include(s), are, or an em/en/hyphen dash.
+ * Trailing include:/are with empty capture → enumeration is in a following block.
+ */
+const REMOTE_CLIENTS_INLINE_ENUM_RE =
+  /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+|\s+are\s+|[ \t]*[—–-][ \t]*)(.+)$/i;
+
 function collectInlineRemoteClientHits(block, sentence) {
   const hits = [];
   const introNorm = normalizeIntroProse(sentence.text);
   if (/\bclients?\s+for\b/i.test(introNorm)) return hits;
   if (!sentenceIsRemoteClientsIntro(sentence.text)) return hits;
-  const inlineEnum = introNorm.match(
-    /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
-  );
+  const inlineEnum = introNorm.match(REMOTE_CLIENTS_INLINE_ENUM_RE);
   if (!inlineEnum) return hits;
-  // Trailing include: with empty capture → enumeration is in a following block
   if (!String(inlineEnum[1] || '').trim()) return hits;
   for (const token of parseCommaClientList(inlineEnum[1])) {
     const localIdx = String(sentence.text).search(/\bGrok Build\b/i);
@@ -1403,41 +1421,45 @@ function collectInlineRemoteClientHits(block, sentence) {
   return hits;
 }
 
+function pushClientTokenHits(hits, block, unitText, startOffset) {
+  for (const token of extractListedClientTokens(unitText)) {
+    const localIdx = String(unitText).search(/\bGrok Build\b/i);
+    const abs = localIdx >= 0
+      ? (startOffset || 0) + localIdx
+      : (startOffset || 0);
+    hits.push({
+      line: block.offsetToLine ? block.offsetToLine(abs) : block.startLine,
+      text: String(unitText).trim().slice(0, 200),
+      client: token,
+    });
+  }
+}
+
 function collectListOrParagraphClientHits(block) {
   const hits = [];
   if (block.type === 'list_item') {
-    const item = block.itemBody != null ? block.itemBody : block.text;
-    for (const token of extractListedClientTokens(item)) {
-      const idx = String(block.text).search(/\bGrok Build\b/i);
-      hits.push({
-        line: idx >= 0 && block.offsetToLine ? block.offsetToLine(idx) : block.startLine,
-        text: block.text.trim().slice(0, 200),
-        client: token,
-      });
-    }
-    // Inline include enumeration inside the list item (sentence-scoped)
     const raw = blockIntroRawText(block);
+    let inline = 0;
     for (const sent of splitSentences(raw, block.offsetToLine)) {
+      const before = hits.length;
       for (const h of collectInlineRemoteClientHits(block, sent)) hits.push(h);
+      inline += hits.length - before;
+    }
+    // Bare name / subject / verb+known-client enum when not an include/are/dash intro.
+    if (inline === 0) {
+      const item = block.itemBody != null ? block.itemBody : block.text;
+      pushClientTokenHits(hits, block, item, listItemMarkerLength(block));
     }
     return hits;
   }
   if (block.type === 'paragraph') {
-    // Enumeration paragraph claimed by include: intro — treat as comma client list
-    // and/or sentence-level include forms.
+    // include:/are/dash intros, subject claims ("Grok Build is a remote … client"),
+    // and bare enums after a section intro — same extractListedClientTokens as list items.
     for (const sent of splitSentences(block.text, block.offsetToLine)) {
+      const before = hits.length;
       for (const h of collectInlineRemoteClientHits(block, sent)) hits.push(h);
-      // Bare "Grok Build, Cursor, and Windsurf." after include:
-      if (!lineLooksLikeRemoteClientsIntro(sent.text)) {
-        for (const token of parseCommaClientList(sent.text)) {
-          const localIdx = String(sent.text).search(/\bGrok Build\b/i);
-          const abs = localIdx >= 0 ? sent.startOffset + localIdx : sent.startOffset;
-          hits.push({
-            line: block.offsetToLine ? block.offsetToLine(abs) : sent.line,
-            text: sent.text.trim().slice(0, 200),
-            client: token,
-          });
-        }
+      if (hits.length === before) {
+        pushClientTokenHits(hits, block, sent.text, sent.startOffset || 0);
       }
     }
   }
@@ -1484,7 +1506,16 @@ function scanRemoteClientsInBlocks(blocks, window) {
       : splitSentences(raw, intro.offsetToLine);
 
     for (const sent of sentences) {
+      const before = hits.length;
       for (const h of collectInlineRemoteClientHits(intro, sent)) hits.push(h);
+      // Subject / bare-name on list/paragraph intros only when not an inline enum.
+      if (
+        hits.length === before
+        && (intro.type === 'list_item' || intro.type === 'paragraph')
+      ) {
+        const markerLen = intro.type === 'list_item' ? listItemMarkerLength(intro) : 0;
+        pushClientTokenHits(hits, intro, sent.text, markerLen + (sent.startOffset || 0));
+      }
     }
 
     for (const b of section.body) {
@@ -1634,9 +1665,13 @@ function stripDataHomeCopulas(raw) {
  */
 function extractIsFormValue(raw) {
   let v = String(raw || '').trim();
+  // isn't / aren't → is not / are not (and stray leading n't after `is` match)
+  v = v.replace(/\b(is|are|was|were)n't\b/gi, '$1 not');
+  v = v.replace(/^n't\b/i, 'not');
+  v = v.replace(/\s+/g, ' ').trim();
   let m = v.match(/^not\s+only\s+(.+)$/i);
   if (m) return stripDataHomeCopulas(m[1]);
-  m = v.match(/^not\s+(.+?)\s+but(?:\s+also)?\s+(.+)$/i);
+  m = v.match(/^not\s+(.+?)\s+but(?:\s+(?:also|rather))?\s+(.+)$/i);
   if (m) return stripDataHomeCopulas(m[2]);
   return stripDataHomeCopulas(v);
 }
@@ -1739,7 +1774,9 @@ function scanDataHomeOnProseUnit(hits, block, unitText, absOffset, nextValue) {
     }
   }
 
-  const isForm = trimmed.match(DATA_HOME_IS_RE);
+  // Expand isn't/aren't before the `is`/`are` form so capture starts at "not …"
+  const isNorm = trimmed.replace(/\b(is|are|was|were)n't\b/gi, '$1 not');
+  const isForm = isNorm.match(DATA_HOME_IS_RE);
   if (isForm) {
     let val = extractIsFormValue(isForm[1] || isForm[2] || '');
     if (!val) val = extractIsFormValue(nextValue || '');
@@ -2068,21 +2105,15 @@ function proseUnitsFromBlocks(blocks) {
 function lineForForbidMatch(unit, match) {
   const block = unit.block;
   if (!block || typeof block.offsetToLine !== 'function') return unit.startLine;
-  if (!match) return unit.startLine;
-  // Prefer locating the match text in the original block text for a true line.
-  const raw = String(block.text || unit.text || '');
-  const needle = match.text || '';
-  if (needle) {
-    const at = raw.indexOf(needle);
-    if (at >= 0) return block.offsetToLine(at);
-  }
-  if (typeof match.index === 'number' && !unit.isTableCell && !unit.isSentence) {
-    return block.offsetToLine(match.index);
-  }
-  if (unit.isSentence && typeof unit.startOffset === 'number' && typeof match.index === 'number') {
+  if (!match || typeof match.index !== 'number') return unit.startLine;
+  // Absolute offset: sentence units are relative to unit.startOffset; never
+  // indexOf(match.text) — a second identical forbid token would inherit the
+  // first (often allow-covered) line.
+  if (unit.isTableCell) return unit.startLine;
+  if (unit.isSentence && typeof unit.startOffset === 'number') {
     return block.offsetToLine(unit.startOffset + match.index);
   }
-  return unit.startLine;
+  return block.offsetToLine(match.index);
 }
 
 /**
@@ -2940,6 +2971,7 @@ module.exports = {
   isSentenceBoundaryAt,
   isGfmTableSeparator,
   extractIsFormValue,
+  KNOWN_MCP_CLIENT_NAMES,
   ALLOW_EXTRA_CONTEXT_MIN,
   stripBom,
   failSummary,

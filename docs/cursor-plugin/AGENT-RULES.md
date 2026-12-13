@@ -147,6 +147,32 @@ Do **not** weaken a fact, raise a ratchet baseline, or unfreeze an entry only
 to stay green. Fix the bundle in a dedicated fix branch, or wait for a
 deliberate registry edit that reviewers can see.
 
+## Fact-check boundaries (границы проверки фактов)
+
+Facts are **stretch-guards for known error shapes**, not a full English parser
+and not endless paraphrase coverage. Ten review rounds showed that chasing
+“any rephrase” with regexes is an infinite game. The canonical shape set lives
+in `tests/cursor-plugin/fixtures/facts-corpus/` (`bad/` → must hit, `good/` →
+0). One test in `facts.test.js` runs the whole corpus against the loaded
+registry and prints a clear diff on mismatch.
+
+A review **finding** is only:
+
+1. **Engine bug** — wrong hit line, crash, timeout, or bypass of allow /
+   frozen / ratchet / zero;
+2. **False positive** on the real bundle or on the `good/` corpus;
+3. **`bad/` corpus case missed** (expected hit, got 0);
+4. **Wrong fact `statement` / `source`** in the registry;
+5. **Branch-rule violation** (five trees, install-local, no PR/merge, etc.).
+
+**Not a finding:** a new paraphrase outside the corpus. The reviewer lists it
+under **“corpus proposals”** (does not block merge). A later fix may add it to
+the corpus **by owner decision**.
+
+Known MCP client names for post-verb enumerations are
+`KNOWN_MCP_CLIENT_NAMES` in `scripts/lib/cursor-plugin/facts.js` (not any
+Capitalized word).
+
 ## Deferred (not findings)
 
 - README Customize → From GitHub install path — **phase 8**
