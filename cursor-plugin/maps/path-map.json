@@ -660,15 +660,15 @@
         "id": "mle-dmux",
         "match": "`strategic-compact` / `dmux-workflows`",
         "replace": "`strategic-compact` / native `/multitask`",
-        "note": "dmux-workflows is excluded (PLAN.md section 2): replacement is native Cursor /multitask + worktrees."
+        "note": "dmux-workflows is excluded (PLAN.md section 2): replacement is native Grok Build /multitask + worktrees."
       }
     ],
     "plan-orchestrate": [
       {
         "id": "po-dmux",
         "match": "prefer `dmux-workflows` or the native `workflows/*.workflow.js` scripts instead",
-        "replace": "prefer native Cursor `/multitask` (each subagent in its own environment) or worktrees instead",
-        "note": "dmux-workflows is excluded (PLAN.md section 2)."
+        "replace": "prefer native Grok Build `/multitask` (each subagent in its own environment) or worktrees instead",
+        "note": "dmux-workflows is excluded (PLAN.md section 2): replacement is native Grok Build /multitask + worktrees."
       },
       {
         "id": "po-registry-not-shipped",
@@ -689,6 +689,12 @@
         "match": "If no capability manifest exists yet, create one using the template at:\n\n- `docs/examples/product-capability-template.md`",
         "replace": "If no capability manifest exists yet, create one (for example `PRODUCT.md` or under `docs/product/`). The template `docs/examples/product-capability-template.md` is not shipped in this plugin.",
         "note": "Example template is not in the plugin bundle."
+      },
+      {
+        "id": "product-capability-surfaces",
+        "match": "The resulting plan is reusable across Claude Code, Codex, Cursor, OpenCode, and ECC 2.0 planning surfaces.",
+        "replace": "The resulting plan is reusable across Grok Build, Codex, OpenCode, and ECC 2.0 planning surfaces.",
+        "note": "Current product is Grok Build."
       }
     ],
     "vue-patterns": [
@@ -741,8 +747,8 @@
       {
         "id": "ecc-guide-catalog-installer",
         "match": "node scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --list-components --json",
-        "replace": "# This plugin has no installer. Refresh it from Customize or run install-local again, then Reload Window.",
-        "note": "The catalog fence must not seed scripts/install-plan.js. Cursor updates the plugin from Customize or install-local."
+        "replace": "# This plugin has no installer. Refresh it from Customize, or from a clone of the ecc-cursor fork run install-local again, then Restart Grok Build, or run Developer: Reload Window.",
+        "note": "The catalog fence must not seed scripts/install-plan.js. Updates come from Customize or fork install-local."
       },
       {
         "id": "ecc-guide-no-catalog-script",
@@ -753,8 +759,8 @@
       {
         "id": "ecc-guide-install-commands",
         "match": "### Install Guidance\n\nUse managed install paths:\n\n```bash\nnode scripts/install-plan.js --list-profiles\nnode scripts/install-plan.js --profile minimal --target claude --json\nnode scripts/install-apply.js --profile minimal --target claude --dry-run\n```\n\nFor specific skill installs:\n\n```bash\nnode scripts/install-plan.js --skills <skill-id> --target claude --json\nnode scripts/install-apply.js --skills <skill-id> --target claude --dry-run\n```",
-        "replace": "### Install Guidance\n\nInstall or update the `ecc-cursor` plugin from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart Grok Build. Do not run a separate setup program to select skills.",
-        "note": "install-plan.js and install-apply.js pull the excluded install-targets graph. The plugin updates through Customize or install-local."
+        "replace": "### Install Guidance\n\nInstall or update the `ecc-cursor` plugin from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window. Do not run a separate setup program to select skills.",
+        "note": "install-plan.js and install-apply.js pull the excluded install-targets graph. install-local is fork-only."
       },
       {
         "id": "ecc-guide-harness-dirs",
@@ -1515,7 +1521,7 @@
       {
         "id": "docker-harness-not-in-plugin",
         "match": "### Exercise the ECC Plugin Setup Harness\n\nUse `docker/plugin-setup/compose.yaml` as the reference implementation. It provides:\n\n- `fixture-tests` for the focused install manifest, target, and executor suite.\n- `real-cli` for the pinned Debian-based generic Linux image.\n- `real-cli-ubuntu` for the pinned Ubuntu image.\n\nValidate the Compose model before building:\n\n```bash\ndocker compose -f docker/plugin-setup/compose.yaml config --quiet\n```\n\nBuild both real Linux images:\n\n```bash\ndocker compose -f docker/plugin-setup/compose.yaml \\\n  build real-cli real-cli-ubuntu\n```\n\nRun the safe default flow in each image:\n\n```bash\ndocker compose -p ecc-plugin-debian-test \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --rm -T real-cli dry-run\n\ndocker compose -p ecc-plugin-ubuntu-test \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --rm -T real-cli-ubuntu dry-run\n```\n\nThe dry run executes the current public command contract:\n\n```bash\necc install --profile core --target claude-project --dry-run --json\n```\n\nBefore that command runs, the container creates a locally packed npm artifact\nfrom the read-only checkout with `npm pack --ignore-scripts`. It extracts the\nself-created tarball under `/tmp`, validates the `ecc-universal` package name,\nrequired install manifests, and the confined `package.json` `bin.ecc` mapping,\nthen invokes the extracted `ecc` executable. The runtime stays on\n`network_mode: none`, does not execute package lifecycle scripts, and does not\nrely on host `node_modules`; its exact pinned production dependencies are\nalready present in the image.\n\nThe harness rejects an empty plan, a non-`claude-project` target, any operation\noutside `/workspace/project/.claude`, or any dry run that creates the target\ndirectory. `install` performs the isolated apply twice, checks its managed\ninstall state, lists the installed target, and runs `doctor`.\n\n### Start, Open, Reconnect, and Clean Up a Named Session\n\nStart a detached container without `--rm` so leaving a terminal does not remove\nthe session:\n\n```bash\ndocker compose -p ecc-plugin-session \\\n  -f docker/plugin-setup/compose.yaml \\\n  run --detach --name ecc-plugin-shell real-cli shell\n```\n\nThe container copies the read-only fixture to the stable private directory\n`/workspace/project`. Confirm it is running, then emit the Docker side of the\nterminal-opener v1 data contract:\n\n```bash\ndocker inspect --format '{{.State.Running}}' ecc-plugin-shell\nnode docker/plugin-setup/interactive-plan.js \\\n  --container ecc-plugin-shell \\\n  --workdir /workspace/project \\\n  --json \\\n  -- bash\n```\n\nThe JSON result has exactly an `executable` and `argv` boundary (plus\n`contractVersion: 1`): the executable is `docker`, and argv begins with\n`exec`, `-it`, and `-w`. Pass that data to the separate terminal-opener skill\nwhen it is installed. This Docker harness deliberately does not import a\nterminal adapter, interpolate a shell command, or manage a host GUI process.\nUntil then, open the same PTY in the current host terminal directly:\n\n```bash\ndocker exec -it -w /workspace/project ecc-plugin-shell bash\n```\n\nExit the shell without stopping the detached container. Reconnect with the\nsame `docker exec -it` command. When finished, remove the exact named container\nand its Compose project resources:\n\n```bash\ndocker rm --force ecc-plugin-shell\ndocker compose -p ecc-plugin-session \\\n  -f docker/plugin-setup/compose.yaml \\\n  down --remove-orphans\n```\n\nHost credentials are absent by default and credential directories are never\nmounted. The default service also has no network access. When an authenticated\nprovider session genuinely needs a network, build `real-cli` first and then opt\nin visibly with `docker compose -f docker/plugin-setup/compose.yaml\n--profile networked run --service-ports real-cli-networked shell`. The\n`--service-ports` flag publishes the service's loopback callback mapping.\nPrefer authenticating inside that disposable session. If a CI run must\ninherit a host environment credential, make that opt-in at invocation with an\nexplicit Compose `--env NAME` flag, understand that the value is inspectable\nand can be exfiltrated for the container lifetime, and remove the exact named\ncontainer immediately after.\n\n### Authenticate Codex Inside the Networked Session\n\n`codex login` binds its OAuth callback server to `127.0.0.1:1455` inside the\ncontainer. A Docker port publish forwards to the container interface, not\nloopback, so the host browser's redirect to `http://localhost:1455` is refused\nwithout a bridge. The `real-cli-networked` service publishes host\n`127.0.0.1:1455` to container port `1456`; bridge that port to loopback before\nlogging in:\n\n```bash\n(\n  set -e\n  npm install --global @openai/codex@0.162.0   # the harness image does not ship codex\n  node /ecc/docker/plugin-setup/codex-auth-relay.js &\n  relay_pid=$!\n  trap 'kill \"$relay_pid\" 2>/dev/null || true; wait \"$relay_pid\" 2>/dev/null || true' EXIT\n  codex login\n)\n```\n\nThe networked service sets `NPM_CONFIG_PREFIX=/tmp/ecc-npm` and adds its `bin`\ndirectory to `PATH`. This keeps the pinned installation writable for UID 1000\non the executable `/tmp` mount while the root filesystem remains read-only.\n\nComplete the sign-in in the host browser. Each attempt mints a fresh\n`state`/`code`, so always follow the newest printed link. The token stays in\nthe disposable container's `~/.codex/auth.json`; removing the named container\ndeletes that credential copy. The login block stops the relay on success or failure.\nOnly one container can hold host port 1455 at a time\nbecause the OAuth redirect targets a fixed port.\n\nThe host publish is restricted to loopback. Inside the container, the relay\nlistens on all interfaces so Docker can forward to it; other containers on the\nsame bridge network can reach it while it runs. Use a dedicated network without\nuntrusted peers for this login, and remove the exact named container after use.\nIdle callback connections close after 30 seconds.\n\nRun the same focused suite natively on the host:\n\n```bash\nnpm run test:plugin-setup-platform\n```\n\nInspect the produced identity and environment before trusting the image:\n\n```bash\ndocker image inspect ecc-plugin-setup:debian ecc-plugin-setup:ubuntu\n```\n\nClean each named test project without deleting unrelated volumes or images:\n\n```bash\ndocker compose -p ecc-plugin-debian-test \\\n  -f docker/plugin-setup/compose.yaml down --remove-orphans\ndocker compose -p ecc-plugin-ubuntu-test \\\n  -f docker/plugin-setup/compose.yaml down --remove-orphans\n```",
-        "replace": "### Plugin setup harness\n\nThe upstream plugin-setup harness is not part of this plugin. It is a test harness in the ECC repository, not an install contract for Grok Build. Do not run `ecc install`, and do not pass a project target name from that harness.\n\nThis plugin is installed from Customize → Plugins, or from an ECC checkout with `node scripts/cursor-plugin/install-local.js`, then a full restart.",
+        "replace": "### Plugin setup harness\n\nThe upstream plugin-setup harness is not part of this plugin. It is a test harness in the ECC repository, not an install contract for Grok Build. Do not run `ecc install`, and do not pass a project target name from that harness.\n\nThis plugin is installed from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window.",
         "note": "The harness compose commands are not in this plugin. The caveat replaces that section."
       }
     ],
@@ -1523,25 +1529,25 @@
       {
         "id": "cfg-drop-intro",
         "match": "Run a conversational wizard inside the current harness. Inventory first, collect\nonly supported choices, preview, confirm once, apply non-interactively, verify,\nand show the welcome only after success. Never clone ECC into a temporary\ndirectory or copy plugin components by hand.\n\nFor a human-operated terminal, the canonical entry points are `ecc setup` and\n`npx ecc-universal setup`. Inside a harness, use the explicit non-interactive\ncommands below instead.\n\n## Route by the current harness\n\n- In Claude Code, use the full scope-and-hook wizard below.\n- In Codex, use Codex's native plugin lifecycle. Do not offer Claude scopes or\n  map ECC's four Claude hook profiles onto Codex.\n- In Kimi, install the project surface under `./.kimi-code`. Kimi does not\n  provide ECC's Claude lifecycle-hook profiles.\n- If the harness is uncertain, state the detected evidence and ask which\n  harness to configure before running a mutating command.\n\nThis skill is a post-install reconfiguration path. It cannot intercept or\nreplace a provider's built-in first-install UI.",
-        "replace": "Install or update `ecc-cursor` from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart.\n\n- In Grok Build, install or update ecc-cursor from Customize → Plugins, or run `node scripts/cursor-plugin/install-local.js`, then fully restart. Hook profiles are not active until phase 6.\n\nDo not run `ecc setup` or `npx ecc-universal setup`. Do not collect an install scope or a hook profile. Installers for other harnesses are not part of this plugin.",
+        "replace": "Install or update `ecc-cursor` from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window.\n\n- In Grok Build, install or update ecc-cursor from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window. Hook profiles are not active until phase 6.\n\nDo not run `ecc setup` or `npx ecc-universal setup`. Do not collect an install scope or a hook profile. Installers for other harnesses are not part of this plugin.",
         "note": "The wizard, ecc setup, and other-harness routes are not Grok Build procedures."
       },
       {
         "id": "cfg-description",
         "match": "Run the conversational ECC setup wizard inside the current harness: inventory the install, collect scope (user/project/local) and hook mode (off/minimal/standard/strict) in Claude Code, use Codex's native plugin lifecycle, or install the project surface under ./.kimi-code, then preview, apply, and verify. Use when installing, updating, reconfiguring, or repairing an ECC installation, changing hook profiles, or moving ECC between install scopes.",
-        "replace": "Install or update ecc-cursor from Customize or install-local, then fully restart. Hook profiles are not active until phase 6. Do not run a setup wizard, ecc setup, or npx ecc-universal setup, and do not change install scope or a hook profile.",
+        "replace": "Install or update ecc-cursor from Customize, or from a clone of the ecc-cursor fork run install-local, then Restart Grok Build, or run Developer: Reload Window. Hook profiles are not active until phase 6. Do not run a setup wizard, ecc setup, or npx ecc-universal setup, and do not change install scope or a hook profile.",
         "note": "The description no longer offers Claude scope or hook modes."
       },
       {
         "id": "cfg-route",
         "match": "- In Claude Code, use the full scope-and-hook wizard below.",
-        "replace": "- In Grok Build, install or update ecc-cursor from Customize → Plugins, or run `node scripts/cursor-plugin/install-local.js`, then fully restart. Hook profiles are not active until phase 6.",
-        "note": "Install is Customize or install-local. Hook profiles are phase 6."
+        "replace": "- In Grok Build, install or update ecc-cursor from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window. Hook profiles are not active until phase 6.",
+        "note": "Install is Customize or fork install-local. Hook profiles are phase 6."
       },
       {
         "id": "cfg-wizard",
         "match": "## Claude Code: run the full conversational wizard\n\n### 1. Inventory without changing anything\n\nRun both commands and summarize the installed ECC scope, enabled state, and\nmarketplace source:\n\n```bash\nclaude plugin list --json\nclaude plugin marketplace list --json\n```\n\nTreat a single existing `ecc@ecc` installation as a reconfiguration. Do not\ninterpret Claude's provider-owned \"Open home page\" control as installation\nevidence. Stop and report the recovery returned by setup for multiple ECC\nscopes, a legacy/manual install, malformed settings, or a marketplace collision;\nnever guess which state to delete.\n\n### 2. Collect exactly two choices\n\nAsk exactly one scope question and require one value:\n\n- `user | project | local`\n- `user` is global for this user.\n- `project` is shared through repository settings.\n- `local` is private to the current project.\n\nVisually mark only the selected scope as selected or installing. If the user\nchooses a different scope from a single existing install, describe it as a\nscope migration and include `--move-scope` in the commands below.\n\nAsk exactly one hook-mode question and require one value:\n\n- `off | minimal | standard | strict`\n- `off` keeps skills and commands but disables ECC hook automation.\n- `minimal` enables the lightest lifecycle and safety automation.\n- `standard` balances quality and safety automation.\n- `strict` enables the strongest checks and reminders.\n\nHook preference is personal Claude plugin configuration; it does not follow\nthe selected install scope.\n\n### 3. Preview and confirm once\n\nPrefer the plugin-bundled setup script. Substitute the two selected values and\ninclude `--move-scope` only for a scope migration:\n\n```bash\nnode \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json\n```\n\nIf `$CLAUDE_PLUGIN_ROOT` is unavailable, use the published npm package:\n\n```bash\nnpx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --dry-run --json\n```\n\nShow exactly one confirmation summary containing the planned action, one scope,\none hook mode, marketplace action, and any source-to-destination migration.\nAsk one yes/no question. Do not run a bare interactive `ecc setup` through a\nharness shell tool because that shell is commonly non-TTY.\n\n### 4. Apply the explicit choices\n\nAfter confirmation, rerun the same route without `--dry-run`. Keep every choice\nexplicit and request JSON so success can be checked deterministically:\n\n```bash\nnode \"$CLAUDE_PLUGIN_ROOT/scripts/setup.js\" --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json\n```\n\nFallback:\n\n```bash\nnpx --yes --package ecc-universal ecc setup --mode claude-plugin \\\n  --scope <scope> --hooks <hooks> [--move-scope] --yes --json\n```\n\n### 5. Verify, then render the welcome\n\nRequire a zero exit status and a setup result whose `scope` and `hooks` equal\nthe selected values. Then independently run:\n\n```bash\nclaude plugin list --json\n```\n\nContinue only when exactly one enabled `ecc@ecc` entry exists at the selected\nscope. When `$CLAUDE_PLUGIN_ROOT` is available, pass the successful setup\n`action` (`installed`, `updated`, `migrated`, `resumed`, or\n`already-migrated`) to the bundled renderer:\n\nBefore invoking it, require the provider-reported version to match\n`ECC_VERSION_PATTERN` from `scripts/lib/terminal-welcome.js`. Reject unexpected\nversion text instead of interpolating it into a shell command.\n\n```bash\nnode -e 'const { renderTerminalWelcome } = require(process.env.CLAUDE_PLUGIN_ROOT + \"/scripts/lib/terminal-welcome\"); process.stdout.write(renderTerminalWelcome({ action: process.argv[1], version: process.argv[2], color: process.stdout.isTTY }));' \"<action>\" \"<installed-version>\"\n```\n\nRender the welcome exactly once. On failure, dry-run, cancellation, a scope or\nhook mismatch, or unverifiable state, do not render it; report the error and\nrecovery instead. After verified changes, tell the user to run\n`/reload-plugins` or restart Claude Code.\n",
-        "replace": "## Grok Build install\n\nHook profiles are not active until phase 6. Do not collect a user, project, or local scope, and do not collect a hook mode.\n\nInstall or update `ecc-cursor` from Customize → Plugins, or from an ECC checkout run `node scripts/cursor-plugin/install-local.js`, then fully restart Grok Build.\n",
+        "replace": "## Grok Build install\n\nHook profiles are not active until phase 6. Do not collect a user, project, or local scope, and do not collect a hook mode.\n\nInstall or update `ecc-cursor` from Customize → Plugins, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window.\n",
         "note": "The Claude scope-and-hook wizard is not a Grok Build procedure."
       },
       {
@@ -1669,10 +1675,22 @@
         "note": "Example client is not named Claude."
       },
       {
+        "id": "roundhouse-args-split",
+        "match": "Keep spaces out of `args` (Cursor, Codex CLI, and Claude Desktop on Windows split them):",
+        "replace": "Keep spaces out of `args` (Grok Build, Codex CLI, and a desktop MCP client on Windows split them):",
+        "note": "Current product is Grok Build."
+      },
+      {
         "id": "rh-desktop-windows",
         "match": "Claude Desktop on Windows",
         "replace": "a desktop MCP client on Windows",
         "note": "Same."
+      },
+      {
+        "id": "roundhouse-clients",
+        "match": "Wire the Roundhouse MCP server into Claude Code / Cursor / other MCP clients.",
+        "replace": "Wire the Roundhouse MCP server into Grok Build / other MCP clients.",
+        "note": "Current product is Grok Build."
       }
     ],
     "codebase-onboarding": [
@@ -1971,6 +1989,12 @@
         "match": "Design notes and origin: [docs/design/plan-canvas.md](../../docs/design/plan-canvas.md).",
         "replace": "Design notes in `docs/design/plan-canvas.md` are not shipped in this plugin.",
         "note": "The relative design note is not in the bundle."
+      },
+      {
+        "id": "plan-canvas-harnesses",
+        "match": "(Claude Code, Codex, Cursor, Gemini, OpenCode, Copilot). Trigger it however your\nharness surfaces skills — e.g. `/plan-canvas` in Claude Code, `$plan-canvas` in\nCodex — or just run the `ecc-plan-canvas` commands directly.",
+        "replace": "(Grok Build, Codex, Gemini, OpenCode, Copilot). Trigger it however your\nharness surfaces skills — e.g. `/plan-canvas` in Grok Build, `$plan-canvas` in\nCodex — or just run the `ecc-plan-canvas` commands directly.",
+        "note": "Current product is Grok Build; Cursor is not listed separately."
       }
     ],
     "living-docs-governance": [
@@ -2231,6 +2255,18 @@
         "match": "(e.g. Claude Desktop)",
         "replace": "(for example a desktop MCP client)",
         "note": "The transport example is not named Claude."
+      },
+      {
+        "id": "mcp-cursor-remote-transport",
+        "match": "Streamable HTTP is preferred for remote (Cursor, cloud).",
+        "replace": "Streamable HTTP is preferred for remote (Grok Build, cloud).",
+        "note": "Remote client is Grok Build."
+      },
+      {
+        "id": "mcp-cursor-remote-clients",
+        "match": "For Cursor, cloud, or other remote clients, use **Streamable HTTP**",
+        "replace": "For Grok Build, cloud, or other remote clients, use **Streamable HTTP**",
+        "note": "Remote client is Grok Build."
       }
     ],
     "video-editing": [
@@ -2365,6 +2401,50 @@
         "match": "- **Use the cheapest LLM** for validation (Haiku-class models are sufficient)",
         "replace": "- **Use a fast external model** for validation. That id is not a Grok Build model.",
         "note": "The validation tip does not name a Claude model class."
+      }
+    ],
+    "ai-regression-testing": [
+      {
+        "id": "ai-reg-no-cursor-product",
+        "match": "AI agent (Claude Code, Cursor, Codex) has modified API routes or backend logic",
+        "replace": "AI agent (Grok Build, Codex) has modified API routes or backend logic",
+        "note": "Current product name is Grok Build; Cursor is not listed as a separate current agent."
+      }
+    ],
+    "angular-developer": [
+      {
+        "id": "angular-mcp-like-grok",
+        "match": "AI assistants (like Cursor, Gemini CLI, JetBrains AI, etc.)",
+        "replace": "AI assistants (like Grok Build, Gemini CLI, JetBrains AI, etc.)",
+        "note": "Product name is Grok Build."
+      },
+      {
+        "id": "angular-mcp-heading",
+        "match": "### Cursor\n\nCreate `.cursor/mcp.json`",
+        "replace": "### Grok Build\n\nCreate `.cursor/mcp.json`",
+        "note": "Section heading names the current product; path stays .cursor/."
+      }
+    ],
+    "documentation-lookup": [
+      {
+        "id": "docs-lookup-harnesses",
+        "match": "Applies across harnesses that have the Context7 MCP configured (e.g. Claude Code, Cursor, Codex).",
+        "replace": "Applies across harnesses that have the Context7 MCP configured (e.g. Grok Build, Codex).",
+        "note": "Current product is Grok Build."
+      }
+    ],
+    "ecc-contribution-review": [
+      {
+        "id": "contrib-workflow-harness",
+        "match": "Normalize content identity across Claude, Codex, and Cursor; record every",
+        "replace": "Normalize content identity across Claude, Codex, and Grok Build; record every",
+        "note": "Cross-harness parity names Grok Build for the former Cursor surface."
+      },
+      {
+        "id": "contrib-contract-harness",
+        "match": "normalized content parity across Claude, Codex, and Cursor with zero drift;",
+        "replace": "normalized content parity across Claude, Codex, and Grok Build with zero drift;",
+        "note": "Cross-harness parity names Grok Build."
       }
     ]
   },
@@ -2816,6 +2896,62 @@
         "replace": "",
         "note": "loop-status is excluded; it is not a compatibility alias of epic-unblock."
       }
+    ],
+    "cpp-build": [
+      {
+        "id": "cpp-build-fence-open",
+        "match": "## Example Session\n\n```text\n",
+        "replace": "## Example Session\n\n````text\n",
+        "note": "Outer example fence uses four backticks so nested ``` examples stay inside."
+      },
+      {
+        "id": "cpp-build-fence-close",
+        "match": "Build Status: PASS: SUCCESS\n```",
+        "replace": "Build Status: PASS: SUCCESS\n````",
+        "note": "Close the four-backtick example fence."
+      }
+    ],
+    "go-build": [
+      {
+        "id": "go-build-fence-open",
+        "match": "## Example Session\n\n```text\n",
+        "replace": "## Example Session\n\n````text\n",
+        "note": "Outer example fence uses four backticks so nested ``` examples stay inside."
+      },
+      {
+        "id": "go-build-fence-close",
+        "match": "Build Status: PASS: SUCCESS\n```",
+        "replace": "Build Status: PASS: SUCCESS\n````",
+        "note": "Close the four-backtick example fence."
+      }
+    ],
+    "cpp-review": [
+      {
+        "id": "cpp-review-fence-open",
+        "match": "## Example Usage\n\n```text\n",
+        "replace": "## Example Usage\n\n````text\n",
+        "note": "Outer example fence uses four backticks so nested ``` examples stay inside."
+      },
+      {
+        "id": "cpp-review-fence-close",
+        "match": "Recommendation: FAIL: Block merge until CRITICAL issue is fixed\n```",
+        "replace": "Recommendation: FAIL: Block merge until CRITICAL issue is fixed\n````",
+        "note": "Close the four-backtick example fence."
+      }
+    ],
+    "go-review": [
+      {
+        "id": "go-review-fence-open",
+        "match": "## Example Usage\n\n```text\n",
+        "replace": "## Example Usage\n\n````text\n",
+        "note": "Outer example fence uses four backticks so nested ``` examples stay inside."
+      },
+      {
+        "id": "go-review-fence-close",
+        "match": "Recommendation: FAIL: Block merge until CRITICAL issue is fixed\n```",
+        "replace": "Recommendation: FAIL: Block merge until CRITICAL issue is fixed\n````",
+        "note": "Close the four-backtick example fence."
+      }
     ]
   },
   "commandAllowlist": {},
@@ -2922,6 +3058,12 @@
         "match": "Re-run `node scripts/harness-audit.js repo --format json` plus `node tests/run-all.js` (Regression Evals). If either fails, automatically restore the Step 2 snapshot so the worktree/configuration is left clean — never hand back a partially-applied change.",
         "replace": "Re-run `node scripts/harness-audit.js repo --format json` (Regression Evals). Treat the audit as failed when `overall_score` is lower than the Step 1 baseline, or when any check that passed in Step 1 now has `pass: false`. The script's process exit code alone is not a regression signal (it is non-zero only on internal errors). If the project under audit has its own test command from the Regression Evals (for example `package.json` `scripts.test`, or another runner named in Step 1), run that command too and treat a non-zero exit as failure. The ECC suite runner is not part of this plugin; its absence is not a regression failure. On failure, automatically restore the Step 2 snapshot so the worktree/configuration is left clean — never hand back a partially-applied change.",
         "note": "Failure is score/check regression plus the project's own tests when present."
+      },
+      {
+        "id": "harness-platforms",
+        "match": "Preserve cross-platform behavior across Claude Code, Cursor, OpenCode, and Codex, and avoid fragile shell quoting.",
+        "replace": "Preserve cross-platform behavior across Grok Build, OpenCode, and Codex, and avoid fragile shell quoting.",
+        "note": "Current product is Grok Build; Cursor is not listed separately."
       }
     ],
     "conversation-analyzer": [
@@ -3423,7 +3565,7 @@
       "id": "skills-health-no-install-apply",
       "file": "scripts/skills-health.js",
       "match": "For a non-marketplace install, select commands-core: node scripts/install-apply.js --target <host> --modules commands-core.",
-      "replace": "install-apply.js is not in this plugin. Refresh ecc-cursor from Customize, or from an ECC checkout run node scripts/cursor-plugin/install-local.js, then fully restart."
+      "replace": "install-apply.js is not in this plugin. Refresh ecc-cursor from Customize, or from a clone of the ecc-cursor fork run the documented install-local program (see https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md), then Restart Grok Build, or run Developer: Reload Window."
     },
     {
       "id": "skills-health-comment",
@@ -3577,8 +3719,8 @@
       "id": "agent-home-warning",
       "file": "scripts/lib/agent-data-home.js",
       "match": "within the default Cursor or Claude data directories. Use ",
-      "replace": "within the default Cursor data directory. Use ",
-      "note": "The warning does not name a Claude data directory."
+      "replace": "within the default Grok Build agent data directory. Use ",
+      "note": "Warning names the Grok Build agent data directory."
     },
     {
       "id": "utils-no-claude-session",
@@ -3933,11 +4075,32 @@
       "note": "Zero GitHub Integration only for plugin repo mode. Consumer projects keep the real checks."
     },
     {
-      "id": "install-local-no-build-command",
-      "file": "scripts/cursor-plugin/install-local.js",
-      "match": "console.error('build output missing. Run: node scripts/cursor-plugin/build.js');",
-      "replace": "console.error('build output missing. Build the plugin before running install-local.');",
-      "note": "The bundled copy must not tell the user to run scripts/cursor-plugin/build.js, which is not in the plugin."
+      "id": "contrib-validation-harness-name",
+      "file": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "match": "Claude, Codex, and Cursor surfaces must retain normalized content identity with explicit adaptations and no drift.",
+      "replace": "Claude, Codex, and Grok Build surfaces must retain normalized content identity with explicit adaptations and no drift.",
+      "note": "Parity message names Grok Build for the former Cursor surface."
+    },
+    {
+      "id": "pkg-description-no-cursor-product",
+      "file": "package.json",
+      "match": "Codex, OpenCode, Cursor, Gemini, Claude Code, and terminal workflows",
+      "replace": "Codex, OpenCode, Gemini, Grok Build, and terminal workflows",
+      "note": "Bundled description names Grok Build once; Cursor is not a separate current product."
+    },
+    {
+      "id": "agent-home-hook-jsdoc",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": " * True when the current process is a Cursor hook subprocess.\n * Cursor documents CURSOR_VERSION and CURSOR_PROJECT_DIR for hook scripts.",
+      "replace": " * True when the current process is a Grok Build hook subprocess.\n * Grok Build documents CURSOR_VERSION and CURSOR_PROJECT_DIR for hook scripts.",
+      "note": "Prose uses Grok Build; CURSOR_* env names stay."
+    },
+    {
+      "id": "agent-home-session-jsdoc",
+      "file": "scripts/lib/agent-data-home.js",
+      "match": " * Build Cursor sessionStart hook output env payload.",
+      "replace": " * Build Grok Build sessionStart hook output env payload.",
+      "note": "Prose uses Grok Build."
     }
   ],
   "ruleOverrides": {

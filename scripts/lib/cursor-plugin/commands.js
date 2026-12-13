@@ -218,7 +218,7 @@ function rewriteSessionStore(content) {
     next = next.replace('Create `~/.claude/session-data/', 'Create `$SESSION_DIR/');
     next = next.replace(
       '- Use the canonical global session store: `~/.claude/session-data/`',
-      '- Session files live in `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`.'
+      '- Session files live in `session-data` inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`.'
     );
   }
   if (isResume) {
@@ -234,7 +234,7 @@ function rewriteSessionStore(content) {
   if (isSave) {
     next = next.replace(
       "Create the canonical sessions folder in the user's Claude home directory:",
-      'Create `session-data` inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`:'
+      'Create `session-data` inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`:'
     );
   }
   next = next.split('~/.claude/session-data').join('~/.cursor/ecc/session-data');
@@ -250,12 +250,12 @@ function rewriteSessionsCommand(content) {
   let next = content.split(
     '- Sessions are stored as markdown files in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    '- Sessions are stored as markdown files in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`.'
+    '- Sessions are stored as markdown files in session-data inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`.'
   );
   next = next.split(
     'stored in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    'stored in session-data inside the agent data home. On Cursor the default is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`'
+    'stored in session-data inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`'
   );
   next = next.split(
     '- Aliases are stored in `~/.claude/session-aliases.json`'
@@ -280,17 +280,17 @@ function rewriteUnshippedCommandScripts(content) {
     next = replaceFenceContaining(
       next,
       'scripts/auto-update.js',
-      'This plugin does not run the multi-platform installer. The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.'
+      'This plugin does not run the multi-platform installer. The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.'
     );
     next = next.split('`install-apply.js`').join('the platform installer');
     next = next.split('Pull the latest ECC repo changes and reinstall the current managed targets.')
-      .join('The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.');
+      .join('The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.');
     next = next.split([
       '- This command uses the recorded install-state request and reruns the platform installer after pulling the latest repo changes.',
       '- Reinstall is intentional: it handles upstream renames and deletions that `repair.js` cannot safely reconstruct from stale operations alone.',
       '- Use `--dry-run` first if you want to see the reconstructed reinstall plan before mutating anything.',
     ].join('\n')).join([
-      '- The Cursor plugin updates through Customize or a repeat install-local, then Reload Window.',
+      '- The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.',
       '- This plugin does not reinstall other harness targets and does not run an installer dry-run.',
     ].join('\n'));
   }

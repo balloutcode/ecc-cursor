@@ -48,21 +48,21 @@
   "words": [
     {
       "path": "skills/ecc-contribution-review/docs/WORKFLOW.md",
-      "contains": "Claude, Codex, and Cursor",
+      "contains": "Claude, Codex, and Grok Build",
       "count": 1,
       "reason": "The review contract names Claude as another harness, not the agent running this plugin."
     },
     {
       "path": "skills/ecc-contribution-review/references/contribution-review-contract.md",
-      "contains": "Claude, Codex, and Cursor",
+      "contains": "Claude, Codex, and Grok Build",
       "count": 1,
       "reason": "Parity requirement across harnesses. Claude is one of the other products."
     },
     {
       "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
-      "contains": "Claude, Codex, and Cursor",
+      "contains": "Claude, Codex, and Grok Build",
       "count": 1,
-      "reason": "Validation message names the other harnesses the contract compares."
+      "reason": "Validation message names the other harnesses; Cursor surface is Grok Build."
     },
     {
       "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",

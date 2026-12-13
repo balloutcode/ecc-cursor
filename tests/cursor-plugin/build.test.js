@@ -367,6 +367,11 @@ function runTests() {
     assert.ok(!/\{\{[A-Z_]+\}\}/.test(readme), 'README still has unsubstituted count placeholders');
     assert.ok(!/`docs\/cursor-plugin\//.test(readme), 'README still uses a bundle-relative docs path');
     assert.ok(readme.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md'), 'README lost the VERIFY.md repo URL');
+    assert.ok(readme.includes('clone of the ecc-cursor fork'), 'README does not say install-local is from the fork clone');
+    assert.ok(readme.includes('Restart Grok Build, or run Developer: Reload Window'), 'README lost the Grok Build reload wording');
+    assert.ok(!/fully quit and reopen Cursor/i.test(readme), 'README still tells the user to quit Cursor');
+    assert.ok(!/Hooks require node/i.test(readme), 'README still ties Node to hooks');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'cursor-plugin', 'install-local.js')), 'install-local.js must not ship in the plugin bundle');
     const pluginManifest = JSON.parse(read('.cursor-plugin/plugin.json'));
     assert.ok(!/\bhooks and memory\b/i.test(pluginManifest.description || ''), 'plugin description still lists hooks as shipped');
     assert.ok(!(pluginManifest.keywords || []).includes('hooks'), 'plugin keywords still list hooks');

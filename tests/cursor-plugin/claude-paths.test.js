@@ -15,6 +15,7 @@ const { spawnSync } = require('child_process');
 const {
   scanClaudeBundle,
   scanBarePluginRoot,
+  scanUnbalancedMarkdownFences,
   walkBundleFiles,
   lineHasMarker,
   lineHasBareClaudeWord,
@@ -87,6 +88,20 @@ function runTests() {
       fs.writeFileSync(path.join(dir, 'note.md'), 'bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh\n');
       const warnings = scanBarePluginRoot(dir);
       assert.ok(warnings.some(warning => warning.startsWith('bare-plugin-root:')), warnings.join('\n'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  t('unbalanced markdown fences are warnings and absent from the build', () => {
+    assert.deepStrictEqual(scanUnbalancedMarkdownFences(OUT_ROOT), []);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-md-fence-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'ok.md'), '````text\n```bash\necho hi\n```\n````\n');
+      assert.deepStrictEqual(scanUnbalancedMarkdownFences(dir), []);
+      fs.writeFileSync(path.join(dir, 'bad.md'), '```text\nreport\n```\nmore\n```\n');
+      const warnings = scanUnbalancedMarkdownFences(dir);
+      assert.ok(warnings.some(warning => warning.includes('markdown-fence:') && warning.includes('bad.md')), warnings.join('\n'));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

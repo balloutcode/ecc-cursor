@@ -244,6 +244,54 @@ function scanBarePluginRoot(root) {
   return warnings;
 }
 
+const MARKDOWN_FENCE_LINE_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+
+/**
+ * CommonMark-style fence balance for bundled .md/.mdc files.
+ * Inside an open fence only a same-character closer with length >= opener
+ * and an empty info string ends it (so nested ``` / ```` and lang fences
+ * are handled). An unclosed opener is a warning.
+ */
+function scanUnbalancedMarkdownFences(root) {
+  const warnings = [];
+  for (const file of walkBundleFiles(root)) {
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (!/\.(md|mdc)$/i.test(rel)) continue;
+    let text;
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      warnings.push(`markdown-fence unreadable: ${rel}: ${err.message}`);
+      continue;
+    }
+    let open = null;
+    text.split(/\n/).forEach((line, index) => {
+      const match = line.match(MARKDOWN_FENCE_LINE_RE);
+      if (!match) return;
+      const marker = match[1];
+      const info = match[2];
+      if (open) {
+        if (marker[0] === open.ch && marker.length >= open.n && !String(info).trim()) {
+          open = null;
+        }
+        return;
+      }
+      open = {
+        ch: marker[0],
+        n: marker.length,
+        line: index + 1,
+        info: String(info).trim().slice(0, 40),
+      };
+    });
+    if (open) {
+      const info = open.info ? ` ${open.info}` : '';
+      warnings.push(`markdown-fence: ${rel}:${open.line}: unclosed ${open.ch.repeat(open.n)}${info}`);
+    }
+  }
+  warnings.sort();
+  return warnings;
+}
+
 function scanClaudeBundle(root, allowlist) {
   const entries = Array.isArray(allowlist && allowlist.entries) ? allowlist.entries : [];
   const words = Array.isArray(allowlist && allowlist.words) ? allowlist.words : [];
@@ -364,5 +412,6 @@ module.exports = {
   textHasMultilineVariableCli,
   stripAllowlisted,
   scanBarePluginRoot,
+  scanUnbalancedMarkdownFences,
   scanClaudeBundle,
 };

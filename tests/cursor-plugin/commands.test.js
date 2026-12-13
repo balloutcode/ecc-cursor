@@ -531,7 +531,8 @@ function runTests() {
       assert.ok(!init.includes(banned), `project-init still contains ${banned}`);
     }
     const auto = read('auto-update');
-    assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Reload Window'), 'auto-update does not describe the Cursor update path');
+    assert.ok(auto.includes('Customize') && auto.includes('install-local') && auto.includes('Developer: Reload Window'), 'auto-update does not describe the Grok Build update path');
+    assert.ok(auto.includes('Grok Build') && !/\bThe Cursor plugin\b/.test(auto), 'auto-update still names Cursor as the product');
     assert.ok(!auto.includes('regenerate') && !auto.includes('install-state'), 'auto-update still regenerates install state');
     for (const banned of ['install-state', 'installer', 'install-plan', 'install-apply', '--target', '--dry-run']) {
       assert.ok(!auto.includes(banned), `auto-update still contains ${banned}`);
@@ -545,6 +546,8 @@ function runTests() {
     const sessions = read('sessions');
     assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
     assert.ok(sessions.includes('session-data inside the agent data home'), 'sessions prose does not name the agent data home');
+    assert.ok(sessions.includes('The default agent data home is'), 'sessions still says On Cursor the default');
+    assert.ok(!/On Cursor the default/i.test(sessions), 'sessions still names Cursor as the product for the default path');
     assert.ok(sessions.includes('~/.cursor/ecc/session-data/'), 'sessions default session-data path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/session-aliases.json'), 'sessions alias path missing');

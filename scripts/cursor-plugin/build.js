@@ -45,7 +45,7 @@ const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
-const { scanClaudeBundle, scanBarePluginRoot } = require('../lib/cursor-plugin/claude-bundle-scan');
+const { scanClaudeBundle, scanBarePluginRoot, scanUnbalancedMarkdownFences } = require('../lib/cursor-plugin/claude-bundle-scan');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -1014,6 +1014,8 @@ function build() {
   warnings.push(...claudeScan.warnings);
   const barePluginRootWarnings = scanBarePluginRoot(OUT_ROOT);
   warnings.push(...barePluginRootWarnings);
+  const markdownFenceWarnings = scanUnbalancedMarkdownFences(OUT_ROOT);
+  warnings.push(...markdownFenceWarnings);
 
   const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (mcpJson ? 1 : 0);
   const totalFiles = allOps.length + rawFiles;

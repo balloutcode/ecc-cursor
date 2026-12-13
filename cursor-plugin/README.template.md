@@ -16,17 +16,17 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Install
 
-- Local development: from a checkout of the fork, run the install-local
+- Local development: from a clone of the ecc-cursor fork, run the install-local
   Node program (documented in
   https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md),
-  then fully quit and reopen Cursor. That program is a fork tool; it is not
+  then Restart Grok Build, or run Developer: Reload Window. That program is a fork tool; it is not
   part of the installed plugin.
 - From GitHub (release branch): Customize -> Plugins -> From GitHub Repository
   -> `https://github.com/balloutcode/ecc-cursor` (phase 8).
 
 ## Requirements
 
-- Node.js >= 18 in PATH (runtime scripts and future hook entry points run through node; no bash on Windows).
+- Node.js >= 18 in PATH (plugin runtime scripts run through node; no bash on Windows).
 
 ## License
 

@@ -135,7 +135,8 @@
     "scripts/lib/install/opencode-script-boundary.js": "platform install logic (pruned)",
     "scripts/claw.js": "не портируется в Grok Build (нужен API-ключ): REPL around a headless CLI",
     "scripts/ci/validate-skill-host-compat.js": "статический линтер плейсхолдеров Claude, в Grok Build не нужен",
-    "scripts/hooks/cost-tracker.js": "портируется в фазе 6: контракт Stop (cache-токены, CLAUDE_TRANSCRIPT_PATH, CLAUDE_SESSION_ID) не совпадает с хуками Grok Build"
+    "scripts/hooks/cost-tracker.js": "портируется в фазе 6: контракт Stop (cache-токены, CLAUDE_TRANSCRIPT_PATH, CLAUDE_SESSION_ID) не совпадает с хуками Grok Build",
+    "scripts/cursor-plugin/install-local.js": "fork-only installer: REPO_ROOT/build/cursor-plugin/ecc-cursor; not part of the installed plugin (run from an ecc-cursor clone)"
   },
   "note": "Script exclusions are belt-and-braces: the require-closure (PLAN.md section 2) never reaches them from hooks/skills/commands/agents roots. Listed explicitly for the drift test and for report.json."
 }
