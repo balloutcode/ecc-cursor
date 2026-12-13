@@ -285,15 +285,19 @@ function resolvePhaseScope(coreScope, phaseProfile) {
 
 /** Serialize a resolved scope object into scope.json shape for --scope. */
 function scopeToJsonDoc(scope) {
+  const core = {
+    allowedRoots: [...(scope.allowedRoots || [])],
+    deniedPaths: [...(scope.deniedPaths || [])],
+    deniedPrefixes: [...(scope.deniedPrefixes || [])],
+    guardFiles: [...(scope.guardFiles || [])],
+    guardPrefixes: [...(scope.guardPrefixes || [])],
+  };
+  if (scope.devHarnessPaths && scope.devHarnessPaths.size > 0) {
+    core.devHarnessPaths = [...scope.devHarnessPaths];
+  }
   return {
     version: scope.version || 1,
-    core: {
-      allowedRoots: [...(scope.allowedRoots || [])],
-      deniedPaths: [...(scope.deniedPaths || [])],
-      deniedPrefixes: [...(scope.deniedPrefixes || [])],
-      guardFiles: [...(scope.guardFiles || [])],
-      guardPrefixes: [...(scope.guardPrefixes || [])],
-    },
+    core,
   };
 }
 
