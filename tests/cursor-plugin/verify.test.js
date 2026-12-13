@@ -31,6 +31,8 @@ const {
   formatSummaryBlock,
   resolvePhaseScope,
   runVerify,
+  collectChangedJsFiles,
+  runSyntaxChecks,
   BUILD_RUNTIME_MODULES,
   CORE_STEP_IDS,
 } = require('../../scripts/lib/cursor-plugin/verify');
@@ -59,6 +61,29 @@ function withTempDir(fn) {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${(result.stderr || result.stdout || '').trim()}`);
+  }
+  return result;
+}
+
+/** Minimal five-tree git repo for collectChangedJsFiles / syntax-check tests. */
+function initChangedJsFixture(dir) {
+  git(dir, 'init');
+  git(dir, 'config', 'user.email', 'verify-test@example.com');
+  git(dir, 'config', 'user.name', 'Verify Test');
+  const rel = path.join('scripts', 'lib', 'cursor-plugin', 'fixture.js');
+  const abs = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, 'module.exports = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'base');
+  const base = git(dir, 'rev-parse', 'HEAD').stdout.trim();
+  return { base, rel, abs };
 }
 
 function runTests() {
@@ -675,6 +700,53 @@ function runTests() {
   check('parseBuildStdout reads warnings', () => {
     const parsed = parseBuildStdout('  warnings: 0\n  files: 928\n');
     assert.strictEqual(parsed.warnings, 0);
+  });
+
+  check('collectChangedJsFiles skips deleted JS; syntax-check stays ok', () => {
+    withTempDir(dir => {
+      const { base, abs } = initChangedJsFixture(dir);
+      fs.unlinkSync(abs);
+      const changed = collectChangedJsFiles(base, dir);
+      assert.ok(!changed.some(f => f.endsWith('fixture.js')), `unexpected: ${changed.join(',')}`);
+      const syn = runSyntaxChecks(changed);
+      assert.strictEqual(syn.ok, true, syn.details);
+      // Unstaged delete relative to HEAD must also be excluded.
+      const vsHead = collectChangedJsFiles('HEAD', dir);
+      assert.ok(!vsHead.some(f => path.resolve(f) === path.resolve(abs)));
+      assert.ok(!fs.existsSync(abs));
+    });
+  });
+
+  check('collectChangedJsFiles checks renamed JS at new path only', () => {
+    withTempDir(dir => {
+      const { base, rel } = initChangedJsFixture(dir);
+      const newRel = path.join('scripts', 'lib', 'cursor-plugin', 'renamed-fixture.js');
+      const newAbs = path.join(dir, newRel);
+      git(dir, 'mv', rel, newRel);
+      git(dir, 'commit', '-m', 'rename');
+      const changed = collectChangedJsFiles(base, dir).map(f => path.resolve(f));
+      assert.ok(changed.includes(path.resolve(newAbs)), `missing new path in ${changed.join(',')}`);
+      assert.ok(!changed.some(f => f.endsWith(`${path.sep}fixture.js`)), 'old path must not be checked');
+      const syn = runSyntaxChecks(changed);
+      assert.strictEqual(syn.ok, true, syn.details);
+    });
+  });
+
+  check('runSyntaxChecks FAILs on broken existing JS (space in name)', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const brokenRel = path.join('scripts', 'lib', 'cursor-plugin', 'broken name.js');
+      const brokenAbs = path.join(dir, brokenRel);
+      fs.writeFileSync(brokenAbs, 'function ({\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'broken');
+      const changed = collectChangedJsFiles(base, dir);
+      assert.ok(changed.some(f => path.resolve(f) === path.resolve(brokenAbs)));
+      const syn = runSyntaxChecks(changed);
+      assert.strictEqual(syn.ok, false);
+      assert.ok(/syntax errors/.test(syn.details));
+      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+    });
   });
 
   check('CLI invalid phase JSON exits 2 with SUMMARY', () => {

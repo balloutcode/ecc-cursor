@@ -808,9 +808,11 @@ function collectBundleJsFiles(bundleRoot = BUNDLE_ROOT) {
 
 function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
   const range = `${base}...HEAD`;
-  const committed = runGit(['diff', '--name-only', range], repoRoot);
-  const unstaged = runGit(['diff', '--name-only', 'HEAD'], repoRoot);
-  const staged = runGit(['diff', '--name-only', '--cached'], repoRoot);
+  // --diff-filter=d excludes deletions so node --check is not run on missing paths.
+  // Renames: new path is kept; old path is omitted (or filtered by existsSync below).
+  const committed = runGit(['diff', '--name-only', '--diff-filter=d', range], repoRoot);
+  const unstaged = runGit(['diff', '--name-only', '--diff-filter=d', 'HEAD'], repoRoot);
+  const staged = runGit(['diff', '--name-only', '--diff-filter=d', '--cached'], repoRoot);
   const untracked = runGit(['ls-files', '--others', '--exclude-standard'], repoRoot);
   const names = new Set();
   for (const block of [committed.stdout, unstaged.stdout, staged.stdout, untracked.stdout]) {
@@ -822,7 +824,10 @@ function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
       names.add(p);
     }
   }
-  return [...names].sort().map(rel => path.join(repoRoot, rel));
+  return [...names]
+    .sort()
+    .map(rel => path.join(repoRoot, rel))
+    .filter(abs => fs.existsSync(abs));
 }
 
 function runSyntaxChecks(files) {
