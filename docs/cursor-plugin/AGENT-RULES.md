@@ -101,6 +101,7 @@ pass/fail narrative beyond that block. The table below is reference only
 | preflight | node engines + `node_modules` modules required by build (`js-yaml`, `ajv`) |
 | scope-guard `--base` | no OUT OF SCOPE |
 | `build.js` | 0 warnings; bundle counters match `verify-baseline.json` |
+| **facts** (after build) | `cursor-plugin/maps/bundle-facts.json`: block hits / zero-class >0 / ratchet above baseline / frozen change → FAIL; observe hits are ok but listed |
 | `validate.js` | 0 warnings |
 | `ECC_TEST_ONLY=cursor-plugin` tests | 0 failures |
 | `node --check` | bundle `.js/.mjs/.cjs` + changed JS in the five trees |
@@ -111,6 +112,27 @@ pass/fail narrative beyond that block. The table below is reference only
 
 Also compare bundle trees when the phase must not change the shippable plugin
 (**bundle must be identical** aside from possible `report.json` timestamps).
+
+## Bundle facts registry
+
+`cursor-plugin/maps/bundle-facts.json` is a **guard file**. Edits show up in
+scope-guard as GUARD FILES CHANGED.
+
+- **facts** — truths about Grok Build (`forbid` / `require`, `scope`, `allow`
+  with exact `count` like the Claude allowlist). `mode: observe` reports hits
+  without failing verify; `mode: block` fails on any hit. New facts start in
+  `observe` until two clean reviews promote them.
+- **classes** — `kind: zero` must stay at 0; `kind: ratchet` must not grow past
+  `baseline` (a drop is ok and hints to lower the baseline). Zero classes wrap
+  `claude-bundle-scan` helpers (bare plugin root, fences, Claude warnings) plus
+  `install-local.js` absence.
+- **frozen** — pinned field/fragment hashes until a named phase (e.g. package
+  `description` until phase 8). Changing the frozen value without updating the
+  registry fails verify.
+
+Do **not** weaken a fact, raise a ratchet baseline, or unfreeze an entry only
+to stay green. Fix the bundle in a dedicated fix branch, or wait for a
+deliberate registry edit that reviewers can see.
 
 ## Deferred (not findings)
 

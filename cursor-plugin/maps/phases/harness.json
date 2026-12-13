@@ -3,5 +3,5 @@
   "extends": null,
   "scope": {},
   "checks": [],
-  "acceptance": "Harness step 2: one verify command for every agent/phase. Bundle counters and audit scores must match verify-baseline.json. No quality verdicts — SUMMARY facts only."
+  "acceptance": "Harness step 3: verify includes core facts step after build (bundle-facts.json). Bundle counters and audit scores must match verify-baseline.json. Observe fact hits are reported; block/zero/ratchet/frozen failures FAIL. No quality verdicts — SUMMARY facts only."
 }

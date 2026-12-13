@@ -1073,7 +1073,7 @@ function runTests() {
   });
 
   check('CLI --phase nope exits 2', () => {
-    const result = spawnSync(process.execPath, [VERIFY_CLI, '--phase', 'nope', '--skip', 'preflight,scope-guard,build,validate,tests,syntax-check,check-links,audit-repo,audit-consumer,git-status'], {
+    const result = spawnSync(process.execPath, [VERIFY_CLI, '--phase', 'nope', '--skip', 'preflight,scope-guard,build,facts,validate,tests,syntax-check,check-links,audit-repo,audit-consumer,git-status'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     });
@@ -1106,7 +1106,7 @@ function runTests() {
         args: {
           base: 'HEAD',
           phase: 'harness',
-          skip: ['preflight', 'scope-guard', 'build', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          skip: ['preflight', 'scope-guard', 'build', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
           allowDirty: true,
         },
         baseline: {
