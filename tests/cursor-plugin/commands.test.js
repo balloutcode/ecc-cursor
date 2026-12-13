@@ -542,11 +542,14 @@ function runTests() {
     assert.ok(save.includes("resolveAgentDataHome(),'session-data'"), 'save-session resolver missing');
     assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
     assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
+    assert.ok(save.includes('agent data home (`~/.cursor/ecc` by default'), 'save-session does not name ~/.cursor/ecc as the agent data home');
+    assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(save), 'save-session still calls session-data the agent data home');
     assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
     const sessions = read('sessions');
     assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
-    assert.ok(sessions.includes('session-data inside the agent data home'), 'sessions prose does not name the agent data home');
-    assert.ok(sessions.includes('The default agent data home is'), 'sessions still says On Cursor the default');
+    assert.ok(sessions.includes('agent data home (`~/.cursor/ecc` by default)'), 'sessions does not name ~/.cursor/ecc as the agent data home');
+    assert.ok(sessions.includes('sessions directory `~/.cursor/ecc/session-data/`'), 'sessions does not name the sessions directory');
+    assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(sessions), 'sessions still calls session-data the agent data home');
     assert.ok(!/On Cursor the default/i.test(sessions), 'sessions still names Cursor as the product for the default path');
     assert.ok(sessions.includes('~/.cursor/ecc/session-data/'), 'sessions default session-data path missing');
     assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');

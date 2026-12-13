@@ -2251,22 +2251,16 @@
         "note": "The relative doc is not in the bundle."
       },
       {
-        "id": "mcp-transport-client",
-        "match": "(e.g. Claude Desktop)",
-        "replace": "(for example a desktop MCP client)",
-        "note": "The transport example is not named Claude."
-      },
-      {
         "id": "mcp-cursor-remote-transport",
-        "match": "Streamable HTTP is preferred for remote (Cursor, cloud).",
-        "replace": "Streamable HTTP is preferred for remote (Grok Build, cloud).",
-        "note": "Remote client is Grok Build."
+        "match": "stdio for local clients (e.g. Claude Desktop); Streamable HTTP is preferred for remote (Cursor, cloud).",
+        "replace": "stdio when Grok Build launches a local server from `.cursor/mcp.json` (`command`/`args`); Streamable HTTP when the server is reached by `url` (local or remote).",
+        "note": "Grok Build is the host: stdio = local launch, Streamable HTTP = URL. See docs.grok.com/build/agents-window/mcp."
       },
       {
         "id": "mcp-cursor-remote-clients",
-        "match": "For Cursor, cloud, or other remote clients, use **Streamable HTTP**",
-        "replace": "For Grok Build, cloud, or other remote clients, use **Streamable HTTP**",
-        "note": "Remote client is Grok Build."
+        "match": "For Cursor, cloud, or other remote clients, use **Streamable HTTP** (single MCP HTTP endpoint per current spec). Support legacy HTTP/SSE only when backward compatibility is required.",
+        "replace": "When the server is reached by `url`, use **Streamable HTTP** (single MCP HTTP endpoint per current spec; local or remote). Support legacy HTTP/SSE only when backward compatibility is required.",
+        "note": "Streamable HTTP is a URL transport, not a Grok Build-as-remote-client label. See docs.grok.com/build/agents-window/mcp."
       }
     ],
     "video-editing": [

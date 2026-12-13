@@ -218,7 +218,7 @@ function rewriteSessionStore(content) {
     next = next.replace('Create `~/.claude/session-data/', 'Create `$SESSION_DIR/');
     next = next.replace(
       '- Use the canonical global session store: `~/.claude/session-data/`',
-      '- Session files live in `session-data` inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`.'
+      '- Session files live in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default).'
     );
   }
   if (isResume) {
@@ -234,7 +234,7 @@ function rewriteSessionStore(content) {
   if (isSave) {
     next = next.replace(
       "Create the canonical sessions folder in the user's Claude home directory:",
-      'Create `session-data` inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`:'
+      'Create the sessions directory `session-data` inside the agent data home (`~/.cursor/ecc` by default; sessions path `~/.cursor/ecc/session-data/`):'
     );
   }
   next = next.split('~/.claude/session-data').join('~/.cursor/ecc/session-data');
@@ -250,12 +250,12 @@ function rewriteSessionsCommand(content) {
   let next = content.split(
     '- Sessions are stored as markdown files in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    '- Sessions are stored as markdown files in session-data inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`.'
+    '- Sessions are stored as markdown files in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default), with legacy reads from `~/.cursor/ecc/sessions/`.'
   );
   next = next.split(
     'stored in `~/.claude/session-data/` with legacy reads from `~/.claude/sessions/`'
   ).join(
-    'stored in session-data inside the agent data home. The default agent data home is `~/.cursor/ecc/session-data/`, with legacy reads from `~/.cursor/ecc/sessions/`'
+    'stored in the sessions directory `~/.cursor/ecc/session-data/` inside the agent data home (`~/.cursor/ecc` by default), with legacy reads from `~/.cursor/ecc/sessions/`'
   );
   next = next.split(
     '- Aliases are stored in `~/.claude/session-aliases.json`'
