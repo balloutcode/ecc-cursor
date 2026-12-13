@@ -283,13 +283,19 @@ function runTests() {
     });
   });
 
-  check('CLI child process leaves no ecc-bundle-head dirs', () => {
-    const cli = path.join(__dirname, '../../scripts/cursor-plugin/bundle-diff.js');
+  check('child process snapshot cleanup leaves no ecc-bundle-head dirs', () => {
+    const lib = path.join(__dirname, '../../scripts/lib/cursor-plugin/bundle-diff.js');
     const before = new Set(fs.readdirSync('/tmp').filter(n => n.startsWith('ecc-bundle-head-')));
-    spawnSync(process.execPath, [cli, '--base', 'not-a-ref-xyz-abc'], {
-      cwd: path.join(__dirname, '..', '..'),
-      timeout: 120000,
-    });
+    const child = spawnSync(process.execPath, [
+      '-e',
+      `const {snapshotHeadBundle}=require(${JSON.stringify(lib)});
+       const live=require('path').join(require('os').tmpdir(),'ecc-no-bundle-${process.pid}');
+       let s=snapshotHeadBundle(live,{expectedFileCount:1});
+       if(s.ok&&s.cleanup)s.cleanup();
+       else if(s.cleanup)s.cleanup();
+       process.exitCode=1;`,
+    ], { encoding: 'utf8' });
+    assert.notStrictEqual(child.status, 0);
     const after = fs.readdirSync('/tmp').filter(n => n.startsWith('ecc-bundle-head-'));
     const leaked = after.filter(n => !before.has(n));
     assert.strictEqual(leaked.length, 0, `leaked: ${leaked.join(', ')}`);

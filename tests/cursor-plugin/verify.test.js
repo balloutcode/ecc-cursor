@@ -1235,10 +1235,6 @@ function runTests() {
           consumer: { score: 0, max: 39 },
         },
       };
-      const buildCursor = path.join(REPO_ROOT, 'build', 'cursor-plugin');
-      if (fs.existsSync(buildCursor)) {
-        fs.rmSync(buildCursor, { recursive: true, force: true });
-      }
       const snapDir = path.join(dir, 'mock-head-snap');
       const result = runVerify({
         args: {
