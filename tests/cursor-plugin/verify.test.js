@@ -22,13 +22,16 @@ const {
   runPreflight,
   parseValidateOutput,
   parseTestRunnerOutput,
+  evaluateTestResults,
+  assertFreshReport,
   parseBuildStdout,
   formatSummaryBlock,
   resolvePhaseScope,
   runVerify,
   BUILD_RUNTIME_MODULES,
+  CORE_STEP_IDS,
 } = require('../../scripts/lib/cursor-plugin/verify');
-const { loadScope } = require('../../scripts/lib/cursor-plugin/scope');
+const { loadScope, classifyPath } = require('../../scripts/lib/cursor-plugin/scope');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const VERIFY_CLI = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'verify.js');
@@ -141,6 +144,67 @@ function runTests() {
     });
   });
 
+  check('loadPhaseProfile invalid JSON → PhaseLoadError', () => {
+    withTempDir(dir => {
+      fs.writeFileSync(path.join(dir, 'broken.json'), '{not json');
+      assert.throws(
+        () => loadPhaseProfile('broken', { phasesDir: dir }),
+        err => err instanceof PhaseLoadError && err.code === 'INVALID_JSON'
+      );
+    });
+  });
+
+  check('extends allowedRoots subset ok; deniedPaths union', () => {
+    withTempDir(dir => {
+      fs.writeFileSync(path.join(dir, 'base.json'), JSON.stringify({
+        id: 'base',
+        extends: null,
+        scope: {
+          allowedRoots: ['docs/cursor-plugin/', 'scripts/cursor-plugin/'],
+          deniedPaths: ['package.json'],
+        },
+        checks: [],
+        acceptance: '',
+      }));
+      fs.writeFileSync(path.join(dir, 'child.json'), JSON.stringify({
+        id: 'child',
+        extends: 'base',
+        scope: {
+          allowedRoots: ['docs/cursor-plugin/'],
+          deniedPaths: ['yarn.lock'],
+        },
+        checks: [],
+        acceptance: '',
+      }));
+      const profile = loadPhaseProfile('child', { phasesDir: dir });
+      assert.deepStrictEqual(profile.scope.allowedRoots, ['docs/cursor-plugin/']);
+      assert.deepStrictEqual(profile.scope.deniedPaths.sort(), ['package.json', 'yarn.lock'].sort());
+    });
+  });
+
+  check('extends allowedRoots wider than parent → PhaseLoadError', () => {
+    withTempDir(dir => {
+      fs.writeFileSync(path.join(dir, 'base.json'), JSON.stringify({
+        id: 'base',
+        extends: null,
+        scope: { allowedRoots: ['docs/cursor-plugin/'] },
+        checks: [],
+        acceptance: '',
+      }));
+      fs.writeFileSync(path.join(dir, 'child.json'), JSON.stringify({
+        id: 'child',
+        extends: 'base',
+        scope: { allowedRoots: ['docs/cursor-plugin/', 'scripts/cursor-plugin/'] },
+        checks: [],
+        acceptance: '',
+      }));
+      assert.throws(
+        () => loadPhaseProfile('child', { phasesDir: dir }),
+        err => err instanceof PhaseLoadError && /enlarges allowedRoots/.test(err.message)
+      );
+    });
+  });
+
   check('resolvePhaseScope narrows via existing resolveScope', () => {
     const scope = loadScope();
     const narrowed = resolvePhaseScope(scope, {
@@ -159,6 +223,17 @@ function runTests() {
       scope: { allowedRoots: ['skills/'] },
       checks: [],
     }), /enlarges allowedRoots/);
+  });
+
+  check('phase-narrowed scope marks in-tree but out-of-phase path out_of_scope', () => {
+    const scope = loadScope();
+    const narrowed = resolvePhaseScope(scope, {
+      id: 'docs-only',
+      scope: { allowedRoots: ['docs/cursor-plugin/'] },
+      checks: [],
+    });
+    assert.strictEqual(classifyPath('docs/cursor-plugin/AGENT-RULES.md', narrowed), 'guard');
+    assert.strictEqual(classifyPath('scripts/cursor-plugin/verify.js', narrowed), 'out_of_scope');
   });
 
   check('compareBundleCounts match', () => {
@@ -216,7 +291,7 @@ function runTests() {
     assert.ok(cmp.details.includes('brand-new-fail'));
   });
 
-  check('compareAudit notes disappeared known failure', () => {
+  check('compareAudit FAIL when known failure disappears', () => {
     const report = {
       overall_score: 80,
       max_score: 80,
@@ -230,9 +305,33 @@ function runTests() {
       knownFailures: [{ id: 'tool-command-parity', reason: 'upstream' }],
     };
     const cmp = compareAudit(report, expectation, 'repo');
-    assert.strictEqual(cmp.ok, true);
-    assert.ok(cmp.notes.some(n => /обнови baseline/.test(n)));
-    assert.ok(cmp.notes.some(n => /tool-command-parity/.test(n)));
+    assert.strictEqual(cmp.ok, false);
+    assert.ok(/обнови verify-baseline\.json/.test(cmp.details));
+    assert.ok(/tool-command-parity/.test(cmp.details));
+  });
+
+  check('compareAudit FAIL when score above baseline (false PASS before)', () => {
+    const report = {
+      overall_score: 39,
+      max_score: 39,
+      checks: [],
+    };
+    const expectation = { score: 0, max: 39 };
+    const cmp = compareAudit(report, expectation, 'consumer');
+    assert.strictEqual(cmp.ok, false);
+    assert.ok(/39\/39 ≠ baseline 0\/39/.test(cmp.details));
+  });
+
+  check('compareAudit FAIL when overall_score missing (NaN false PASS before)', () => {
+    const report = { max_score: 80, checks: [] };
+    const expectation = {
+      score: 78,
+      max: 80,
+      knownFailures: [{ id: 'tool-command-parity', reason: 'upstream' }],
+    };
+    const cmp = compareAudit(report, expectation, 'repo');
+    assert.strictEqual(cmp.ok, false);
+    assert.ok(/missing finite/.test(cmp.details));
   });
 
   check('compareAudit accepts matching repo baseline', () => {
@@ -288,23 +387,126 @@ function runTests() {
     const parsed = parseValidateOutput('validate OK (2 warning(s))\n  WARN: a\n  WARN: b\n', '');
     assert.strictEqual(parsed.warnings, 2);
     assert.strictEqual(parsed.failures, 0);
+    assert.strictEqual(parsed.parsed, true);
   });
 
-  check('parseTestRunnerOutput extracts passed/failed/files', () => {
+  check('parseValidateOutput unparsed without OK/FAILED (false PASS before)', () => {
+    const parsed = parseValidateOutput('something ran\n', '');
+    assert.strictEqual(parsed.parsed, false);
+    assert.strictEqual(parsed.warnings, 0);
+    assert.strictEqual(parsed.failures, 0);
+  });
+
+  check('parseTestRunnerOutput sums three per-file formats to real total', () => {
     const stdout = [
-      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/a.test.js","cursor-plugin/b.test.js"]}',
-      'Passed: 10, Failed: 0',
-      'ECC_TEST_COMPLETE {"counts":{"planned":2,"attempted":2,"completed":2,"passed":2,"failed":0},"integrity":{"ok":true,"errors":[]}}',
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/a.test.js","cursor-plugin/b.test.js","cursor-plugin/c.test.js"]}',
+      '━━━ Running cursor-plugin/a.test.js ━━━',
+      '=== 16 passed, 0 failed ===',
+      'ECC_TEST_FILE {"file":"cursor-plugin/a.test.js"}',
+      '━━━ Running cursor-plugin/b.test.js ━━━',
+      'Results: 24 passed, 0 failed',
+      'ECC_TEST_FILE {"file":"cursor-plugin/b.test.js"}',
+      '━━━ Running cursor-plugin/c.test.js ━━━',
+      'Passed: 20, Failed: 0',
+      'ECC_TEST_COMPLETE {"counts":{"planned":3,"attempted":3,"completed":3,"passed":3,"failed":0},"integrity":{"ok":true,"errors":[]}}',
+      'Final Results',
+      'Passed:        20',
+      'Failed:         0',
+      'Passed: 20, Failed: 0',
     ].join('\n');
     const parsed = parseTestRunnerOutput(stdout, '');
-    assert.strictEqual(parsed.passed, 10);
+    assert.strictEqual(parsed.passed, 60);
     assert.strictEqual(parsed.failed, 0);
-    assert.strictEqual(parsed.files, 2);
+    assert.strictEqual(parsed.filesWithSummary, 3);
+    assert.strictEqual(parsed.files, 3);
+    const evaluated = evaluateTestResults(parsed, 0);
+    assert.strictEqual(evaluated.ok, true);
+  });
+
+  check('evaluateTestResults FAIL on Results: 0 passed, 1 failed with exit 0 (false PASS before)', () => {
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/x.test.js"]}',
+      '━━━ Running cursor-plugin/x.test.js ━━━',
+      'Results: 0 passed, 1 failed',
+      'ECC_TEST_COMPLETE {"counts":{"planned":1,"attempted":1,"completed":1,"passed":1,"failed":0},"integrity":{"ok":true,"errors":[]}}',
+      'Final Results',
+      'Passed:         0',
+      'Failed:         0',
+      'Passed: 0, Failed: 0',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    assert.strictEqual(parsed.failed, 1);
+    const evaluated = evaluateTestResults(parsed, 0);
+    assert.strictEqual(evaluated.ok, false);
+    assert.ok(evaluated.reasons.some(r => /failed 1/.test(r)));
+  });
+
+  check('parseTestRunnerOutput ignores Results: inside PASS: test names', () => {
+    const stdout = [
+      'ECC_TEST_PLAN {"jobs":1,"files":["cursor-plugin/verify.test.js"]}',
+      '━━━ Running cursor-plugin/verify.test.js ━━━',
+      '  PASS: evaluateTestResults FAIL on Results: 0 passed, 1 failed with exit 0 (false PASS before)',
+      '  PASS: something else',
+      'Passed: 32, Failed: 0',
+      'ECC_TEST_COMPLETE {"counts":{"planned":1,"attempted":1,"completed":1,"passed":1,"failed":0},"integrity":{"ok":true,"errors":[]}}',
+    ].join('\n');
+    const parsed = parseTestRunnerOutput(stdout, '');
+    assert.strictEqual(parsed.passed, 32);
+    assert.strictEqual(parsed.failed, 0);
+    assert.strictEqual(evaluateTestResults(parsed, 0).ok, true);
+  });
+
+  check('evaluateTestResults FAIL when no per-file totals (zeros false PASS before)', () => {
+    const parsed = parseTestRunnerOutput('ECC_TEST_PLAN {"jobs":1,"files":["a.test.js"]}\nno summaries\n', '');
+    assert.strictEqual(parsed.parsed, false);
+    assert.strictEqual(parsed.passed, 0);
+    const evaluated = evaluateTestResults(parsed, 0);
+    assert.strictEqual(evaluated.ok, false);
+    assert.ok(evaluated.reasons.includes('unparsed'));
+    assert.ok(evaluated.reasons.includes('passed = 0'));
+  });
+
+  check('assertFreshReport FAIL on stale mtime (false PASS before)', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, '{"counts":{}}\n');
+      const mtimeBefore = fs.statSync(reportPath).mtimeMs;
+      const fresh = assertFreshReport(reportPath, mtimeBefore, Date.now());
+      assert.strictEqual(fresh.ok, false);
+      assert.strictEqual(fresh.details, 'stale report');
+    });
+  });
+
+  check('assertFreshReport ok when mtime advances', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, '{"counts":{}}\n');
+      const mtimeBefore = fs.statSync(reportPath).mtimeMs;
+      const later = new Date(Date.now() + 2000);
+      fs.utimesSync(reportPath, later, later);
+      const fresh = assertFreshReport(reportPath, mtimeBefore, Date.now() - 5000);
+      assert.strictEqual(fresh.ok, true);
+    });
   });
 
   check('parseBuildStdout reads warnings', () => {
     const parsed = parseBuildStdout('  warnings: 0\n  files: 928\n');
     assert.strictEqual(parsed.warnings, 0);
+  });
+
+  check('CLI invalid phase JSON exits 2 with SUMMARY', () => {
+    withTempDir(dir => {
+      fs.writeFileSync(path.join(dir, 'current.json'), '{"phase":"badjson"}');
+      fs.writeFileSync(path.join(dir, 'badjson.json'), '{broken');
+      const result = runVerify({
+        args: { phase: 'badjson', skip: [...CORE_STEP_IDS] },
+        phasesDir: dir,
+        currentPhasePath: path.join(dir, 'current.json'),
+      });
+      assert.strictEqual(result.exitCode, 2);
+      assert.ok(result.summary.includes('## SUMMARY'));
+      assert.ok(/Invalid phase JSON/.test(result.error || result.summary));
+    });
   });
 
   check('formatSummaryBlock marks SKIPPED and FAIL count', () => {
@@ -367,6 +569,8 @@ function runTests() {
             return { status: 0, stdout: 'summary: allowed=0 guard=0 out_of_scope=0\n', stderr: '', error: null };
           }
           if (name.endsWith('build.js')) {
+            const later = new Date(Date.now() + 2000);
+            fs.utimesSync(reportPath, later, later);
             return { status: 0, stdout: 'warnings: 0\n', stderr: '', error: null };
           }
           if (name.endsWith('validate.js')) {

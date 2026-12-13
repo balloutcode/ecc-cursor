@@ -6,9 +6,15 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { loadScope, resolveScope, REPO_ROOT: SCOPE_REPO_ROOT } = require('./scope');
+const {
+  loadScope,
+  resolveScope,
+  normalizeRepoPath,
+  REPO_ROOT: SCOPE_REPO_ROOT,
+} = require('./scope');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -116,7 +122,15 @@ function readCurrentPhaseId(currentPath = CURRENT_PHASE_PATH) {
   if (!fs.existsSync(currentPath)) {
     throw new PhaseLoadError(`Missing current phase file: ${currentPath}`);
   }
-  const doc = readJson(currentPath);
+  let doc;
+  try {
+    doc = readJson(currentPath);
+  } catch (err) {
+    throw new PhaseLoadError(
+      `Invalid phase JSON (current): ${err.message}`,
+      'INVALID_JSON'
+    );
+  }
   if (!doc.phase || typeof doc.phase !== 'string') {
     throw new PhaseLoadError(`current.json missing string "phase": ${currentPath}`);
   }
@@ -144,7 +158,15 @@ function loadPhaseProfile(phaseId, options = {}) {
   if (!fs.existsSync(filePath)) {
     throw new PhaseLoadError(`Unknown phase: ${phaseId}`);
   }
-  const raw = readJson(filePath);
+  let raw;
+  try {
+    raw = readJson(filePath);
+  } catch (err) {
+    throw new PhaseLoadError(
+      `Invalid phase JSON (${phaseId}): ${err.message}`,
+      'INVALID_JSON'
+    );
+  }
   const self = {
     id: raw.id || phaseId,
     extends: raw.extends == null ? null : raw.extends,
@@ -159,18 +181,75 @@ function loadPhaseProfile(phaseId, options = {}) {
   return mergePhaseProfiles(parent, self);
 }
 
-function mergePhaseProfiles(parent, child) {
-  const scope = { ...(parent.scope || {}) };
-  const childScope = child.scope || {};
-  for (const key of Object.keys(childScope)) {
-    if (Array.isArray(childScope[key]) && Array.isArray(scope[key])) {
-      scope[key] = [...scope[key], ...childScope[key]];
-    } else if (Array.isArray(childScope[key])) {
-      scope[key] = [...childScope[key]];
-    } else {
-      scope[key] = childScope[key];
+function normalizeScopeRoot(root) {
+  const p = normalizeRepoPath(root);
+  return p.endsWith('/') ? p : `${p}/`;
+}
+
+function isScopeRootUnder(childRoot, parentRoot) {
+  const c = normalizeScopeRoot(childRoot);
+  const p = normalizeScopeRoot(parentRoot);
+  return c === p || c.startsWith(p);
+}
+
+/**
+ * Child allowedRoots must be a subset of parent roots (narrowing only).
+ * Wider child roots → PhaseLoadError.
+ */
+function assertAllowedRootsNarrow(parentRoots, childRoots, phaseId) {
+  if (!childRoots || childRoots.length === 0) return;
+  if (!parentRoots || parentRoots.length === 0) return;
+  for (const cr of childRoots) {
+    if (!parentRoots.some(pr => isScopeRootUnder(cr, pr))) {
+      throw new PhaseLoadError(
+        `Phase "${phaseId}" enlarges allowedRoots with: ${normalizeScopeRoot(cr)}`,
+        'SCOPE_ENLARGE'
+      );
     }
   }
+}
+
+function mergeStringLists(parentList, childList) {
+  const out = [];
+  const seen = new Set();
+  for (const item of [...(parentList || []), ...(childList || [])]) {
+    const key = String(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function mergePhaseProfiles(parent, child) {
+  const parentScope = parent.scope || {};
+  const childScope = child.scope || {};
+  const scope = { ...parentScope };
+
+  if (childScope.allowedRoots) {
+    assertAllowedRootsNarrow(parentScope.allowedRoots, childScope.allowedRoots, child.id);
+    scope.allowedRoots = [...childScope.allowedRoots];
+  }
+
+  for (const key of ['deniedPaths', 'deniedPrefixes', 'guardFiles', 'guardPrefixes']) {
+    if (childScope[key]) {
+      scope[key] = mergeStringLists(parentScope[key], childScope[key]);
+    }
+  }
+
+  for (const key of Object.keys(childScope)) {
+    if (
+      key === 'allowedRoots'
+      || key === 'deniedPaths'
+      || key === 'deniedPrefixes'
+      || key === 'guardFiles'
+      || key === 'guardPrefixes'
+    ) {
+      continue;
+    }
+    scope[key] = childScope[key];
+  }
+
   const checkIds = new Set();
   const checks = [];
   for (const c of [...(parent.checks || []), ...(child.checks || [])]) {
@@ -189,6 +268,29 @@ function mergePhaseProfiles(parent, child) {
 
 function resolvePhaseScope(coreScope, phaseProfile) {
   return resolveScope(coreScope, phaseProfile.scope || {});
+}
+
+/** Serialize a resolved scope object into scope.json shape for --scope. */
+function scopeToJsonDoc(scope) {
+  return {
+    version: scope.version || 1,
+    core: {
+      allowedRoots: [...(scope.allowedRoots || [])],
+      deniedPaths: [...(scope.deniedPaths || [])],
+      deniedPrefixes: [...(scope.deniedPrefixes || [])],
+      guardFiles: [...(scope.guardFiles || [])],
+      guardPrefixes: [...(scope.guardPrefixes || [])],
+    },
+  };
+}
+
+function writeTempScopeFile(scope, tmpDir = os.tmpdir()) {
+  const filePath = path.join(
+    tmpDir,
+    `ecc-verify-scope-${process.pid}-${Date.now()}.json`
+  );
+  fs.writeFileSync(filePath, `${JSON.stringify(scopeToJsonDoc(scope), null, 2)}\n`, 'utf8');
+  return filePath;
 }
 
 function parseNodeMajor(version = process.version) {
@@ -298,41 +400,58 @@ function compareBundleCounts(actualCounts, baselineBundle) {
   };
 }
 
+function asFiniteNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return value;
+}
+
 /**
  * Compare harness audit JSON report to baseline expectations.
+ * Score and max must be finite and exactly equal to baseline.
+ * Repo: failed id set must equal knownFailures exactly.
+ * Consumer (no knownFailures): exactly baseline score/max (0/39).
  * @returns {{ ok: boolean, details: string, notes: string[] }}
  */
 function compareAudit(report, expectation, label = 'repo') {
   const notes = [];
-  const score = Number(report.overall_score);
-  const max = Number(report.max_score);
-  const expectedScore = Number(expectation.score);
-  const expectedMax = Number(expectation.max);
+  const score = asFiniteNumber(report && report.overall_score);
+  const max = asFiniteNumber(report && report.max_score);
+  const expectedScore = asFiniteNumber(expectation && expectation.score);
+  const expectedMax = asFiniteNumber(expectation && expectation.max);
 
-  if (max !== expectedMax) {
+  if (score == null || max == null) {
     return {
       ok: false,
-      details: `${label} max ${max} ≠ baseline ${expectedMax}`,
+      details: `${label} missing finite overall_score/max_score`,
+      notes,
+    };
+  }
+  if (expectedScore == null || expectedMax == null) {
+    return {
+      ok: false,
+      details: `${label} baseline score/max not finite`,
       notes,
     };
   }
 
   const trackKnown = Object.prototype.hasOwnProperty.call(expectation, 'knownFailures');
-  const failedIds = (report.checks || []).filter(c => !c.pass).map(c => c.id).sort();
-  const known = trackKnown
-    ? (expectation.knownFailures || []).map(k => (typeof k === 'string' ? k : k.id))
-    : [];
-  const knownSet = new Set(known);
-  const failedSet = new Set(failedIds);
-
   if (trackKnown) {
+    const failedIds = (report.checks || []).filter(c => !c.pass).map(c => c.id).sort();
+    const known = (expectation.knownFailures || [])
+      .map(k => (typeof k === 'string' ? k : k.id))
+      .sort();
+    const knownSet = new Set(known);
+    const failedSet = new Set(failedIds);
     const newFailures = failedIds.filter(id => !knownSet.has(id));
     const goneKnown = known.filter(id => !failedSet.has(id));
 
     if (goneKnown.length > 0) {
-      notes.push(`обнови baseline: known failure gone: ${goneKnown.join(', ')}`);
+      return {
+        ok: false,
+        details: `${label} ${score}/${max}; обнови verify-baseline.json: known failure gone: ${goneKnown.join(', ')}`,
+        notes,
+      };
     }
-
     if (newFailures.length > 0) {
       return {
         ok: false,
@@ -340,24 +459,30 @@ function compareAudit(report, expectation, label = 'repo') {
         notes,
       };
     }
+    if (failedIds.length !== known.length) {
+      return {
+        ok: false,
+        details: `${label} ${score}/${max}; failed set ≠ knownFailures`,
+        notes,
+      };
+    }
   }
 
-  if (score < expectedScore) {
+  if (score !== expectedScore || max !== expectedMax) {
     return {
       ok: false,
-      details: `${label} score ${score}/${max} < baseline ${expectedScore}/${expectedMax}`,
+      details: `${label} ${score}/${max} ≠ baseline ${expectedScore}/${expectedMax}`,
       notes,
     };
   }
 
-  if (score > expectedScore) {
-    notes.push(`обнови baseline: score ${score}/${max} > ${expectedScore}/${expectedMax}`);
-  }
-
-  const knownPart = trackKnown && known.length ? `; known: ${known.join(', ')}` : '';
+  const knownIds = trackKnown
+    ? (expectation.knownFailures || []).map(k => (typeof k === 'string' ? k : k.id))
+    : [];
+  const knownPart = trackKnown && knownIds.length ? `; known: ${knownIds.join(', ')}` : '';
   return {
     ok: true,
-    details: `${label} ${score}/${max}${knownPart}${notes.length ? `; ${notes.join('; ')}` : ''}`,
+    details: `${label} ${score}/${max}${knownPart}`,
     notes,
   };
 }
@@ -368,66 +493,170 @@ function parseValidateOutput(stdout, stderr) {
   const failLines = text.split(/\r?\n/).filter(l => /^\s*FAIL:/.test(l));
   const okMatch = text.match(/validate OK \((\d+) warning\(s\)\)/);
   const failMatch = text.match(/validate FAILED: (\d+) failure\(s\), (\d+) warning\(s\)/);
-  let warnings = warnLines.length;
-  let failures = failLines.length;
-  if (okMatch) warnings = Number(okMatch[1]);
-  if (failMatch) {
+  const parsed = Boolean(okMatch || failMatch);
+  let warnings = 0;
+  let failures = 0;
+  if (okMatch) {
+    warnings = Number(okMatch[1]);
+    failures = 0;
+  } else if (failMatch) {
     failures = Number(failMatch[1]);
     warnings = Number(failMatch[2]);
   }
-  return { warnings, failures, warnLines, failLines };
+  return { warnings, failures, warnLines, failLines, parsed };
 }
 
+/**
+ * Parse one file section for === / Results: / Passed: summaries, else PASS:/FAIL: lines.
+ * Match whole lines only so prose inside `PASS: … Results: 0 passed, 1 failed …`
+ * cannot steal the file total.
+ */
+function parseFileTestSummary(sectionText) {
+  const lines = String(sectionText || '').split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    let m = line.match(/^===\s*(\d+)\s+passed,\s*(\d+)\s+failed\s*===$/i);
+    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: '===' };
+    m = line.match(/^Results:\s*(\d+)\s+passed,\s*(\d+)\s+failed\.?$/i);
+    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: 'Results' };
+    m = line.match(/^Passed:\s*(\d+),\s*Failed:\s*(\d+)\.?$/);
+    if (m) return { passed: Number(m[1]), failed: Number(m[2]), source: 'Passed' };
+  }
+  const passLines = lines.filter(l => /^\s*PASS:/.test(l)).length;
+  const failLines = lines.filter(l => /^\s*FAIL:/.test(l)).length;
+  if (passLines + failLines > 0) {
+    return { passed: passLines, failed: failLines, source: 'lines' };
+  }
+  return null;
+}
+
+/**
+ * Sum per-file totals from run-all output. Zeros without parsed summaries are not success.
+ */
 function parseTestRunnerOutput(stdout, stderr) {
   const text = `${stdout || ''}\n${stderr || ''}`;
   const complete = text.match(/ECC_TEST_COMPLETE\s+(\{[\s\S]*?\})(?=\s*$|\s*\n)/m);
   let filesPassed = null;
   let filesFailed = null;
-  let files = null;
+  let plannedFiles = null;
   if (complete) {
     try {
       const doc = JSON.parse(complete[1]);
       filesPassed = doc.counts && doc.counts.passed;
       filesFailed = doc.counts && doc.counts.failed;
-      files = doc.counts && doc.counts.planned;
+      plannedFiles = doc.counts && doc.counts.planned;
     } catch (_) {
       /* fall through */
     }
   }
   const plan = text.match(/ECC_TEST_PLAN\s+(\{[\s\S]*?\})(?=\s*$|\s*\n)/m);
-  if (files == null && plan) {
+  if (plannedFiles == null && plan) {
     try {
-      files = JSON.parse(plan[1]).files.length;
+      plannedFiles = JSON.parse(plan[1]).files.length;
     } catch (_) {
-      files = null;
+      plannedFiles = null;
     }
   }
 
-  // Prefer the runner's Final Results box / trailing summary over per-file lines.
-  const finalIdx = text.lastIndexOf('Final Results');
-  const tail = finalIdx >= 0 ? text.slice(finalIdx) : text;
-  const boxPassed = tail.match(/Passed:\s+(\d+)/);
-  const boxFailed = tail.match(/Failed:\s+(\d+)/);
-  const trailing = [...text.matchAll(/Passed:\s*(\d+),\s*Failed:\s*(\d+)/g)];
-  const lastTrailing = trailing.length ? trailing[trailing.length - 1] : null;
+  const runRe = /━━━ Running ([^\n━]+?) ━━━/g;
+  const runs = [...text.matchAll(runRe)];
+  const fileResults = [];
+  let failLineCount = 0;
 
+  if (runs.length > 0) {
+    for (let i = 0; i < runs.length; i += 1) {
+      const start = runs[i].index + runs[i][0].length;
+      const end = i + 1 < runs.length ? runs[i + 1].index : text.length;
+      let chunk = text.slice(start, end);
+      const finalIdx = chunk.indexOf('Final Results');
+      if (finalIdx >= 0) chunk = chunk.slice(0, finalIdx);
+      failLineCount += chunk.split(/\r?\n/).filter(l => /^\s*FAIL:/.test(l)).length;
+      const summary = parseFileTestSummary(chunk);
+      fileResults.push({
+        file: runs[i][1].trim(),
+        summary,
+      });
+    }
+  }
+
+  const withSummary = fileResults.filter(f => f.summary);
   let passed = 0;
   let failed = 0;
-  if (boxPassed && boxFailed && finalIdx >= 0) {
-    passed = Number(boxPassed[1]);
-    failed = Number(boxFailed[1]);
-  } else if (lastTrailing) {
-    passed = Number(lastTrailing[1]);
-    failed = Number(lastTrailing[2]);
+  for (const f of withSummary) {
+    passed += f.summary.passed;
+    failed += f.summary.failed;
   }
+
+  const executedFiles = runs.length > 0
+    ? runs.length
+    : (plannedFiles != null ? plannedFiles : null);
 
   return {
     passed,
     failed,
-    files: files != null ? files : (filesPassed != null && filesFailed != null ? filesPassed + filesFailed : null),
+    files: plannedFiles != null
+      ? plannedFiles
+      : (filesPassed != null && filesFailed != null ? filesPassed + filesFailed : executedFiles),
     filesPassed,
     filesFailed,
+    executedFiles,
+    filesWithSummary: withSummary.length,
+    failLineCount,
+    fileResults,
+    parsed: withSummary.length > 0,
   };
+}
+
+/**
+ * Decide tests step ok/FAIL. Unparsed or suspicious zeros never succeed.
+ */
+function evaluateTestResults(parsed, processStatus) {
+  const reasons = [];
+  if (!parsed || !parsed.parsed || parsed.filesWithSummary === 0) {
+    reasons.push('unparsed');
+  }
+  if (parsed && parsed.failed > 0) {
+    reasons.push(`failed ${parsed.failed}`);
+  }
+  if (parsed && parsed.failLineCount > 0) {
+    reasons.push(`FAIL: lines ${parsed.failLineCount}`);
+  }
+  if (
+    parsed
+    && parsed.executedFiles != null
+    && parsed.filesWithSummary < parsed.executedFiles
+  ) {
+    reasons.push(`summaries ${parsed.filesWithSummary} < files ${parsed.executedFiles}`);
+  }
+  if (parsed && parsed.passed === 0) {
+    reasons.push('passed = 0');
+  }
+  if (processStatus !== 0) {
+    reasons.push(`exit ${processStatus}`);
+  }
+  const ok = reasons.length === 0;
+  const details = ok
+    ? `exit ${processStatus}; files ${parsed.files}; passed ${parsed.passed}; failed ${parsed.failed}`
+    : `exit ${processStatus}; files ${parsed && parsed.files != null ? parsed.files : '?'}; passed ${parsed ? parsed.passed : 0}; failed ${parsed ? parsed.failed : 0}; ${reasons.join('; ')}`;
+  return { ok, reasons, details };
+}
+
+/**
+ * report.json must be newer than the pre-spawn mtime (or created during the step).
+ */
+function assertFreshReport(reportPath, mtimeBefore, stepStartedAt) {
+  if (!fs.existsSync(reportPath)) {
+    return { ok: false, details: 'missing report.json' };
+  }
+  const mtimeAfter = fs.statSync(reportPath).mtimeMs;
+  if (mtimeBefore != null) {
+    if (!(mtimeAfter > mtimeBefore)) {
+      return { ok: false, details: 'stale report', mtimeAfter };
+    }
+  } else if (!(mtimeAfter >= stepStartedAt - 1000)) {
+    return { ok: false, details: 'stale report', mtimeAfter };
+  }
+  return { ok: true, mtimeAfter };
 }
 
 function parseBuildStdout(stdout) {
@@ -597,17 +826,23 @@ function runVerify(options = {}) {
     return mark(createStepResult(id, 'SKIPPED', 'via --skip', 0, { countsAsFail: true }));
   };
 
-  // Phase load (before steps; unknown → exit 2)
+  // Phase load (before steps; unknown / bad JSON → exit 2)
   let phaseId;
+  let narrowedScope = null;
   try {
     phaseId = args.phase || readCurrentPhaseId(options.currentPhasePath || CURRENT_PHASE_PATH);
     phaseProfile = loadPhaseProfile(phaseId, {
       phasesDir: options.phasesDir || PHASES_DIR,
     });
     const coreScope = loadScope(options.scopePath);
-    resolvePhaseScope(coreScope, phaseProfile);
+    narrowedScope = resolvePhaseScope(coreScope, phaseProfile);
   } catch (err) {
-    if (err instanceof PhaseLoadError || /Unknown phase|Phase cycle/.test(err.message)) {
+    if (
+      err instanceof PhaseLoadError
+      || err.name === 'PhaseLoadError'
+      || err instanceof SyntaxError
+      || /Unknown phase|Phase cycle|Invalid phase JSON|enlarges allowedRoots/.test(err.message)
+    ) {
       return {
         ok: false,
         exitCode: 2,
@@ -650,38 +885,53 @@ function runVerify(options = {}) {
     }
   }
 
-  // b) scope-guard
+  // b) scope-guard (with phase-narrowed scope)
   {
     const skipped = maybeSkip('scope-guard');
     if (!skipped) {
       const t0 = Date.now();
-      const result = (options.spawnNode || spawnNode)(
-        path.join('scripts', 'cursor-plugin', 'scope-guard.js'),
-        ['--base', base],
-        { cwd: repoRoot }
-      );
-      const out = `${result.stdout}\n${result.stderr}`;
-      const guardMatch = out.match(/GUARD FILES CHANGED:\n([\s\S]*?)(?:\n\n|\nsummary:)/);
-      if (guardMatch) {
-        guardFilesChanged = `GUARD FILES CHANGED:\n${guardMatch[1].trimEnd()}`;
-      } else if (/GUARD FILES CHANGED:/.test(out)) {
-        guardFilesChanged = out.split('GUARD FILES CHANGED:')[1].split(/\nsummary:/)[0]
-          .split(/\n\n/)[0]
-          .replace(/^\n/, 'GUARD FILES CHANGED:\n')
-          .trimEnd();
-        if (!guardFilesChanged.startsWith('GUARD')) {
-          guardFilesChanged = `GUARD FILES CHANGED:${guardFilesChanged}`;
+      let tmpScopePath = null;
+      try {
+        const scopeArgs = ['--base', base];
+        if (narrowedScope) {
+          tmpScopePath = (options.writeTempScopeFile || writeTempScopeFile)(
+            narrowedScope,
+            options.tmpDir
+          );
+          scopeArgs.push('--scope', tmpScopePath);
+        }
+        const result = (options.spawnNode || spawnNode)(
+          path.join('scripts', 'cursor-plugin', 'scope-guard.js'),
+          scopeArgs,
+          { cwd: repoRoot }
+        );
+        const out = `${result.stdout}\n${result.stderr}`;
+        const guardMatch = out.match(/GUARD FILES CHANGED:\n([\s\S]*?)(?:\n\n|\nsummary:)/);
+        if (guardMatch) {
+          guardFilesChanged = `GUARD FILES CHANGED:\n${guardMatch[1].trimEnd()}`;
+        } else if (/GUARD FILES CHANGED:/.test(out)) {
+          guardFilesChanged = out.split('GUARD FILES CHANGED:')[1].split(/\nsummary:/)[0]
+            .split(/\n\n/)[0]
+            .replace(/^\n/, 'GUARD FILES CHANGED:\n')
+            .trimEnd();
+          if (!guardFilesChanged.startsWith('GUARD')) {
+            guardFilesChanged = `GUARD FILES CHANGED:${guardFilesChanged}`;
+          }
+        }
+        const summaryLine = (out.match(/summary:.*$/m) || [''])[0];
+        const ok = result.status === 0;
+        mark(createStepResult(
+          'scope-guard',
+          ok ? 'ok' : 'FAIL',
+          summaryLine || `exit ${result.status}`,
+          Date.now() - t0,
+          { stdout: result.stdout, stderr: result.stderr }
+        ));
+      } finally {
+        if (tmpScopePath) {
+          try { fs.unlinkSync(tmpScopePath); } catch (_) { /* ignore */ }
         }
       }
-      const summaryLine = (out.match(/summary:.*$/m) || [''])[0];
-      const ok = result.status === 0;
-      mark(createStepResult(
-        'scope-guard',
-        ok ? 'ok' : 'FAIL',
-        summaryLine || `exit ${result.status}`,
-        Date.now() - t0,
-        { stdout: result.stdout, stderr: result.stderr }
-      ));
     }
   }
 
@@ -692,6 +942,11 @@ function runVerify(options = {}) {
     const skipped = maybeSkip('build');
     if (!skipped) {
       const t0 = Date.now();
+      const reportPath = options.reportJsonPath || REPORT_JSON_PATH;
+      let mtimeBefore = null;
+      if (fs.existsSync(reportPath)) {
+        mtimeBefore = fs.statSync(reportPath).mtimeMs;
+      }
       const result = (options.spawnNode || spawnNode)(
         path.join('scripts', 'cursor-plugin', 'build.js'),
         [],
@@ -699,20 +954,25 @@ function runVerify(options = {}) {
       );
       const parsed = parseBuildStdout(result.stdout);
       buildWarnings = parsed.warnings;
-      if (fs.existsSync(options.reportJsonPath || REPORT_JSON_PATH)) {
+      const freshness = (options.assertFreshReport || assertFreshReport)(
+        reportPath,
+        mtimeBefore,
+        t0
+      );
+      if (freshness.ok) {
         try {
-          const report = readJson(options.reportJsonPath || REPORT_JSON_PATH);
+          const report = readJson(reportPath);
           buildCounts = report.counts;
           if (Array.isArray(report.warnings)) buildWarnings = report.warnings.length;
         } catch (_) {
-          /* ignore */
+          /* ignore parse — missing counts handled below */
         }
       }
       const countCmp = buildCounts
         ? compareBundleCounts(buildCounts, baseline.bundle)
-        : { ok: false, details: 'missing report.json counts' };
+        : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
       const warnOk = buildWarnings === 0;
-      const ok = result.status === 0 && warnOk && countCmp.ok;
+      const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
       const parts = [
         `exit ${result.status}`,
         `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
@@ -733,11 +993,18 @@ function runVerify(options = {}) {
         { cwd: repoRoot }
       );
       const parsed = parseValidateOutput(result.stdout, result.stderr);
-      const ok = result.status === 0 && parsed.failures === 0 && parsed.warnings === 0;
+      let ok = false;
+      let details;
+      if (!parsed.parsed) {
+        details = `exit ${result.status}; unparsed`;
+      } else {
+        ok = result.status === 0 && parsed.failures === 0 && parsed.warnings === 0;
+        details = `exit ${result.status}; failures ${parsed.failures}; warnings ${parsed.warnings}`;
+      }
       mark(createStepResult(
         'validate',
         ok ? 'ok' : 'FAIL',
-        `exit ${result.status}; failures ${parsed.failures}; warnings ${parsed.warnings}`,
+        details,
         Date.now() - t0
       ));
     }
@@ -754,11 +1021,11 @@ function runVerify(options = {}) {
         { cwd: repoRoot, env: { ECC_TEST_ONLY: 'cursor-plugin' } }
       );
       const parsed = parseTestRunnerOutput(result.stdout, result.stderr);
-      const ok = result.status === 0 && parsed.failed === 0;
+      const evaluated = evaluateTestResults(parsed, result.status);
       mark(createStepResult(
         'tests',
-        ok ? 'ok' : 'FAIL',
-        `exit ${result.status}; files ${parsed.files == null ? '?' : parsed.files}; passed ${parsed.passed}; failed ${parsed.failed}`,
+        evaluated.ok ? 'ok' : 'FAIL',
+        evaluated.details,
         Date.now() - t0
       ));
     }
@@ -1005,14 +1272,21 @@ module.exports = {
   loadPhaseProfile,
   mergePhaseProfiles,
   resolvePhaseScope,
+  scopeToJsonDoc,
+  writeTempScopeFile,
+  assertAllowedRootsNarrow,
   runPreflight,
   parseNodeMajor,
   parseEnginesNodeMin,
   normalizeBundleCounts,
   compareBundleCounts,
   compareAudit,
+  asFiniteNumber,
   parseValidateOutput,
+  parseFileTestSummary,
   parseTestRunnerOutput,
+  evaluateTestResults,
+  assertFreshReport,
   parseBuildStdout,
   spawnNode,
   collectBundleJsFiles,
