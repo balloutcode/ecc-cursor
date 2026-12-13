@@ -1140,6 +1140,27 @@ function runTests() {
     });
   });
 
+  check('bundle-diff SKIPPED when build step skipped', () => {
+    const result = runVerify({
+      args: {
+        base: 'HEAD',
+        phase: 'harness',
+        skip: ['preflight', 'scope-guard', 'build', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+        fast: true,
+        allowDirty: true,
+      },
+      runPreflight: () => ({ ok: true, details: 'stub', missing: [], hint: null }),
+      spawnNode: () => ({ status: 0, stdout: '', stderr: '', error: null }),
+      runBundleDiffStep: () => {
+        throw new Error('bundle-diff must not run when build skipped');
+      },
+    });
+    const bd = result.steps.find(s => s.id === 'bundle-diff');
+    assert.strictEqual(bd.status, 'SKIPPED');
+    assert.strictEqual(bd.details, 'build skipped');
+    assert.strictEqual(bd.countsAsFail, false);
+  });
+
   check('bundle-diff skipped when build FAILs (no comparison)', () => {
     withTempDir(dir => {
       const reportPath = path.join(dir, 'report.json');
@@ -1214,6 +1235,11 @@ function runTests() {
           consumer: { score: 0, max: 39 },
         },
       };
+      const buildCursor = path.join(REPO_ROOT, 'build', 'cursor-plugin');
+      if (fs.existsSync(buildCursor)) {
+        fs.rmSync(buildCursor, { recursive: true, force: true });
+      }
+      const snapDir = path.join(dir, 'mock-head-snap');
       const result = runVerify({
         args: {
           base: 'HEAD',
@@ -1225,6 +1251,19 @@ function runTests() {
         baseline,
         reportJsonPath: reportPath,
         runPreflight: () => ({ ok: true, details: 'stub', missing: [], hint: null }),
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          fs.writeFileSync(path.join(snapDir, 'ecc-cursor', 'stub.txt'), 'x');
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
+        runBundleDiffStep: () => ({
+          ok: true,
+          details: '+0 -0 ~0 (mode none)',
+        }),
         spawnNode: (script) => {
           const name = String(script).replace(/\\/g, '/');
           if (name.endsWith('scope-guard.js')) {
@@ -1268,6 +1307,11 @@ function runTests() {
           details: '+0 -0 ~0 (mode none)',
         }),
       });
+      assert.ok(!fs.existsSync(snapDir));
+      const headTmp = fs.readdirSync(os.tmpdir()).filter(
+        n => n.startsWith(`ecc-bundle-head-${process.pid}`)
+      );
+      assert.strictEqual(headTmp.length, 0);
       assert.strictEqual(result.exitCode, 1);
       assert.ok(result.summary.includes('| tests | SKIPPED |'));
       assert.ok(/VERIFY: FAIL/.test(result.summary));

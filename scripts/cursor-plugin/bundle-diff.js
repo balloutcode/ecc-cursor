@@ -7,6 +7,7 @@
  *   node scripts/cursor-plugin/bundle-diff.js [--base <ref>] [--json] [--list]
  */
 
+const fs = require('fs');
 const path = require('path');
 const { resolveDefaultBase } = require('../lib/cursor-plugin/verify');
 const {
@@ -21,6 +22,8 @@ const {
   spawnNodeBuild,
   snapshotHeadBundle,
 } = require('../lib/cursor-plugin/bundle-diff');
+
+const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 
 function parseArgs(argv) {
   const args = { base: null, json: false, list: false, help: false };
@@ -48,21 +51,29 @@ Options:
 `);
 }
 
-function main() {
-  let args;
+/**
+ * @returns {number} exit code
+ */
+function runBundleDiffCli(argv) {
   let headSnap = null;
+  let exitCode = 0;
+  const finish = () => {
+    if (headSnap && typeof headSnap.cleanup === 'function') {
+      headSnap.cleanup();
+      headSnap = null;
+    }
+  };
+  let args;
   try {
-    args = parseArgs(process.argv);
+    args = parseArgs(argv);
   } catch (err) {
     console.error(String(err.message || err));
     usage();
-    process.exit(1);
-    return;
+    return 1;
   }
   if (args.help) {
     usage();
-    process.exit(0);
-    return;
+    return 0;
   }
 
   try {
@@ -71,16 +82,35 @@ function main() {
     const build = spawnNodeBuild(REPO_ROOT);
     if (build.status !== 0) {
       console.error(build.stderr || build.stdout || 'build failed');
-      process.exit(1);
-      return;
+      exitCode = 1;
+      return exitCode;
     }
-    headSnap = snapshotHeadBundle(liveBundle);
+    let expectedFileCount = null;
+    const reportPath = REPORT_PATH;
+    if (fs.existsSync(reportPath)) {
+      try {
+        const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+        if (report.counts && report.counts.files != null) {
+          expectedFileCount = report.counts.files;
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    headSnap = snapshotHeadBundle(liveBundle, { expectedFileCount });
+    if (!headSnap.ok) {
+      console.error(headSnap.details);
+      exitCode = 1;
+      finish();
+      return exitCode;
+    }
 
     const baseMat = ensureBaseBundle(base, { repoRoot: REPO_ROOT });
     if (!baseMat.ok) {
       console.error(baseMat.error);
-      process.exit(1);
-      return;
+      exitCode = 1;
+      finish();
+      return exitCode;
     }
 
     const diff = compareBundleTrees(baseMat.bundleRoot, headSnap.bundleRoot);
@@ -90,8 +120,8 @@ function main() {
         baseSha: baseMat.sha,
         fromCache: baseMat.fromCache,
       }), null, 2));
-      process.exit(0);
-      return;
+      finish();
+      return 0;
     }
 
     console.log(formatBundleDiffHeadline(diff));
@@ -100,14 +130,22 @@ function main() {
       console.log('');
       console.log(formatListOutput(diff));
     }
-    process.exit(0);
-  } finally {
-    if (headSnap && typeof headSnap.cleanup === 'function') {
-      headSnap.cleanup();
-    }
+    finish();
+    return 0;
+  } catch (err) {
+    exitCode = 1;
+    console.error(String(err.message || err));
+    finish();
+    return exitCode;
   }
+}
+
+function main() {
+  process.exitCode = runBundleDiffCli(process.argv);
 }
 
 if (require.main === module) {
   main();
 }
+
+module.exports = { runBundleDiffCli, parseArgs, usage };

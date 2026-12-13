@@ -93,29 +93,33 @@ node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
 
 `bundle-diff` compares the **built** plugin tree at HEAD to the tree built at
-`<base>` (base ref defaults like verify). Verify snapshots HEAD immediately
-after a successful build (not the live `build/` tree) so parallel `build.js`
-runs cannot cause false diffs. Use before a fix/review report to see
+`<base>` (base ref defaults like verify). Verify and the CLI take a **snapshot**
+of HEAD immediately after a successful build of **this run**, then compare
+snapshots (not the live `build/` tree). Snapshot file count must match
+`report.json` `counts.files`; mismatch or copy error → explicit FAIL
+`HEAD bundle changed during snapshot (parallel build?)` — not a silent diff.
+**Parallel builds in one clone are not supported** (two `build.js` / verify / CLI
+at once can corrupt `build/`). Use before a fix/review report to see
 added/removed/changed paths and per-category counts. Phase profiles set
 `bundleDiff`: `{ "mode": "none" }` (any change fails verify),
 `{ "mode": "allow", "paths": ["rules/**"] }` (only paths matching listed globs
-may change — child `allow` masks must each be **covered** by a parent mask, e.g.
-child `rules/foo/**` under parent `rules/**`), or omit for report-only. Modes
+may change — child `allow` masks must each be **covered** by a parent mask:
+equal, or parent `<P>/**` (no other `*`) and child starts with `<P>/`), or omit
+for report-only. Modes
 are only `none` and `allow` (`allow` requires non-empty `paths`). Child
 profiles may only **narrow** (`none` stricter than `allow`; allow masks cannot
 widen).
 
-**Temp files, caches, parallelism (bundle-diff / base build):** cache keys use
-the **full** git sha; each cache carries a `manifest.json` (sha, file count,
-entries hash) verified before reuse; publish via unique staging dir + atomic
-rename (losers drop their staging and use the winner). Worktree and HEAD
-snapshot paths are **unique per process** (`pid` + random). Always check
-`worktree remove` status; on failure `rmSync` the directory and `git worktree
-prune`. Main-repo `build.js` runs under a `/tmp` file lock so parallel verify /
-bundle-diff CLIs do not rmSync the same `build/` tree. Bundle files are read as
-**Buffer** (CRLF→LF only for valid UTF-8 text without NUL; symlinks hashed by
-target). New verify steps must not break existing
-`runVerify` unit tests (mock `bundle-diff` or add it to `--skip`).
+**Temp files, caches, snapshots:** base cache keys use the **full** git sha;
+`manifest.json` records sha, file count, entries hash, and `report.json` hash;
+publish via staging dir + rename (invalid winner → trash + one retry). Worktree
+and HEAD snapshot paths are unique per process (`pid` + random); snapshots are
+always removed (verify `finally`; CLI cleanup **before** exit — `process.exit`
+skips `finally`). Check `worktree remove`; on failure `rmSync` + `git worktree
+prune`. Bundle files are read as **Buffer** (CRLF→LF only for valid UTF-8 text
+without NUL; symlinks hashed by target). New verify steps must not break
+`runVerify` tests (mock `bundle-diff` or `--skip`). Do not document guarantees
+without a test backing each claim.
 
 Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a
 pass/fail narrative beyond that block. The table below is reference only

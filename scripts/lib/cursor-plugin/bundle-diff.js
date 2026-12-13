@@ -103,12 +103,15 @@ function matchAllowPattern(relPath, pattern) {
   return bundleGlobToRegExp(pattern).test(posix);
 }
 
+/**
+ * Conservative narrowing: equal masks, or parent `<P>/**` (no other `*`) and child starts with `<P>/`.
+ */
 function maskCoversParent(parentMask, childMask) {
   if (parentMask === childMask) return true;
-  const star = parentMask.indexOf('*');
-  if (star === -1) return false;
-  const prefix = parentMask.slice(0, star);
-  return childMask.startsWith(prefix);
+  const m = String(parentMask).match(/^([^*?]+)\/\*\*$/);
+  if (!m) return false;
+  const prefix = m[1];
+  return childMask.startsWith(`${prefix}/`);
 }
 
 function validateBundleDiffConfig(cfg, phaseId) {
@@ -158,12 +161,17 @@ function entriesHashFromMap(files) {
   return crypto.createHash('sha256').update(lines.join('\n'), 'utf8').digest('hex');
 }
 
-function buildManifestFromTree(bundleRoot, sha) {
+function buildManifestFromTree(bundleRoot, sha, reportPath) {
   const files = walkBundleTree(bundleRoot);
+  let reportHash = null;
+  if (reportPath && fs.existsSync(reportPath)) {
+    reportHash = hashBuffer(fs.readFileSync(reportPath));
+  }
   return {
     sha,
     fileCount: files.size,
     entriesHash: entriesHashFromMap(files),
+    reportHash,
   };
 }
 
@@ -187,7 +195,21 @@ function verifyCacheManifest(cacheDir, expectedSha) {
   if (hash !== manifest.entriesHash) {
     return { ok: false, reason: 'entries hash mismatch' };
   }
+  const reportPath = path.join(cacheDir, 'report.json');
+  if (manifest.reportHash != null) {
+    if (!fs.existsSync(reportPath)) return { ok: false, reason: 'missing report.json' };
+    const rh = hashBuffer(fs.readFileSync(reportPath));
+    if (rh !== manifest.reportHash) return { ok: false, reason: 'report hash mismatch' };
+  }
   return { ok: true };
+}
+
+const HEAD_SNAPSHOT_PARALLEL_MSG = 'HEAD bundle changed during snapshot (parallel build?)';
+
+function rmDirQuiet(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (_) { /* ignore */ }
 }
 
 /**
@@ -404,24 +426,44 @@ function copyBundleTree(src, dest) {
   fs.cpSync(src, dest, { recursive: true, force: true, verbatimSymlinks: true });
 }
 
-function publishCacheAtomic(bundleRoot, reportSrc, cacheDir, sha) {
-  const staging = uniqueStagingDir(cacheDir);
-  fs.rmSync(staging, { recursive: true, force: true });
-  fs.mkdirSync(staging, { recursive: true });
-  copyBundleTree(bundleRoot, path.join(staging, 'ecc-cursor'));
-  if (reportSrc && fs.existsSync(reportSrc)) {
-    fs.copyFileSync(reportSrc, path.join(staging, 'report.json'));
-  }
-  const manifest = buildManifestFromTree(path.join(staging, 'ecc-cursor'), sha);
-  fs.writeFileSync(path.join(staging, MANIFEST_NAME), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+function renameReplaceCache(staging, cacheDir, sha) {
   try {
     fs.renameSync(staging, cacheDir);
-  } catch (_) {
-    fs.rmSync(staging, { recursive: true, force: true });
-    if (!verifyCacheManifest(cacheDir, sha).ok) {
-      throw new Error('atomic cache publish failed and no valid winner cache');
-    }
+    return;
+  } catch (err) {
+    if (!['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(err.code)) throw err;
   }
+  if (verifyCacheManifest(cacheDir, sha).ok) {
+    rmDirQuiet(staging);
+    return;
+  }
+  const trash = `${cacheDir}.trash-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  if (fs.existsSync(cacheDir)) {
+    fs.renameSync(cacheDir, trash);
+  }
+  try {
+    fs.renameSync(staging, cacheDir);
+  } finally {
+    rmDirQuiet(trash);
+  }
+}
+
+function publishCacheAtomic(bundleRoot, reportSrc, cacheDir, sha) {
+  const staging = uniqueStagingDir(cacheDir);
+  rmDirQuiet(staging);
+  fs.mkdirSync(staging, { recursive: true });
+  copyBundleTree(bundleRoot, path.join(staging, 'ecc-cursor'));
+  const stagingReport = path.join(staging, 'report.json');
+  if (reportSrc && fs.existsSync(reportSrc)) {
+    fs.copyFileSync(reportSrc, stagingReport);
+  }
+  const manifest = buildManifestFromTree(
+    path.join(staging, 'ecc-cursor'),
+    sha,
+    fs.existsSync(stagingReport) ? stagingReport : null
+  );
+  fs.writeFileSync(path.join(staging, MANIFEST_NAME), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  renameReplaceCache(staging, cacheDir, sha);
 }
 
 function linkHostNodeModules(wtDir, repoRoot) {
@@ -447,45 +489,7 @@ function forceRemoveWorktree(runGit, repoRoot, wtDir) {
   }
 }
 
-const BUILD_LOCK_PATH = path.join('/tmp', 'ecc-cursor-plugin-build.lock');
-
-function sleepMs(ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) { /* spin */ }
-}
-
-/**
- * Serialize main-repo build.js (shared build/ output). Worktree builds skip lock.
- */
-function withMainRepoBuildLock(repoRoot, fn, options = {}) {
-  const lockPath = options.lockPath || BUILD_LOCK_PATH;
-  const timeoutMs = options.timeoutMs || 300000;
-  const deadline = Date.now() + timeoutMs;
-  let fd;
-  while (Date.now() < deadline) {
-    try {
-      fd = fs.openSync(lockPath, 'wx');
-      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
-      break;
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
-      sleepMs(100);
-    }
-  }
-  if (fd === undefined) {
-    return { locked: false, result: { status: 1, stdout: '', stderr: 'build lock timeout' } };
-  }
-  try {
-    return { locked: true, result: fn() };
-  } finally {
-    try {
-      fs.closeSync(fd);
-      fs.unlinkSync(lockPath);
-    } catch (_) { /* ignore */ }
-  }
-}
-
-function spawnNodeBuild(repoRoot, spawnNode, options = {}) {
+function spawnNodeBuild(repoRoot, spawnNode) {
   const runner = spawnNode || ((scriptRel, scriptArgs, opts) => {
     const cwd = opts.cwd || repoRoot;
     const scriptPath = path.join(cwd, scriptRel);
@@ -495,24 +499,17 @@ function spawnNodeBuild(repoRoot, spawnNode, options = {}) {
       maxBuffer: 20 * 1024 * 1024,
     });
   });
-  const runBuild = () => {
-    const result = runner('scripts/cursor-plugin/build.js', [], { cwd: repoRoot });
-    const status = result.status == null ? 1 : result.status;
-    return {
-      status,
-      stdout: result.stdout || '',
-      stderr: result.stderr || '',
-    };
+  const result = runner('scripts/cursor-plugin/build.js', [], { cwd: repoRoot });
+  const status = result.status == null ? 1 : result.status;
+  return {
+    status,
+    stdout: result.stdout || '',
+    stderr: result.stderr || '',
   };
-  if (options.skipBuildLock || options.isWorktree) {
-    return runBuild();
-  }
-  const locked = withMainRepoBuildLock(repoRoot, runBuild, options);
-  return locked.result;
 }
 
 /**
- * Copy HEAD bundle tree to a unique /tmp snapshot (immune to concurrent build.js rmSync).
+ * Copy HEAD bundle to a unique /tmp snapshot; validate file count vs report.json.
  */
 function snapshotHeadBundle(srcRoot, options = {}) {
   const destRoot = options.destRoot || path.join(
@@ -520,15 +517,31 @@ function snapshotHeadBundle(srcRoot, options = {}) {
     `ecc-bundle-head-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
   );
   const bundleDest = path.join(destRoot, 'ecc-cursor');
-  fs.rmSync(destRoot, { recursive: true, force: true });
-  copyBundleTree(srcRoot, bundleDest);
+  rmDirQuiet(destRoot);
+  try {
+    if (!srcRoot || !fs.existsSync(srcRoot)) {
+      rmDirQuiet(destRoot);
+      return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
+    }
+    copyBundleTree(srcRoot, bundleDest);
+  } catch (_) {
+    rmDirQuiet(destRoot);
+    return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
+  }
+  const expected = options.expectedFileCount;
+  if (expected != null) {
+    const count = walkBundleTree(bundleDest).size;
+    if (count !== expected) {
+      rmDirQuiet(destRoot);
+      return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
+    }
+  }
   return {
+    ok: true,
     bundleRoot: bundleDest,
     destRoot,
     cleanup() {
-      try {
-        fs.rmSync(destRoot, { recursive: true, force: true });
-      } catch (_) { /* ignore */ }
+      rmDirQuiet(destRoot);
     },
   };
 }
@@ -570,7 +583,7 @@ function ensureBaseBundle(baseRef, options = {}) {
       }
       worktreeAdded = true;
       linkHostNodeModules(wtDir, repoRoot);
-      const build = spawnNodeBuild(wtDir, spawnNode, { isWorktree: true });
+      const build = spawnNodeBuild(wtDir, spawnNode);
       if (build.status !== 0) {
         return {
           ok: false,
@@ -605,6 +618,7 @@ function runBundleDiffStep(ctx) {
     base,
     repoRoot = REPO_ROOT,
     headBundleRoot,
+    headSnapshotError,
     bundleDiffConfig,
     buildOk = true,
     runGit,
@@ -619,6 +633,9 @@ function runBundleDiffStep(ctx) {
       details: 'build failed, bundle-diff not run',
       diff: null,
     };
+  }
+  if (headSnapshotError) {
+    return { ok: false, details: headSnapshotError, diff: null };
   }
   if (!headBundleRoot) {
     return { ok: false, details: 'missing HEAD bundle snapshot', diff: null };
@@ -695,6 +712,7 @@ module.exports = {
   linkHostNodeModules,
   forceRemoveWorktree,
   spawnNodeBuild,
-  withMainRepoBuildLock,
-  BUILD_LOCK_PATH,
+  HEAD_SNAPSHOT_PARALLEL_MSG,
+  rmDirQuiet,
+  renameReplaceCache,
 };

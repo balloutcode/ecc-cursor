@@ -29,6 +29,7 @@ const {
   verifyCacheManifest,
   publishCacheAtomic,
   cacheDirForSha,
+  rmDirQuiet,
   uniqueWorktreeDir,
   forceRemoveWorktree,
   matchAllowPattern,
@@ -181,21 +182,32 @@ function runTests() {
     });
   });
 
-  check('allow→allow: wider child mask throws; equal/narrower ok', () => {
+  check('maskCoversParent conservative cases', () => {
+    const { maskCoversParent } = require('../../scripts/lib/cursor-plugin/bundle-diff');
     assert.throws(
-      () => assertAllowMasksNarrow(['rules/**'], ['agents/**'], 'c'),
+      () => assertAllowMasksNarrow(['rules/*'], ['rules/foo/**'], 'c'),
       /not covered/
     );
-    assert.doesNotThrow(() => assertAllowMasksNarrow(['**'], ['rules/**'], 'c'));
+    assert.throws(
+      () => assertAllowMasksNarrow(['*'], ['rules/**'], 'c'),
+      /not covered/
+    );
+    assert.throws(
+      () => assertAllowMasksNarrow(['rule*'], ['rules/**'], 'c'),
+      /not covered/
+    );
+    assert.throws(
+      () => assertAllowMasksNarrow(['rules/*.md'], ['rules/foo/bar.md'], 'c'),
+      /not covered/
+    );
+    assert.throws(
+      () => assertAllowMasksNarrow(['skills/foo/**'], ['skills/**'], 'c'),
+      /not covered/
+    );
+    assert.doesNotThrow(() => assertAllowMasksNarrow(['rules/**'], ['rules/foo/**'], 'c'));
     assert.doesNotThrow(() => assertAllowMasksNarrow(['rules/**'], ['rules/**'], 'c'));
-    assert.throws(
-      () => mergeBundleDiff(
-        { mode: 'allow', paths: ['rules/**'] },
-        { mode: 'allow', paths: ['agents/**'] },
-        'c'
-      ),
-      /not covered/
-    );
+    assert.strictEqual(maskCoversParent('rules/**', 'rules/foo/**'), true);
+    assert.strictEqual(maskCoversParent('rules/*', 'rules/foo/**'), false);
   });
 
   check('mergeBundleDiff: allow parent → child none ok', () => {
@@ -241,7 +253,8 @@ function runTests() {
     withTempDir(dir => {
       const live = path.join(dir, 'live');
       writeFile(live, 'a.txt', 'one');
-      const snap = snapshotHeadBundle(live);
+      const snap = snapshotHeadBundle(live, { expectedFileCount: 1 });
+      assert.strictEqual(snap.ok, true);
       writeFile(live, 'a.txt', 'two');
       fs.rmSync(path.join(live, 'a.txt'));
       const map = walkBundleTree(snap.bundleRoot);
@@ -251,7 +264,47 @@ function runTests() {
     });
   });
 
-  check('forceRemoveWorktree cleans when git remove fails', () => {
+  check('snapshot file count mismatch → parallel build message not false diff', () => {
+    withTempDir(dir => {
+      const live = path.join(dir, 'live');
+      writeFile(live, 'a.txt', 'one');
+      const snap = snapshotHeadBundle(live, { expectedFileCount: 2 });
+      assert.strictEqual(snap.ok, false);
+      assert.match(snap.details, /parallel build/);
+      const step = runBundleDiffStep({
+        base: 'abc',
+        buildOk: true,
+        headSnapshotError: snap.details,
+        headBundleRoot: null,
+        ensureBaseFn: () => ({ ok: true, bundleRoot: '/x', sha: 'a' }),
+      });
+      assert.strictEqual(step.ok, false);
+      assert.match(step.details, /parallel build/);
+    });
+  });
+
+  check('CLI child process leaves no ecc-bundle-head dirs', () => {
+    const cli = path.join(__dirname, '../../scripts/cursor-plugin/bundle-diff.js');
+    const before = new Set(fs.readdirSync('/tmp').filter(n => n.startsWith('ecc-bundle-head-')));
+    spawnSync(process.execPath, [cli, '--base', 'not-a-ref-xyz-abc'], {
+      cwd: path.join(__dirname, '..', '..'),
+      timeout: 120000,
+    });
+    const after = fs.readdirSync('/tmp').filter(n => n.startsWith('ecc-bundle-head-'));
+    const leaked = after.filter(n => !before.has(n));
+    assert.strictEqual(leaked.length, 0, `leaked: ${leaked.join(', ')}`);
+  });
+
+  check('runBundleDiffCli cleans head snapshot on failure (no process.exit)', () => {
+    const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
+    const before = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
+    const code = runBundleDiffCli(['node', 'bundle-diff.js', '--base', 'not-a-git-ref-zzz']);
+    assert.strictEqual(code, 1);
+    const after = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
+    assert.deepStrictEqual(after, before);
+  });
+
+  check('forceRemoveWorktree falls back when git worktree remove returns non-zero', () => {
     withTempDir(repo => {
       spawnSync('git', ['init'], { cwd: repo });
       spawnSync('git', ['config', 'user.email', 't@example.com'], { cwd: repo });
@@ -288,6 +341,23 @@ function runTests() {
       } finally {
         fs.symlinkSync = orig;
       }
+    });
+  });
+
+  check('corrupt cache same file count → republish replaces invalid winner', () => {
+    withTempDir(dir => {
+      const sha = 'e'.repeat(40);
+      const cacheDir = path.join(dir, 'cache');
+      const bundleV1 = path.join(dir, 'v1');
+      const bundleV2 = path.join(dir, 'v2');
+      writeFile(bundleV1, 'rules/a.mdc', 'v1');
+      publishCacheAtomic(bundleV1, null, cacheDir, sha);
+      writeFile(path.join(cacheDir, 'ecc-cursor'), 'rules/a.mdc', 'tampered');
+      assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, false);
+      writeFile(bundleV2, 'rules/a.mdc', 'v1-restored');
+      publishCacheAtomic(bundleV2, null, cacheDir, sha);
+      assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, true);
+      rmDirQuiet(cacheDir);
     });
   });
 

@@ -34,7 +34,6 @@ const {
   snapshotHeadBundle,
   validateBundleDiffConfig,
   DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
-  withMainRepoBuildLock,
 } = require('./bundle-diff');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
@@ -1174,6 +1173,11 @@ function runVerify(options = {}) {
   let guardFilesChanged = '';
   let phaseProfile = null;
   let exitCode = 0;
+  let buildStepOk = false;
+  let buildStepSkipped = false;
+  let headBundleSnapshotRoot = null;
+  let headSnapshotError = null;
+  let releaseHeadBundleSnapshot = null;
 
   const mark = (result) => {
     steps.push(result);
@@ -1215,6 +1219,7 @@ function runVerify(options = {}) {
   const baseline = options.baseline || loadBaseline(options.baselinePath || BASELINE_PATH);
   const base = args.base || options.base || resolveDefaultBase(repoRoot);
 
+  try {
   // a) preflight
   {
     const skipped = maybeSkip('preflight');
@@ -1293,11 +1298,11 @@ function runVerify(options = {}) {
   // c) build
   let buildCounts = null;
   let buildWarnings = null;
-  let buildStepOk = false;
-  let headBundleSnapshotRoot = null;
-  let releaseHeadBundleSnapshot = null;
   {
     const skipped = maybeSkip('build');
+    if (skipped) {
+      buildStepSkipped = true;
+    }
     if (!skipped) {
       const t0 = Date.now();
       const reportPath = options.reportJsonPath || REPORT_JSON_PATH;
@@ -1305,17 +1310,11 @@ function runVerify(options = {}) {
       if (fs.existsSync(reportPath)) {
         mtimeBefore = fs.statSync(reportPath).mtimeMs;
       }
-      const runBuildSpawn = () => (options.spawnNode || spawnNode)(
+      const result = (options.spawnNode || spawnNode)(
         path.join('scripts', 'cursor-plugin', 'build.js'),
         [],
         { cwd: repoRoot }
       );
-      const locked = (options.withMainRepoBuildLock || withMainRepoBuildLock)(
-        repoRoot,
-        runBuildSpawn,
-        options.buildLockOptions || {}
-      );
-      const result = locked.locked === false ? locked.result : locked.result;
       const parsed = parseBuildStdout(result.stdout);
       buildWarnings = parsed.warnings;
       const freshness = (options.assertFreshReport || assertFreshReport)(
@@ -1344,13 +1343,20 @@ function runVerify(options = {}) {
         countCmp.details,
       ];
       mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
-      if (ok) {
+      if (ok && buildCounts && buildCounts.files != null) {
         const liveBundle = options.bundleRoot
           || path.join(repoRoot, BUNDLE_DIFF_DEFAULT_REL);
         const snapFn = options.snapshotHeadBundle || snapshotHeadBundle;
-        const snap = snapFn(liveBundle, options.headSnapshotOptions || {});
-        headBundleSnapshotRoot = snap.bundleRoot;
-        releaseHeadBundleSnapshot = snap.cleanup;
+        const snap = snapFn(liveBundle, {
+          ...(options.headSnapshotOptions || {}),
+          expectedFileCount: buildCounts.files,
+        });
+        if (snap.ok) {
+          headBundleSnapshotRoot = snap.bundleRoot;
+          releaseHeadBundleSnapshot = snap.cleanup;
+        } else {
+          headSnapshotError = snap.details;
+        }
       }
     }
   }
@@ -1360,28 +1366,41 @@ function runVerify(options = {}) {
     const skipped = maybeSkip('bundle-diff');
     if (!skipped) {
       const t0 = Date.now();
-      const buildStep = steps.find(s => s.id === 'build');
-      const buildOk = buildStep
-        ? buildStep.status === 'ok'
-        : buildStepOk;
-      const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
-      const bundleDiffResult = bundleDiffRunner({
-        base,
-        repoRoot,
-        buildOk,
-        bundleDiffConfig: phaseProfile.bundleDiff,
-        runGit: options.runGit || runGit,
-        spawnNode: options.spawnNode || spawnNode,
-        headBundleRoot: options.headBundleSnapshotRoot != null
-          ? options.headBundleSnapshotRoot
-          : headBundleSnapshotRoot,
-      });
-      mark(createStepResult(
-        'bundle-diff',
-        bundleDiffResult.ok ? 'ok' : 'FAIL',
-        bundleDiffResult.details || bundleDiffResult.error || '',
-        Date.now() - t0
-      ));
+      if (buildStepSkipped) {
+        mark(createStepResult(
+          'bundle-diff',
+          'SKIPPED',
+          'build skipped',
+          0,
+          { countsAsFail: false }
+        ));
+      } else {
+        const buildStep = steps.find(s => s.id === 'build');
+        const buildOk = buildStep
+          ? buildStep.status === 'ok'
+          : buildStepOk;
+        const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
+        const bundleDiffResult = bundleDiffRunner({
+          base,
+          repoRoot,
+          buildOk,
+          headSnapshotError: options.headSnapshotError != null
+            ? options.headSnapshotError
+            : headSnapshotError,
+          bundleDiffConfig: phaseProfile.bundleDiff,
+          runGit: options.runGit || runGit,
+          spawnNode: options.spawnNode || spawnNode,
+          headBundleRoot: options.headBundleSnapshotRoot != null
+            ? options.headBundleSnapshotRoot
+            : headBundleSnapshotRoot,
+        });
+        mark(createStepResult(
+          'bundle-diff',
+          bundleDiffResult.ok ? 'ok' : 'FAIL',
+          bundleDiffResult.details || bundleDiffResult.error || '',
+          Date.now() - t0
+        ));
+      }
     }
   }
 
@@ -1674,12 +1693,6 @@ function runVerify(options = {}) {
   const overall = { ok, failCount, totalMs };
   const summary = formatSummaryBlock(steps, overall);
 
-  if (typeof releaseHeadBundleSnapshot === 'function') {
-    try {
-      releaseHeadBundleSnapshot();
-    } catch (_) { /* ignore */ }
-  }
-
   return {
     ok,
     exitCode: ok ? 0 : (exitCode || 1),
@@ -1694,6 +1707,13 @@ function runVerify(options = {}) {
     totalMs,
     baseline,
   };
+  } finally {
+    if (typeof releaseHeadBundleSnapshot === 'function') {
+      try {
+        releaseHeadBundleSnapshot();
+      } catch (_) { /* ignore */ }
+    }
+  }
 }
 
 function renderFullReport(result) {
