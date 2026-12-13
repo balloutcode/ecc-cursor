@@ -426,6 +426,57 @@ function runTests() {
     assert.ok(harnessAgent.includes('scripts.test') || harnessAgent.includes('own test command'), 'harness-optimizer lost project test command guidance');
   });
 
+  t('review #17: token-card sources, blueprint skill-only, cursor harness id, observer stop', () => {
+    const read = rel => fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8');
+    const tokenCard = read('skills/token-card/SKILL.md');
+    assert.ok(
+      tokenCard.includes('Token Card (@tokenchit/cli@0.10.0), which reads Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs'),
+      'token-card description lost Token Card / real log sources / not Grok Build'
+    );
+    assert.ok(
+      !/description:.*Grok Build, Codex, Gemini CLI, and OpenCode/.test(tokenCard),
+      'token-card description still lists Grok Build as a Token Card log source'
+    );
+    assert.ok(
+      tokenCard.includes('| Agents | Grok Build | Token Card: Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |'),
+      'token-card Agents row lost Token Card sources / not Grok Build'
+    );
+    assert.ok(
+      !/\| Agents \| Grok Build \| Grok Build, Codex, Gemini CLI, OpenCode \|/.test(tokenCard),
+      'token-card Agents row still lists Grok Build as Token Card sources'
+    );
+
+    const blueprint = read('skills/blueprint/SKILL.md');
+    assert.ok(
+      blueprint.includes('This skill is Markdown only — no hooks, no shell scripts, and no executable code of its own'),
+      'blueprint zero-runtime claim not scoped to the skill'
+    );
+    assert.ok(!/entire repository contains only/.test(blueprint), 'blueprint still claims the entire repository is Markdown-only');
+    assert.ok(!/no `package\.json`/.test(blueprint), 'blueprint still claims no package.json');
+
+    const contract = read('skills/ecc-contribution-review/references/contribution-review-contract.md');
+    assert.ok(
+      contract.includes('normalized content parity across Claude, Codex, and cursor (the Grok Build surface) with zero drift'),
+      'contribution-review contract lost cursor harness id / Grok Build surface wording'
+    );
+    assert.ok(!/Claude, Codex, and Grok Build surfaces/.test(contract), 'contribution-review contract still uses Grok Build as harness id');
+
+    const validation = read('skills/ecc-contribution-review/scripts/contribution_review_validation.py');
+    assert.ok(validation.includes('HARNESSES = {"claude", "codex", "cursor"}'), 'contribution_review_validation HARNESSES drifted');
+    assert.ok(
+      validation.includes('Claude, Codex, and cursor (the Grok Build surface) must retain normalized content identity'),
+      'contribution_review_validation message lost cursor harness id / Grok Build surface wording'
+    );
+    assert.ok(!/Claude, Codex, and Grok Build must retain/.test(validation), 'contribution_review_validation still uses Grok Build as harness id');
+
+    const migrate = read('skills/continuous-learning-v2/scripts/migrate-homunculus.sh');
+    assert.ok(
+      migrate.includes('Stop the running observer-loop.sh process, then re-run.'),
+      'migrate-homunculus does not tell the user to stop observer-loop.sh'
+    );
+    assert.ok(!/Exit all Grok Build sessions/.test(migrate), 'migrate-homunculus still tells the user to exit Grok Build sessions');
+  });
+
   t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {
     const gate = fs.readFileSync(path.join(OUT_ROOT, 'scripts/hooks/quality-gate.js'), 'utf8');
     assert.ok(!gate.includes('already runs'), 'quality-gate still says post-edit-format already runs');

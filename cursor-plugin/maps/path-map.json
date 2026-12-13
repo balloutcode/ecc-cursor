@@ -609,6 +609,12 @@
         "match": "`~/.claude/skills/blueprint/SKILL.md`",
         "replace": "`~/.cursor/skills/blueprint/SKILL.md`",
         "note": "Vendoring a single skill outside the plugin means copying it into the user skills directory."
+      },
+      {
+        "id": "bp-zero-runtime-skill-only",
+        "match": "- **Zero runtime risk** — Pure Markdown skill. The entire repository contains only `.md` files — no hooks, no shell scripts, no executable code, no `package.json`, no build step. Nothing runs on install or invocation beyond Claude Code's native Markdown skill loader.",
+        "replace": "- **Zero runtime risk** — Pure Markdown skill. This skill is Markdown only — no hooks, no shell scripts, and no executable code of its own. Nothing runs on install or invocation beyond the host's native Markdown skill loader.",
+        "note": "Claim is limited to the blueprint skill, not the plugin bundle."
       }
     ],
     "ecc-recipes": [
@@ -1449,6 +1455,18 @@
         "match": "| | `/cost-report` | Token Card |",
         "replace": "| | Cost log (phase 6) | Token Card |",
         "note": "Does not link the excluded command."
+      },
+      {
+        "id": "token-card-description-sources",
+        "match": "description: Render a token-usage stat card from local Claude Code, Codex, Gemini CLI, and OpenCode session logs and commit it into the repository as a file. Use when someone wants a current usage figure in a README, or asks for a shareable card of their coding-agent activity.",
+        "replace": "description: Render a token-usage stat card with Token Card (@tokenchit/cli@0.10.0), which reads Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs — and commit it into the repository as a file. Use when someone wants a current usage figure in a README, or asks for a shareable card of their coding-agent activity.",
+        "note": "Token Card is a foreign CLI; it does not read Grok Build logs. Claude Code names that tool's sources."
+      },
+      {
+        "id": "token-card-agents-row",
+        "match": "| Agents | Claude Code | Claude Code, Codex, Gemini CLI, OpenCode |",
+        "replace": "| Agents | Grok Build | Token Card: Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |",
+        "note": "Left cell is the phase-6 cost log (Grok Build). Right cell lists Token Card sources only."
       }
     ],
     "skill-stocktake": [
@@ -2437,8 +2455,8 @@
       {
         "id": "contrib-contract-harness",
         "match": "normalized content parity across Claude, Codex, and Cursor with zero drift;",
-        "replace": "normalized content parity across Claude, Codex, and Grok Build with zero drift;",
-        "note": "Cross-harness parity names Grok Build."
+        "replace": "normalized content parity across Claude, Codex, and cursor (the Grok Build surface) with zero drift;",
+        "note": "Harness id stays cursor; prose names Grok Build as that surface."
       }
     ]
   },
@@ -3123,6 +3141,12 @@
         "${HOME}/.claude/settings.json",
         "\\.claude/homunculus",
         "~/.claude/settings.json still sets"
+      ]
+    },
+    "token-card": {
+      "reason": "Foreign Token Card (@tokenchit/cli) source docs. Claude Code paths are that tool's logs, not this plugin's paths.",
+      "patterns": [
+        "Claude Code (~/.claude*/projects/**/*.jsonl)"
       ]
     }
   },
@@ -4072,8 +4096,8 @@
       "id": "contrib-validation-harness-name",
       "file": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
       "match": "Claude, Codex, and Cursor surfaces must retain normalized content identity with explicit adaptations and no drift.",
-      "replace": "Claude, Codex, and Grok Build surfaces must retain normalized content identity with explicit adaptations and no drift.",
-      "note": "Parity message names Grok Build for the former Cursor surface."
+      "replace": "Claude, Codex, and cursor (the Grok Build surface) must retain normalized content identity with explicit adaptations and no drift.",
+      "note": "Error text keeps harness id cursor and names Grok Build as that surface. HARNESSES unchanged."
     },
     {
       "id": "pkg-description-no-cursor-product",
@@ -4095,6 +4119,13 @@
       "match": " * Build Cursor sessionStart hook output env payload.",
       "replace": " * Build Grok Build sessionStart hook output env payload.",
       "note": "Prose uses Grok Build."
+    },
+    {
+      "id": "clv-migrate-stop-observer",
+      "file": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "match": "echo \"Exit all Claude Code sessions, then re-run.\" >&2",
+      "replace": "echo \"Stop the running observer-loop.sh process, then re-run.\" >&2",
+      "note": "The check is for observer-loop.sh (phase 7), not Grok Build chat sessions."
     }
   ],
   "ruleOverrides": {

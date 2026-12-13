@@ -43,6 +43,12 @@
       "contains": "~/.claude/homunculus",
       "count": 3,
       "reason": "Documents the legacy global homunculus directory as a one-time migration source."
+    },
+    {
+      "path": "skills/token-card/SKILL.md",
+      "contains": "Claude Code (~/.claude*/projects/**/*.jsonl)",
+      "count": 2,
+      "reason": "Documents Token Card (@tokenchit/cli) foreign session-log sources. Not a plugin path."
     }
   ],
   "words": [
@@ -54,15 +60,15 @@
     },
     {
       "path": "skills/ecc-contribution-review/references/contribution-review-contract.md",
-      "contains": "Claude, Codex, and Grok Build",
+      "contains": "Claude, Codex, and cursor (the Grok Build surface)",
       "count": 1,
-      "reason": "Parity requirement across harnesses. Claude is one of the other products."
+      "reason": "Parity requirement uses harness id cursor; Grok Build is that surface. Claude is another product."
     },
     {
       "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
-      "contains": "Claude, Codex, and Grok Build",
+      "contains": "Claude, Codex, and cursor (the Grok Build surface)",
       "count": 1,
-      "reason": "Validation message names the other harnesses; Cursor surface is Grok Build."
+      "reason": "Validation message keeps harness id cursor and names Grok Build as that surface."
     },
     {
       "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",

@@ -119,13 +119,14 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 305 upstream skills, 68 lang skills with paths, 53 path rules, 1 allowlisted', () => {
+  t('report.skills: 305 upstream skills, 68 lang skills with paths, 53 path rules, 2 allowlisted', () => {
     assert.strictEqual(report.skills.total, 305);
     assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
     assert.strictEqual(report.skills.pathMapRules, 53);
-    assert.strictEqual(report.skills.allowlisted.length, 1);
+    assert.strictEqual(report.skills.allowlisted.length, 2);
+    assert.deepStrictEqual([...report.skills.allowlisted].sort(), ['continuous-learning-v2', 'token-card']);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
     assert.ok(report.skills.agentRefsRenamed > 0, 'no agent refs renamed');
