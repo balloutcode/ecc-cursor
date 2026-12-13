@@ -825,6 +825,10 @@ function runTests() {
   });
 
   check('syntax-check FAILs on broken JS with quote in name (GIT_CONFIG cleared)', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: quote-in-filename fixture (Windows forbids " in names)');
+      return;
+    }
     withTempDir(dir => {
       const { base } = initChangedJsFixture(dir);
       const brokenRel = path.join('scripts', 'lib', 'cursor-plugin', 'bad"quote.js');
@@ -837,6 +841,89 @@ function runTests() {
       assert.strictEqual(syn.ok, false, syn.details);
       assert.ok(syn.failures.some(f => String(f.file).includes('bad"quote.js')));
       assert.ok(fs.existsSync(brokenAbs));
+    });
+  });
+
+  check('syntax-check FAILs on broken HEAD .mjs (with) when worktree deleted', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const rel = path.join('scripts', 'lib', 'cursor-plugin', 'broken.mjs');
+      const abs = path.join(dir, rel);
+      fs.writeFileSync(abs, 'with ({}) {}\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'broken-mjs-head');
+      fs.unlinkSync(abs);
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(
+        syn.failures.some(f => f.version === 'HEAD' && String(f.file).replace(/\\/g, '/').endsWith('broken.mjs')),
+        syn.details
+      );
+    });
+  });
+
+  check('syntax-check FAILs on broken HEAD .mjs (octal) when worktree valid', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const rel = path.join('scripts', 'lib', 'cursor-plugin', 'octal.mjs');
+      const abs = path.join(dir, rel);
+      fs.writeFileSync(abs, '012;\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'broken-mjs-octal');
+      fs.writeFileSync(abs, 'export const ok = 1;\n');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => f.version === 'HEAD' && String(f.file).endsWith('octal.mjs')), syn.details);
+      assert.ok(!syn.failures.some(f => f.version === 'worktree'), syn.details);
+    });
+  });
+
+  check('syntax-check FAILs on broken index .cjs (import) when worktree valid', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const rel = path.join('scripts', 'lib', 'cursor-plugin', 'broken.cjs');
+      const abs = path.join(dir, rel);
+      fs.writeFileSync(abs, 'import x from "fs";\n');
+      git(dir, 'add', '-A');
+      fs.writeFileSync(abs, 'module.exports = 1;\n');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => f.version === 'index' && String(f.file).endsWith('broken.cjs')), syn.details);
+      assert.ok(!syn.failures.some(f => f.version === 'worktree'), syn.details);
+      void base;
+    });
+  });
+
+  check('syntax-check FAILs on broken index .cjs with shebang + import', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const rel = path.join('scripts', 'lib', 'cursor-plugin', 'shebang-bad.cjs');
+      const abs = path.join(dir, rel);
+      fs.writeFileSync(abs, '#!/usr/bin/env node\nimport x from "fs";\n');
+      git(dir, 'add', '-A');
+      fs.writeFileSync(abs, '#!/usr/bin/env node\nmodule.exports = 1;\n');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(
+        syn.failures.some(f => f.version === 'index' && String(f.file).endsWith('shebang-bad.cjs')),
+        syn.details
+      );
+      void base;
+    });
+  });
+
+  check('syntax-check ok for valid HEAD .mjs import and .cjs require', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const mjsRel = path.join('scripts', 'lib', 'cursor-plugin', 'ok.mjs');
+      const cjsRel = path.join('scripts', 'lib', 'cursor-plugin', 'ok.cjs');
+      fs.writeFileSync(path.join(dir, mjsRel), 'import fs from "fs";\nexport const n = 1;\n');
+      fs.writeFileSync(path.join(dir, cjsRel), 'const fs = require("fs");\nmodule.exports = fs;\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'valid-mjs-cjs');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, true, syn.details);
+      assert.ok(syn.checked >= 2, syn.details);
     });
   });
 

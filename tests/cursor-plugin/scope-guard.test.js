@@ -232,12 +232,20 @@ function runTests() {
   check('scope-guard CLI: leading-space dir and backslash name → OUT OF SCOPE (GIT_CONFIG cleared)', () => {
     const spaceDir = path.join(REPO_ROOT, ' scripts');
     const spaceFile = path.join(spaceDir, 'cursor-plugin', 'x.js');
-    const bsFile = path.join(REPO_ROOT, 'scripts\\lib\\cursor-plugin\\fake.js');
+    // Literal backslash in the filename only works on non-Windows; path.join
+    // on win32 collapses scripts\\lib\\... into an in-scope path.
+    const canLiteralBackslash = process.platform !== 'win32';
+    const bsFile = canLiteralBackslash
+      ? path.join(REPO_ROOT, 'scripts\\lib\\cursor-plugin\\fake.js')
+      : null;
+    if (!canLiteralBackslash) {
+      console.log('  SKIP: literal-backslash filename fixture (Windows path.join normalizes \\)');
+    }
     const env = envWithoutGitConfigOverrides();
     try {
       fs.mkdirSync(path.dirname(spaceFile), { recursive: true });
       fs.writeFileSync(spaceFile, 'function ({\n');
-      fs.writeFileSync(bsFile, 'function ({\n');
+      if (bsFile) fs.writeFileSync(bsFile, 'function ({\n');
       const result = spawnSync(process.execPath, [SCOPE_GUARD, '--base', 'HEAD'], {
         cwd: REPO_ROOT,
         encoding: 'utf8',
@@ -250,16 +258,18 @@ function runTests() {
           result.stdout.includes(' scripts/cursor-plugin/x.js'),
         result.stdout
       );
-      assert.ok(
-        result.stdout.includes('scripts\\lib\\cursor-plugin\\fake.js') ||
-          /scripts\\\\lib\\\\cursor-plugin\\\\fake\.js/.test(result.stdout),
-        result.stdout
-      );
+      if (bsFile) {
+        assert.ok(
+          result.stdout.includes('scripts\\lib\\cursor-plugin\\fake.js') ||
+            /scripts\\\\lib\\\\cursor-plugin\\\\fake\.js/.test(result.stdout),
+          result.stdout
+        );
+      }
     } finally {
       fs.rmSync(spaceFile, { force: true });
       fs.rmSync(path.join(spaceDir, 'cursor-plugin'), { recursive: true, force: true });
       fs.rmSync(spaceDir, { recursive: true, force: true });
-      fs.rmSync(bsFile, { force: true });
+      if (bsFile) fs.rmSync(bsFile, { force: true });
     }
   });
 

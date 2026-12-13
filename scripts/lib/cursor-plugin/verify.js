@@ -846,7 +846,12 @@ function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
     .filter(abs => fs.existsSync(abs));
 }
 
-function writeGitBlobTemp(repoRoot, showSpec, temps) {
+/**
+ * Materialize a git blob into a temp dir, preserving the source basename/ext
+ * so `node --check` applies the correct .js / .mjs / .cjs parsing mode.
+ * `temps` receives the temp directory (removed recursively in callers' finally).
+ */
+function writeGitBlobTemp(repoRoot, showSpec, temps, sourceRelPath = '') {
   const result = runGit(['show', showSpec], repoRoot);
   if (result.status !== 0) {
     return {
@@ -856,12 +861,13 @@ function writeGitBlobTemp(repoRoot, showSpec, temps) {
       tempPath: null,
     };
   }
-  const tempPath = path.join(
-    os.tmpdir(),
-    `ecc-syntax-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.js`
-  );
+  const ext = path.extname(sourceRelPath) || '.js';
+  const baseName = path.basename(sourceRelPath) || `blob${ext}`;
+  const safeBase = baseName.replace(/[/\\]/g, '_') || `blob${ext}`;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-syntax-'));
+  const tempPath = path.join(tempDir, safeBase);
   fs.writeFileSync(tempPath, result.stdout, 'utf8');
-  temps.push(tempPath);
+  temps.push(tempDir);
   return { ok: true, missing: false, stderr: '', tempPath };
 }
 
@@ -889,7 +895,7 @@ function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
   const temps = [];
 
   const checkTemp = (relPath, version, showSpec) => {
-    const blob = writeGitBlobTemp(repoRoot, showSpec, temps);
+    const blob = writeGitBlobTemp(repoRoot, showSpec, temps, relPath);
     if (blob.missing || !blob.tempPath) {
       failures.push({
         file: relPath,
@@ -933,7 +939,7 @@ function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
   } finally {
     for (const tempPath of temps) {
       try {
-        fs.rmSync(tempPath, { force: true });
+        fs.rmSync(tempPath, { recursive: true, force: true });
       } catch (_err) {
         // best-effort cleanup
       }
