@@ -30,8 +30,8 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 
 - Do not edit upstream surfaces: `skills/`, `agents/`, `rules/`, `commands/`,
   `hooks/`, and other non-cursor-plugin `scripts/` trees.
-- Do not edit root `package.json`, root npm scripts, `.github/`, `.cursor/`,
-  or root `AGENTS.md`.
+- Do not edit root `package.json`, root npm scripts, `.github/`, `.cursor/`
+  (except the four `devHarnessPaths`; see § Native dev harness), or root `AGENTS.md`.
 - Do not commit `yarn.lock`. If `npm ci` dirty it, restore with
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
@@ -165,6 +165,10 @@ A review **finding** is only:
 4. **Wrong fact `statement` / `source`** in the registry;
 5. **Branch-rule violation** (five trees, install-local, no PR/merge, etc.).
 
+For **harness code and tests** (`scripts/cursor-plugin/`, `scripts/lib/cursor-plugin/`,
+`tests/cursor-plugin/`), use the same **1–5** list: **3** includes a missing
+regression test or corpus `line` case for the reported behavior.
+
 **Not a finding:** a new paraphrase outside the corpus. The reviewer lists it
 under **“corpus proposals”** (does not block merge). A later fix may add it to
 the corpus **by owner decision**.
@@ -177,6 +181,29 @@ Capitalized word).
 
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
+
+## Native dev harness
+
+Variant **B** (owner-approved): four repo-root paths outside the five trees are
+writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
+
+- `.cursor/rules/ecc-cursor-dev-always.mdc` — always-on process limits (marker
+  `ECC-NATIVE-A1`).
+- `.cursor/rules/ecc-cursor-dev-facts.mdc` — fact-engine edit boundaries (marker
+  `ECC-NATIVE-F1`).
+- `.cursor/skills/ecc-cursor-dev-loop/SKILL.md` — Fixer / Reviewer loop (marker
+  `ECC-NATIVE-S1`).
+- `.claude/settings.json` — `PostToolUse` hook →
+  `scripts/cursor-plugin/dev-hooks/post-tool.js`.
+
+Cloud agents load project `.cursor/rules/*.mdc` and `.cursor/skills/*` from
+**main at session start**; these surfaces take effect after merge to `main`.
+The PostToolUse hook runs from the working copy and may emit
+`hookSpecificOutput.additionalContext` (stdout JSON only; stderr / exit 2 are
+not visible to the agent).
+
+After each harness review/fix pass, **retro**: finding → rule bullet, skill step,
+verify check, or corpus case (`line` field).
 
 ## Scope profiles
 

@@ -40,9 +40,15 @@ function loadScope(scopePath = DEFAULT_SCOPE_PATH) {
     deniedPrefixes: [...(core.deniedPrefixes || [])].map(normalizeRoot),
     guardFiles: new Set((core.guardFiles || []).map(normalizeRepoPath)),
     guardPrefixes: [...(core.guardPrefixes || [])].map(normalizeRoot),
+    devHarnessPaths: new Set((core.devHarnessPaths || []).map(normalizeRepoPath)),
     phases: raw.phases || { profiles: {} },
     raw,
   };
+}
+
+function isDevHarnessPath(filePath, scope) {
+  const p = normalizeRepoPath(filePath);
+  return scope.devHarnessPaths && scope.devHarnessPaths.has(p);
 }
 
 function normalizeRoot(root) {
@@ -58,6 +64,7 @@ function underRoot(filePath, root) {
 
 function isDenied(filePath, scope) {
   const p = normalizeRepoPath(filePath);
+  if (isDevHarnessPath(p, scope)) return false;
   if (scope.deniedPaths.has(p)) return true;
   for (const prefix of scope.deniedPrefixes) {
     if (underRoot(p, prefix)) return true;
@@ -68,6 +75,7 @@ function isDenied(filePath, scope) {
 function isAllowed(filePath, scope) {
   const p = normalizeRepoPath(filePath);
   if (!p) return false;
+  if (isDevHarnessPath(p, scope)) return true;
   if (isDenied(p, scope)) return false;
   return scope.allowedRoots.some(root => underRoot(p, root));
 }
@@ -131,6 +139,7 @@ function applyScopeNarrowing(scope, profile, phaseName = null) {
     deniedPrefixes,
     guardFiles,
     guardPrefixes,
+    devHarnessPaths: scope.devHarnessPaths,
     phase: phaseName,
   };
 }
@@ -183,6 +192,7 @@ function underRootRaw(filePath, root) {
 function classifyGitPath(filePath, scope) {
   const p = filePath == null ? '' : String(filePath);
   if (!p) return 'out_of_scope';
+  if (scope.devHarnessPaths && scope.devHarnessPaths.has(p)) return 'allowed';
   if (scope.deniedPaths.has(p)) return 'out_of_scope';
   for (const prefix of scope.deniedPrefixes) {
     if (underRootRaw(p, prefix)) return 'out_of_scope';
@@ -288,6 +298,7 @@ module.exports = {
   loadScope,
   resolveScope,
   applyScopeNarrowing,
+  isDevHarnessPath,
   isDenied,
   isAllowed,
   isGuardFile,

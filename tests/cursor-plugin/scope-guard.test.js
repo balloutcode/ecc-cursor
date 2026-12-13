@@ -90,6 +90,33 @@ function runTests() {
     assert.strictEqual(classifyPath('.github/workflows/ci.yml', scope), 'out_of_scope');
   });
 
+  check('dev harness paths are allowed', () => {
+    const devPaths = [
+      '.cursor/rules/ecc-cursor-dev-always.mdc',
+      '.cursor/rules/ecc-cursor-dev-facts.mdc',
+      '.cursor/skills/ecc-cursor-dev-loop/SKILL.md',
+      '.claude/settings.json',
+    ];
+    for (const p of devPaths) {
+      assert.strictEqual(classifyPath(p, scope), 'allowed', p);
+      assert.strictEqual(classifyGitPath(p, scope), 'allowed', p);
+    }
+  });
+
+  check('neighbors of dev harness paths stay out of scope', () => {
+    const blocked = [
+      '.cursor/rules/other.mdc',
+      '.cursor/rules/ecc-cursor-dev-extra.mdc',
+      '.cursor/rules/ecc-cursor-dev-always.md',
+      '.cursor/skills/ecc-cursor-dev-loop/other.md',
+      '.claude/other.json',
+      '.cursor/hooks.json',
+    ];
+    for (const p of blocked) {
+      assert.strictEqual(classifyPath(p, scope), 'out_of_scope', p);
+    }
+  });
+
   check('root AGENTS.md is out of scope; nested AGENTS.md is allowed/guard', () => {
     assert.strictEqual(classifyPath('AGENTS.md', scope), 'out_of_scope');
     assert.strictEqual(classifyPath('cursor-plugin/AGENTS.md', scope), 'allowed');
@@ -230,13 +257,14 @@ function runTests() {
   });
 
   check('scope-guard CLI: leading-space dir and backslash name → OUT OF SCOPE (GIT_CONFIG cleared)', () => {
-    const spaceDir = path.join(REPO_ROOT, ' scripts');
+    const tag = `ecc-sg-${process.pid}`;
+    const spaceDir = path.join(REPO_ROOT, ` ${tag}`);
     const spaceFile = path.join(spaceDir, 'cursor-plugin', 'x.js');
     // Literal backslash in the filename only works on non-Windows; path.join
     // on win32 collapses scripts\\lib\\... into an in-scope path.
     const canLiteralBackslash = process.platform !== 'win32';
     const bsFile = canLiteralBackslash
-      ? path.join(REPO_ROOT, 'scripts\\lib\\cursor-plugin\\fake.js')
+      ? path.join(REPO_ROOT, `scripts\\lib\\cursor-plugin\\fake-${tag}.js`)
       : null;
     if (!canLiteralBackslash) {
       console.log('  SKIP: literal-backslash filename fixture (Windows path.join normalizes \\)');
@@ -254,14 +282,14 @@ function runTests() {
       assert.strictEqual(result.status, 1, result.stdout + result.stderr);
       assert.ok(/OUT OF SCOPE/.test(result.stdout), result.stdout);
       assert.ok(
-        / scripts\/cursor-plugin\/x\.js/.test(result.stdout) ||
-          result.stdout.includes(' scripts/cursor-plugin/x.js'),
+        result.stdout.includes(` ${tag}/cursor-plugin/x.js`) ||
+          new RegExp(` ${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/cursor-plugin/x\\.js`)
+            .test(result.stdout),
         result.stdout
       );
       if (bsFile) {
         assert.ok(
-          result.stdout.includes('scripts\\lib\\cursor-plugin\\fake.js') ||
-            /scripts\\\\lib\\\\cursor-plugin\\\\fake\.js/.test(result.stdout),
+          result.stdout.includes(`fake-${tag}.js`),
           result.stdout
         );
       }
@@ -274,8 +302,9 @@ function runTests() {
   });
 
   check('scope-guard CLI: заметка.md allowed, non-ASCII outside → OUT OF SCOPE (GIT_CONFIG cleared)', () => {
-    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'заметка-ecc-fix5.md');
-    const outside = path.join(REPO_ROOT, 'README-кириллица-ecc-fix5.md');
+    const tag = `ecc-fix5-${process.pid}`;
+    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', `заметка-${tag}.md`);
+    const outside = path.join(REPO_ROOT, `README-кириллица-${tag}.md`);
     const env = envWithoutGitConfigOverrides();
     try {
       fs.writeFileSync(note, '# ecc fix5 scope-guard fixture\n');
@@ -288,15 +317,15 @@ function runTests() {
       assert.strictEqual(result.status, 1, result.stdout + result.stderr);
       assert.ok(/OUT OF SCOPE/.test(result.stdout), result.stdout);
       assert.ok(
-        result.stdout.includes('README-кириллица-ecc-fix5.md'),
+        result.stdout.includes(`README-кириллица-${tag}.md`),
         `outside path missing in:\n${result.stdout}`
       );
       assert.ok(
-        !/OUT OF SCOPE:[\s\S]*заметка-ecc-fix5\.md/.test(result.stdout),
+        !new RegExp(`OUT OF SCOPE:[\\s\\S]*заметка-${tag}\\.md`).test(result.stdout),
         `in-tree note must not be out of scope:\n${result.stdout}`
       );
       assert.ok(
-        /заметка-ecc-fix5\.md/.test(result.stdout) || /allowed=\d+/.test(result.stdout),
+        result.stdout.includes(`заметка-${tag}.md`) || /allowed=\d+/.test(result.stdout),
         result.stdout
       );
     } finally {
@@ -306,7 +335,7 @@ function runTests() {
   });
 
   check('scope-guard CLI ok for only docs/cursor-plugin/заметка.md (GIT_CONFIG cleared)', () => {
-    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'заметка.md');
+    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', `заметка-ecc-ok-${process.pid}.md`);
     const env = envWithoutGitConfigOverrides();
     const existed = fs.existsSync(note);
     const previous = existed ? fs.readFileSync(note) : null;

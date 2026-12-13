@@ -125,14 +125,61 @@ function parsePorcelainZ(stdout, repoRoot = null) {
   return paths;
 }
 
+/**
+ * Like parsePorcelainZ but for renames includes both endpoints (dest + source).
+ * Copies follow scope classifyChange: destination only.
+ */
+function parsePorcelainZAllPaths(stdout, repoRoot = null) {
+  const s = String(stdout || '');
+  const paths = [];
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === '\0') {
+      i += 1;
+      continue;
+    }
+    if (i + 3 > s.length) break;
+    const xy = s.slice(i, i + 2);
+    if (s[i + 2] !== ' ') {
+      const next = s.indexOf('\0', i);
+      if (next < 0) break;
+      i = next + 1;
+      continue;
+    }
+    i += 3;
+    const end1 = s.indexOf('\0', i);
+    if (end1 < 0) break;
+    const path1 = s.slice(i, end1);
+    i = end1 + 1;
+    const isRename = xy[0] === 'R' || xy[1] === 'R';
+    const isCopy = xy[0] === 'C' || xy[1] === 'C';
+    const twoPaths = isRename || isCopy;
+    const rel1 = normalizeGitPath(path1, repoRoot);
+    if (rel1) paths.push(rel1);
+    if (twoPaths && i < s.length) {
+      const end2 = s.indexOf('\0', i);
+      if (end2 < 0) break;
+      const path2 = s.slice(i, end2);
+      i = end2 + 1;
+      if (isRename) {
+        const rel2 = normalizeGitPath(path2, repoRoot);
+        if (rel2) paths.push(rel2);
+      }
+    }
+  }
+  return paths;
+}
+
 function runGit(gitArgs, cwd, options = {}) {
   const env = envWithoutGitConfigOverrides(options.env || process.env);
-  const result = spawnSync('git', [...QUOTE_PATH_OFF, ...gitArgs], {
+  const spawnOpts = {
     cwd,
     encoding: 'utf8',
     env,
     maxBuffer: options.maxBuffer || 20 * 1024 * 1024,
-  });
+  };
+  if (options.timeout != null) spawnOpts.timeout = options.timeout;
+  const result = spawnSync('git', [...QUOTE_PATH_OFF, ...gitArgs], spawnOpts);
   if (result.error) throw result.error;
   return result;
 }
@@ -144,5 +191,6 @@ module.exports = {
   splitNul,
   parseNameStatusZ,
   parsePorcelainZ,
+  parsePorcelainZAllPaths,
   runGit,
 };

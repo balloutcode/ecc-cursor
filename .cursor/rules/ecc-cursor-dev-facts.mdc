@@ -1,0 +1,24 @@
+---
+description: Fact-check boundaries when editing the facts engine or corpus
+globs: scripts/lib/cursor-plugin/facts.js, scripts/lib/cursor-plugin/markdown-blocks.js, tests/cursor-plugin/facts.test.js, cursor-plugin/maps/bundle-facts.json, tests/cursor-plugin/fixtures/facts-corpus/**
+alwaysApply: false
+---
+
+# Facts engine edits (cursor-plugin)
+
+The **corpus** (`tests/cursor-plugin/fixtures/facts-corpus/`) is the shape
+source of truth. A review finding is only items **1–5** in
+[AGENT-RULES.md](../../docs/cursor-plugin/AGENT-RULES.md) § Fact-check boundaries
+(engine bug, false positive, missed `bad/` case, wrong registry `statement`/`source`,
+branch-rule violation). Paraphrases outside the corpus are **not** findings —
+list them as corpus proposals.
+
+## Workflow
+
+1. Start each engine change with a corpus case (`bad/` or `good/`) that includes
+   a `line` field demonstrating the behavior.
+2. Run `node tests/cursor-plugin/facts.test.js` and full `verify.js`.
+3. Do not weaken facts, raise ratchet baselines, or unfreeze registry entries to
+   stay green; fix the bundle or schedule a deliberate registry edit.
+
+Dev-harness marker: ECC-NATIVE-F1

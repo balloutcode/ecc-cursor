@@ -1,0 +1,36 @@
+---
+description: ECC cursor-plugin fork — process rules for Grok Build agents on harness branches
+alwaysApply: true
+---
+
+# ECC cursor-plugin dev (fork)
+
+This repo is the **ecc-cursor** fork. Harness process rules live in
+[docs/cursor-plugin/AGENT-RULES.md](../../docs/cursor-plugin/AGENT-RULES.md). That file
+**overrides** root `CLAUDE.md` / `AGENTS.md` for work in the cursor-plugin layer.
+
+## Hard limits
+
+- Edit only the **five cursor-plugin trees** plus these four dev-harness paths
+  (`devHarnessPaths` in `cursor-plugin/maps/scope.json`):
+  `.cursor/rules/ecc-cursor-dev-always.mdc`,
+  `.cursor/rules/ecc-cursor-dev-facts.mdc`,
+  `.cursor/skills/ecc-cursor-dev-loop/SKILL.md`,
+  `.claude/settings.json`.
+- One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
+- Do not edit root `package.json`, root npm scripts, or upstream trees; do not
+  touch `.cursor/hooks.json`, other `.cursor/rules/*`, or other `.cursor/skills/*`.
+- Do not commit `yarn.lock`; do not run `scripts/cursor-plugin/install-local.js`.
+- Do not edit `%USERPROFILE%\.cursor\mcp.json`. Temp files only under `/tmp`.
+
+## Before you report
+
+Run `node scripts/cursor-plugin/verify.js --base <base>` and paste the
+`## SUMMARY` block verbatim. Scope changes must pass `scope-guard`.
+
+## Grok Build claims
+
+Do not invent Grok Build capabilities. Verify against
+https://docs.grok.com/build and `cursor-plugin/maps/bundle-facts.json`.
+
+Dev-harness marker: ECC-NATIVE-A1

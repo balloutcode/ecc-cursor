@@ -1,0 +1,54 @@
+---
+name: ecc-cursor-dev-loop
+description: Fix review findings or run an independent branch review for ecc-cursor cursor-plugin harness work (five trees + native dev harness paths only).
+---
+
+# ECC cursor-plugin dev loop
+
+Read [docs/cursor-plugin/AGENT-RULES.md](../../../docs/cursor-plugin/AGENT-RULES.md) first.
+
+## Fixer
+
+For each finding: reproduce with a test or corpus case (with `line`) **before**
+changing production code. Fix only listed findings — no drive-by edits.
+
+**Required check** (run from repo root; `GIT_CONFIG_*` unset):
+
+```bash
+node scripts/cursor-plugin/scope-guard.js --base <base>
+node scripts/cursor-plugin/verify.js --base <base>
+```
+
+**Resilience check** — same `verify.js` command with noisy env (must still PASS
+with the same `files` / `passed` in SUMMARY `tests` row):
+
+```bash
+ECC_TEST_JOBS=4 ECC_TEST_SKIP=mcp ECC_TEST_ONLY=x AUDIT_ROOT=/tmp/ecc-audit \
+  node scripts/cursor-plugin/verify.js --base <base>
+```
+
+(Unset `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`,
+`GIT_CONFIG_PARAMETERS` before both runs.)
+
+Restore `yarn.lock` if dirty; after `npm ci` / `yarn install`, run `git status` and
+`git checkout -- <path>` on any changed upstream file (including mode-only diffs).
+Bundle tree must match base (`diff -rq build/cursor-plugin/ecc-cursor`).
+
+Report: commit hash, push confirmation (no PR), per-finding before/after (built
+bundle when relevant), numeric check results, `## SUMMARY` verbatim.
+
+## Reviewer
+
+Read-only. **Bundle / facts prose:** findings only items **1–5** in AGENT-RULES
+§ Fact-check boundaries. **Harness code and tests** (`scripts/cursor-plugin/`,
+`scripts/lib/cursor-plugin/`, `tests/cursor-plugin/`): engine bug, false
+positive, missed regression/corpus case, wrong fact or rule text, branch-rule
+violation (same section). Branch is **CLEAN** only with zero findings; **LOW**
+still blocks. Paraphrases outside the corpus go under **«Предложения в корпус»**
+and do not block.
+
+Each finding: `path:line`, reproduction steps, severity. Report sections:
+**1** findings · **1а** corpus proposals · **2** branch rules · **2а** deferred ·
+**3** checks run · **4** verdict (CLEAN / NOT CLEAN).
+
+Dev-harness marker: ECC-NATIVE-S1
