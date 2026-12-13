@@ -1180,13 +1180,17 @@ function stripClientAnnotations(text) {
 const CLIENT_ACTION_VERB_RE =
   /^(?:Restart|Open|Install|Configure|Run|Start|Stop|Enable|Disable|Use|Call|Invoke|Launch|Reload|Update|Remove|Delete|Create|Add|Write|Read|Copy|Paste|Click|Select)\b/i;
 
+/** Dash / colon annotations after a client name (like parentheses). */
+const CLIENT_NAME_ANNOTATION_RE =
+  /^(?:\s*(?:\([^)]{0,80}\)|via\s+\S[^,]*(?:,\s*\S[^,]*)*|—\s*.+|–\s*.+|-\s+.+|:\s*.+))?\s*$/i;
+
 /**
  * Extract client name tokens from a list item / table cell / comma enumeration.
- * A bullet is a client only when Grok Build appears as:
- *   - the whole name (+ optional transport mark / via …), or
- *   - an element of a comma/and enumeration, or
+ * A bullet is a client when Grok Build appears as:
+ *   - the whole name (+ optional transport / — / - / : annotation), or
+ *   - an element of a comma/and enumeration (even after a leading verb), or
  *   - a subject: "Grok Build is/are (a) (remote|supported) client…"
- * Action verbs before Grok Build (Restart/Open/Install/…) are not clients.
+ * Lone action + Grok Build without an enumeration (Restart/Open …) is not a client.
  * Explicit "(not remote)" / clause negation / local starts-the-process → not a client.
  */
 function extractListedClientTokens(itemText) {
@@ -1209,13 +1213,24 @@ function extractListedClientTokens(itemText) {
     .replace(/\*\*/g, '')
     .trim();
 
-  // Action verb + Grok Build … → not a listed client name
+  // Comma / and enumeration — leading verb does not discard ("Use Grok Build, Cursor, …")
+  if (/,|\band\b/i.test(body)) {
+    return parseCommaClientList(body);
+  }
+
+  // Lone action verb + Grok Build without an enumeration → not a listed client
   if (CLIENT_ACTION_VERB_RE.test(body) && /\bGrok Build\b/i.test(body)) {
     return [];
   }
 
-  // Bare name or name + transport annotation
-  if (/^Grok Build\b(?:\s*(?:\([^)]{0,80}\)|via\s+\S[^,]*))?\s*$/i.test(body)) {
+  // Bare name or name + annotation (parens / via / — / - / :)
+  const nameOnly = body.match(/^Grok Build\b([\s\S]*)$/i);
+  if (nameOnly && CLIENT_NAME_ANNOTATION_RE.test(nameOnly[1] || '')) {
+    // Reject annotation that itself denies remote
+    if (/\bnot\s+remote\b/i.test(nameOnly[1] || '')) return [];
+    if (/\b(?:starts|launches)\s+the\s+process\b/i.test(nameOnly[1] || '') && !hasUrlTransport) {
+      return [];
+    }
     return ['Grok Build'];
   }
 
@@ -1226,11 +1241,6 @@ function extractListedClientTokens(itemText) {
     && /\bclients?\b/i.test(body)
   ) {
     return ['Grok Build'];
-  }
-
-  // Comma / and enumeration of client names
-  if (/,|\band\b/i.test(body)) {
-    return parseCommaClientList(body);
   }
 
   // URL-transport mark with little else → client row
@@ -1512,6 +1522,14 @@ function valueClaimsSessionDataAsHome(raw) {
 const DATA_HOME_LABEL_COLON_RE =
   /^(?:\*\*)?(?:The\s+)?(?:Default\s+)?(?:Agent\s+)?data\s+home(?:\*\*)?\s*:\s*(.*)$|^(?:\*\*)?(?:The\s+)?(?:Default\s+)?Agent\s+data\s+directory(?:\*\*)?\s*:\s*(.*)$/i;
 
+/**
+ * Short copula after "is" before the path value:
+ * set to | located at | stored at|in | now | currently | e.g., | :
+ * Optional leading comma covers "is, e.g., path".
+ */
+const DATA_HOME_IS_COPULA_RE =
+  /^(?:,\s*)?(?:(?:set\s+to|located\s+at|stored\s+(?:at|in)|now|currently)\b\s*|e\.g\.,?\s*|:\s*)/i;
+
 // No (?! not) — "is not X but Y" / "is not only Y" handled via extractIsFormValue + (D).
 const DATA_HOME_IS_RE =
   /(?:default\s+)?(?:agent\s+)?data\s+home\s+is\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s+is\s*(.*)$/i;
@@ -1520,7 +1538,9 @@ const DATA_HOME_EQ_RE =
   /(?:default\s+)?(?:agent\s+)?data\s+home\s*=\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s*=\s*(.*)$/i;
 
 /**
- * Resolve "is …" value under (D): "not only Y" → Y; "not X but Y" → Y; else raw.
+ * Resolve "is …" value under (D): strip short copulas; "not only Y" → Y;
+ * "not X but Y" → Y; else raw. Value is later truncated at sentence boundary
+ * via immediatePathValue / valueClaimsSessionDataAsHome.
  */
 function extractIsFormValue(raw) {
   let v = String(raw || '').trim();
@@ -1528,7 +1548,24 @@ function extractIsFormValue(raw) {
   if (m) return m[1].trim();
   m = v.match(/^not\s+(.+?)\s+but(?:\s+also)?\s+(.+)$/i);
   if (m) return m[2].trim();
+  v = v.replace(DATA_HOME_IS_COPULA_RE, '').trim();
   return v;
+}
+
+/**
+ * Strip line-comment / block-comment prefixes so code-fence comments can be
+ * checked with the same data-home sentence rules as prose.
+ */
+function stripCodeCommentPrefix(line) {
+  let s = String(line).trim();
+  // HTML comment opener on a single line
+  s = s.replace(/^<!--\s*/, '').replace(/\s*-->$/, '');
+  // Block comment remnants
+  s = s.replace(/^\/\*\s?/, '').replace(/\s*\*\/$/, '');
+  s = s.replace(/^\*\s?/, '');
+  // Line comments: # // -- ;
+  s = s.replace(/^(?:#|\/\/|--|;)\s?/, '');
+  return s.trim();
 }
 
 function nextNonEmptyBlockText(blocks, fromIndex) {
@@ -1565,23 +1602,33 @@ function pushDataHomeHit(hits, block, rule, textOverride, lineHint) {
   });
 }
 
-function scanDataHomeOnProseUnit(hits, block, unitText, unitStartOffset, nextValue) {
+/**
+ * @param {number} absOffset offset into block.text (includes list marker when present)
+ */
+function scanDataHomeOnProseUnit(hits, block, unitText, absOffset, nextValue) {
   const stripped = stripListAndQuoteMarkers(unitText);
   const norm = normalizePathProse(stripped);
   const trimmed = norm.trim();
   if (!trimmed) return;
+
+  const lineForMatch = (localIdx) => {
+    const abs = Math.max(0, (absOffset || 0) + Math.max(0, localIdx));
+    if (block.offsetToLine) return block.offsetToLine(abs);
+    return block.startLine;
+  };
 
   // Degenerate single-line table row
   if (/^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
     const cells = splitTableCells(trimmed);
     for (let c = 0; c + 1 < cells.length; c += 1) {
       if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
+        const local = stripped.search(/session-data/i);
         pushDataHomeHit(
           hits,
           block,
           'data-home-table',
           `${cells[c]} | ${cells[c + 1]}`,
-          block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+          lineForMatch(local >= 0 ? local : 0)
         );
       }
     }
@@ -1592,12 +1639,13 @@ function scanDataHomeOnProseUnit(hits, block, unitText, unitStartOffset, nextVal
     let val = (labelColon[1] || labelColon[2] || '').trim();
     if (!val) val = nextValue || '';
     if (valueClaimsSessionDataAsHome(val)) {
+      const local = stripped.search(/session-data/i);
       pushDataHomeHit(
         hits,
         block,
         'data-home-label',
         stripped,
-        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+        lineForMatch(local >= 0 ? local : 0)
       );
     }
   }
@@ -1607,12 +1655,13 @@ function scanDataHomeOnProseUnit(hits, block, unitText, unitStartOffset, nextVal
     let val = extractIsFormValue(isForm[1] || isForm[2] || '');
     if (!val) val = extractIsFormValue(nextValue || '');
     if (valueClaimsSessionDataAsHome(val)) {
+      const local = stripped.search(/session-data/i);
       pushDataHomeHit(
         hits,
         block,
         'data-home-is',
         stripped,
-        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+        lineForMatch(local >= 0 ? local : 0)
       );
     }
   }
@@ -1622,20 +1671,47 @@ function scanDataHomeOnProseUnit(hits, block, unitText, unitStartOffset, nextVal
     let val = (eqForm[1] || eqForm[2] || '').trim();
     if (!val) val = nextValue || '';
     if (valueClaimsSessionDataAsHome(val)) {
+      const local = stripped.search(/session-data/i);
       pushDataHomeHit(
         hits,
         block,
         'data-home-eq',
         stripped,
-        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+        lineForMatch(local >= 0 ? local : 0)
       );
     }
   }
 }
 
 /**
+ * Code-fence body as line-oriented prose units (comment prefixes stripped).
+ * Does NOT re-segment as markdown — # headings stay comments.
+ */
+function codeFenceCommentUnits(fenceBlock) {
+  const content = String(fenceBlock.content || '');
+  const lines = content.split('\n');
+  const units = [];
+  lines.forEach((raw, i) => {
+    const stripped = stripCodeCommentPrefix(raw);
+    if (!stripped) return;
+    // Synthetic one-line paragraph with absolute physical line
+    const lineNo = fenceBlock.startLine + 1 + i;
+    units.push({
+      type: 'paragraph',
+      text: stripped,
+      startLine: lineNo,
+      endLine: lineNo,
+      lines: [stripped],
+      offsetToLine: () => lineNo,
+      _codeFenceLine: true,
+    });
+  });
+  return units;
+}
+
+/**
  * Expand fences for data-home: markdown/text langs → re-segment; code langs →
- * treat fence body as prose lines (paths in code are real).
+ * per-line comment/string scan (no markdown heading interpretation).
  */
 function expandBlocksForDataHome(blocks) {
   const out = [];
@@ -1648,44 +1724,23 @@ function expandBlocksForDataHome(blocks) {
       out.push(...segmentFenceContentAsMarkdown(block));
       continue;
     }
-    // Code fence: scan body as a synthetic paragraph per non-empty run, with
-    // physical lines relative to the fence content start.
-    const content = String(block.content || '');
-    const inner = segmentMarkdown(content, {
-      lineOffset: block.startLine,
-      skipPreprocess: false,
-    });
-    // Prefer segmented inner blocks; if empty, fall back to one paragraph
-    if (inner.length > 0) {
-      out.push(...inner);
-    } else if (content.trim()) {
-      out.push({
-        type: 'paragraph',
-        text: content.replace(/\n/g, ' ').trim(),
-        startLine: block.startLine + 1,
-        endLine: block.endLine - (block.closed ? 1 : 0),
-        lines: content.split('\n'),
-        offsetToLine: (pos) => {
-          const lines = content.split('\n');
-          let off = 0;
-          for (let i = 0; i < lines.length; i += 1) {
-            const piece = i === 0 ? lines[i].trim() : lines[i].trim();
-            if (i > 0) off += 1;
-            if (pos < off + piece.length) return block.startLine + 1 + i;
-            off += piece.length;
-          }
-          return block.startLine + 1;
-        },
-      });
-    }
+    out.push(...codeFenceCommentUnits(block));
   }
   return out;
 }
 
+function listItemMarkerLength(block) {
+  if (!block || block.type !== 'list_item' || block.itemBody == null || !block.text) {
+    return 0;
+  }
+  return Math.max(0, String(block.text).length - String(block.itemBody).length);
+}
+
 /**
  * Label → value forms on sentences inside blocks (and fence expansions).
- * List/quote markers stripped before ^-anchored label checks. One sentence
- * cannot extinguish another (correct home in sentence 1, wrong in sentence 2).
+ * Headings use the same is/=/: checks as paragraphs. List/quote markers
+ * stripped before ^-anchored label checks. Line numbers use abs offset in
+ * block.text (marker included) so a wrap on line 2 reports line 2.
  */
 function scanDataHomeMisclaimsInBlocks(blocks) {
   const hits = [];
@@ -1707,48 +1762,60 @@ function scanDataHomeMisclaimsInBlocks(blocks) {
       continue;
     }
 
-    const norm = normalizePathProse(stripListAndQuoteMarkers(block.text || ''));
-    const trimmed = norm.trim();
-
-    if (block.type === 'heading' && DATA_HOME_LABEL_RE.test(trimmed)) {
-      const colonTail = trimmed.match(/:\s*(.+)$/);
-      if (colonTail && valueClaimsSessionDataAsHome(colonTail[1])) {
-        pushDataHomeHit(hits, block, 'data-home-heading');
-      } else {
-        const next = nextNonEmptyBlockText(list, bi + 1);
-        if (next.value && valueClaimsSessionDataAsHome(next.value)) {
-          pushDataHomeHit(hits, block, 'data-home-heading');
-        }
-      }
+    if (
+      block.type !== 'heading'
+      && block.type !== 'paragraph'
+      && block.type !== 'list_item'
+      && block.type !== 'frontmatter'
+    ) {
       continue;
     }
 
-    if (block.type !== 'paragraph' && block.type !== 'list_item' && block.type !== 'frontmatter') {
-      continue;
+    // Strip structural prefixes so is/=/: share one checker; keep abs offsets
+    // into block.text (list marker / ATX hashes) for physical line mapping.
+    let raw;
+    let markerLen = 0;
+    if (block.type === 'heading') {
+      const hm = String(block.text || '').match(/^(#{1,6}\s+)/);
+      markerLen = hm ? hm[1].length : 0;
+      raw = String(block.text || '').slice(markerLen);
+    } else if (block.type === 'list_item') {
+      markerLen = listItemMarkerLength(block);
+      raw = block.itemBody != null ? block.itemBody : stripListAndQuoteMarkers(block.text);
+    } else {
+      raw = block.text;
     }
 
-    const raw = block.type === 'list_item'
-      ? (block.itemBody != null ? block.itemBody : stripListAndQuoteMarkers(block.text))
-      : block.text;
     const sentences = splitSentences(raw, (off) => {
-      // itemBody offsets are relative to itemBody; map via full block text when possible
-      if (block.type === 'list_item' && block.itemBody != null && block.text) {
-        const markerLen = String(block.text).length - String(block.itemBody).length;
-        const adj = Math.max(0, markerLen) + off;
-        return block.offsetToLine ? block.offsetToLine(adj) : block.startLine;
-      }
-      return block.offsetToLine ? block.offsetToLine(off) : block.startLine;
+      const adj = markerLen + off;
+      return block.offsetToLine ? block.offsetToLine(adj) : block.startLine;
     });
     const units = sentences.length > 0
       ? sentences
       : [{ text: raw, startOffset: 0, endOffset: String(raw).length, line: block.startLine }];
 
     const nextVal = nextNonEmptyBlockText(list, bi + 1).value;
+
+    // Heading with only a label (no inline is/=/: value) may take the next block
+    if (block.type === 'heading') {
+      const headingNorm = normalizePathProse(raw).trim();
+      const colon = headingNorm.match(DATA_HOME_LABEL_COLON_RE);
+      const colonVal = colon ? String(colon[1] || colon[2] || '').trim() : '';
+      const hasInlineValue = DATA_HOME_IS_RE.test(headingNorm)
+        || DATA_HOME_EQ_RE.test(headingNorm)
+        || (colon && colonVal.length > 0);
+      if (!hasInlineValue && DATA_HOME_LABEL_RE.test(headingNorm) && nextVal
+        && valueClaimsSessionDataAsHome(nextVal)) {
+        pushDataHomeHit(hits, block, 'data-home-heading');
+      }
+    }
+
     units.forEach((unit, ui) => {
       const following = ui + 1 < units.length
         ? stripListAndQuoteMarkers(units[ui + 1].text)
         : nextVal;
-      scanDataHomeOnProseUnit(hits, block, unit.text, unit.startOffset, following);
+      const absOffset = markerLen + (unit.startOffset || 0);
+      scanDataHomeOnProseUnit(hits, block, unit.text, absOffset, following);
     });
   }
   return hits;
@@ -1930,12 +1997,13 @@ function lineForForbidMatch(unit, match) {
 }
 
 /**
- * hooks-not-yet: conditional when/if/once/after/until + ≤4 words before the
- * "hooks are/is …" match is not a claim that hooks already run.
+ * hooks-not-yet: only when/if/once/whenever/unless (+ ≤4 words) before the
+ * "hooks are/is …" match is a conditional — after/until are not conditions
+ * ("Until phase 6, hooks are enabled" / "After all, hooks are enabled" still hit).
  */
 function isHooksEnabledConditional(text, matchIndex) {
   const before = String(text).slice(0, matchIndex);
-  return /(?:^|[^\w])(?:when|if|once|after|until)(?:\s+\S+){0,4}\s+$/i.test(before);
+  return /(?:^|[^\w])(?:when|if|once|whenever|unless)(?:\s+\S+){0,4}\s+$/i.test(before);
 }
 
 function scanFactHits(fact, textByRel) {

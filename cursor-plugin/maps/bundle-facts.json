@@ -315,17 +315,13 @@
     },
     {
       "id": "no-invented-capabilities",
-      "statement": "Do not invent Grok Build capabilities (for example a working statusline hook host or a plugin-shipped MCP host without the documented startup handshake timeout).",
+      "statement": "Do not invent Grok Build capabilities (for example a working statusline hook host or an undocumented plugin-shipped MCP host).",
       "source": "решение пользователя 2026-12-13; docs/cursor-plugin/AGENT-RULES.md",
       "status": "unverified",
       "mode": "observe",
       "forbid": [
         {
           "pattern": "Grok Build (?:natively )?supports statusline scripts",
-          "flags": "i"
-        },
-        {
-          "pattern": "plugin MCP host has no listing deadline",
           "flags": "i"
         },
         {

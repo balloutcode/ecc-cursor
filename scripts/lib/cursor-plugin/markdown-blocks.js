@@ -441,19 +441,24 @@ function iterSections(blocks, isIntro) {
 
       if (introIndent != null && b.type === 'list_item') {
         const ind = b.markerIndent != null ? b.markerIndent : 0;
+        // Nested items always belong to a list-item intro.
         if (ind > introIndent) {
           body.push(b);
           continue;
         }
-        // Sibling / outer list item ends the nested section
-        if (!wantsEnum || claimedEnum) break;
-        // include: intro may claim a same-indent list only if somehow nested —
-        // same indent is a sibling → stop
+        // include:/clients: intro also claims following flat siblings
+        // (indent ≥ intro) until a paragraph / heading ends the enum.
+        if (wantsEnum && ind >= introIndent) {
+          body.push(b);
+          claimedEnum = true;
+          continue;
+        }
+        // Outer / shallower list item ends the nested section
         break;
       }
 
-      // include:/clients: intro claims the first following paragraph or list
-      if (wantsEnum && !claimedEnum && (b.type === 'paragraph' || b.type === 'list_item')) {
+      // include:/clients: intro claims the first following paragraph as enum
+      if (wantsEnum && !claimedEnum && b.type === 'paragraph') {
         body.push(b);
         claimedEnum = true;
         continue;

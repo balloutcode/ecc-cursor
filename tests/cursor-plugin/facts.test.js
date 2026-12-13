@@ -1342,6 +1342,139 @@ function runTests() {
     });
   });
 
+  check('review#8 MEDIUM1: heading is-form and bash # comment hit; legal 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'h.md':
+          '## The default agent data home is ~/.cursor/ecc/session-data/\n',
+        'bash.md':
+          '```bash\n# The default agent data home is ~/.cursor/ecc/session-data/\n```\n',
+        'ok-h.md':
+          '## The default agent data home is ~/.cursor/ecc\n',
+        'ok-bash.md':
+          '```bash\n# The default agent data home is ~/.cursor/ecc\n```\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 'h.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'bash.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok-h.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok-bash.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 MEDIUM2: flat sibling list after include: hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'flat.md':
+          '- Remote MCP clients include:\n- Grok Build\n- Cursor\n',
+        'ok.md':
+          '- Remote MCP clients include:\n- Cursor\n- Windsurf\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'flat.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 MEDIUM3: Use/enum and dash/colon annotations hit; Restart/Open 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'use.md':
+          '## Remote MCP clients\n\n- Use Grok Build, Cursor, and Windsurf\n',
+        'em.md':
+          '## Remote MCP clients\n\n- Grok Build — desktop agent\n',
+        'dash.md':
+          '## Remote MCP clients\n\n- Grok Build - desktop agent\n',
+        'colon.md':
+          '## Remote MCP clients\n\n- Grok Build: a remote client\n',
+        'restart.md':
+          '## Remote MCP clients\n\n- Restart Grok Build after a local copy\n',
+        'open.md':
+          '## Remote MCP clients\n\n- Open Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      for (const f of ['use.md', 'em.md', 'dash.md', 'colon.md']) {
+        assert.ok(hits.some(h => h.file === f), f + ' ' + JSON.stringify(hits));
+      }
+      assert.strictEqual(hits.filter(h => h.file === 'restart.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'open.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 MEDIUM4: Until/After all are hits; when/if stay 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'until.md': 'Until phase 6, hooks are enabled.\n',
+        'after.md': 'After all, hooks are enabled in this plugin.\n',
+        'when.md': 'Restart the session when the plugin hooks are enabled.\n',
+        'if.md': 'Reload if ECC hooks are active in the project.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'hooks-not-yet');
+      assert.ok(hits.some(h => h.file === 'until.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'after.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'when.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'if.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'set.md':
+          'The default agent data home is set to ~/.cursor/ecc/session-data/.\n',
+        'loc.md':
+          'The default agent data home is located at ~/.cursor/ecc/session-data/.\n',
+        'eg.md':
+          'The default agent data home is, e.g., ~/.cursor/ecc/session-data/.\n',
+        'colon.md':
+          'The default agent data home is: ~/.cursor/ecc/session-data/.\n',
+        'now.md':
+          'The default agent data home is now ~/.cursor/ecc/session-data/.\n',
+        'ok.md':
+          'The default agent data home is ~/.cursor/ecc. Sessions are stored in ~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      for (const f of ['set.md', 'loc.md', 'eg.md', 'colon.md', 'now.md']) {
+        assert.ok(hits.some(h => h.file === f), f + ' ' + JSON.stringify(hits));
+      }
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 LOW2: wrapped list-item data-home hit reports line 2', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'wrap.md':
+          '- The default agent data home is not ~/.cursor/ecc but\n  ~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home').filter(h => h.file === 'wrap.md');
+      assert.ok(hits.length >= 1, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.line === 2), JSON.stringify(hits));
+    });
+  });
+
+  check('review#8 LOW3: no-invented-capabilities has no handshake/listing-deadline wording', () => {
+    const fact = loaded.registry.facts.find(f => f.id === 'no-invented-capabilities');
+    assert.ok(fact);
+    assert.ok(!/handshake timeout/i.test(fact.statement), fact.statement);
+    assert.ok(!/listing deadline/i.test(fact.statement), fact.statement);
+    const patterns = (fact.forbid || []).map(r => r.pattern || '').join('\n');
+    assert.ok(!/listing deadline/i.test(patterns), patterns);
+    assert.strictEqual(fact.status, 'unverified');
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log(`Passed: ${passed}, Failed: ${failed}`);
