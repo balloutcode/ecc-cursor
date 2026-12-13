@@ -32,11 +32,13 @@ const {
   resolvePhaseScope,
   runVerify,
   collectChangedJsFiles,
+  runChangedJsSyntaxChecks,
   runSyntaxChecks,
+  assertAllowedRootsNarrow,
   BUILD_RUNTIME_MODULES,
   CORE_STEP_IDS,
 } = require('../../scripts/lib/cursor-plugin/verify');
-const { loadScope, classifyPath } = require('../../scripts/lib/cursor-plugin/scope');
+const { loadScope, classifyPath, classifyGitPath } = require('../../scripts/lib/cursor-plugin/scope');
 const {
   runGit: runGitQuoted,
   envWithoutGitConfigOverrides,
@@ -713,9 +715,9 @@ function runTests() {
       fs.unlinkSync(abs);
       const changed = collectChangedJsFiles(base, dir);
       assert.ok(!changed.some(f => f.endsWith('fixture.js')), `unexpected: ${changed.join(',')}`);
-      const syn = runSyntaxChecks(changed);
+      const syn = runChangedJsSyntaxChecks(base, dir);
       assert.strictEqual(syn.ok, true, syn.details);
-      // Unstaged delete relative to HEAD must also be excluded.
+      // Unstaged delete relative to HEAD must also be excluded from worktree list.
       const vsHead = collectChangedJsFiles('HEAD', dir);
       assert.ok(!vsHead.some(f => path.resolve(f) === path.resolve(abs)));
       assert.ok(!fs.existsSync(abs));
@@ -732,7 +734,7 @@ function runTests() {
       const changed = collectChangedJsFiles(base, dir).map(f => path.resolve(f));
       assert.ok(changed.includes(path.resolve(newAbs)), `missing new path in ${changed.join(',')}`);
       assert.ok(!changed.some(f => f.endsWith(`${path.sep}fixture.js`)), 'old path must not be checked');
-      const syn = runSyntaxChecks(changed);
+      const syn = runChangedJsSyntaxChecks(base, dir);
       assert.strictEqual(syn.ok, true, syn.details);
     });
   });
@@ -745,12 +747,63 @@ function runTests() {
       fs.writeFileSync(brokenAbs, 'function ({\n');
       git(dir, 'add', '-A');
       git(dir, 'commit', '-m', 'broken');
-      const changed = collectChangedJsFiles(base, dir);
-      assert.ok(changed.some(f => path.resolve(f) === path.resolve(brokenAbs)));
-      const syn = runSyntaxChecks(changed);
+      const syn = runChangedJsSyntaxChecks(base, dir);
       assert.strictEqual(syn.ok, false);
       assert.ok(/syntax errors/.test(syn.details));
-      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+      assert.ok(syn.failures.some(f => f.file === brokenRel.replace(/\\/g, '/') || f.file.endsWith('broken name.js')));
+      assert.ok(fs.existsSync(brokenAbs));
+    });
+  });
+
+  check('syntax-check FAILs on broken HEAD blob deleted in worktree (--allow-dirty case)', () => {
+    withTempDir(dir => {
+      const { base, abs, rel } = initChangedJsFixture(dir);
+      fs.writeFileSync(abs, 'function ({\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'broken-in-head');
+      fs.unlinkSync(abs);
+      // Worktree gone; HEAD still broken → must FAIL (not false PASS).
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => f.version === 'HEAD' && f.file.replace(/\\/g, '/').endsWith('fixture.js')));
+      void rel;
+    });
+  });
+
+  check('syntax-check FAILs on broken index blob when worktree file is valid', () => {
+    withTempDir(dir => {
+      const { base, abs } = initChangedJsFixture(dir);
+      fs.writeFileSync(abs, 'function ({\n');
+      git(dir, 'add', '-A');
+      // Index broken; fix worktree without staging.
+      fs.writeFileSync(abs, 'module.exports = 1;\n');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => f.version === 'index'));
+      assert.ok(!syn.failures.some(f => f.version === 'worktree'));
+    });
+  });
+
+  check('committed deletion of valid or broken JS does not false-FAIL syntax-check', () => {
+    withTempDir(dir => {
+      const { base, abs } = initChangedJsFixture(dir);
+      // Valid then delete
+      fs.unlinkSync(abs);
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'delete-valid');
+      assert.strictEqual(runChangedJsSyntaxChecks(base, dir).ok, true);
+
+      // Broken then delete
+      const brokenRel = path.join('scripts', 'lib', 'cursor-plugin', 'tmp-broken.js');
+      const brokenAbs = path.join(dir, brokenRel);
+      fs.writeFileSync(brokenAbs, 'function ({\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'add-broken');
+      fs.unlinkSync(brokenAbs);
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'delete-broken');
+      const syn = runChangedJsSyntaxChecks(base, dir);
+      assert.strictEqual(syn.ok, true, syn.details);
     });
   });
 
@@ -764,14 +817,10 @@ function runTests() {
       git(dir, 'commit', '-m', 'cyrillic-broken');
       // Force default quotePath=true via local config; production runGit still disables it.
       git(dir, 'config', 'core.quotePath', 'true');
-      const changed = collectChangedJsFiles(base, dir);
-      assert.ok(
-        changed.some(f => path.resolve(f) === path.resolve(brokenAbs)),
-        `missing ${brokenAbs} in ${changed.join(',')}`
-      );
-      const syn = runSyntaxChecks(changed);
+      const syn = runChangedJsSyntaxChecks(base, dir);
       assert.strictEqual(syn.ok, false, syn.details);
-      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+      assert.ok(syn.failures.some(f => String(f.file).includes('сломан.js')));
+      assert.ok(fs.existsSync(brokenAbs));
     });
   });
 
@@ -784,15 +833,25 @@ function runTests() {
       git(dir, 'add', '-A');
       git(dir, 'commit', '-m', 'quote-broken');
       git(dir, 'config', 'core.quotePath', 'true');
-      const changed = collectChangedJsFiles(base, dir);
-      assert.ok(
-        changed.some(f => path.resolve(f) === path.resolve(brokenAbs)),
-        `missing ${brokenAbs} in ${changed.join(',')}`
-      );
-      const syn = runSyntaxChecks(changed);
+      const syn = runChangedJsSyntaxChecks(base, dir);
       assert.strictEqual(syn.ok, false, syn.details);
-      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+      assert.ok(syn.failures.some(f => String(f.file).includes('bad"quote.js')));
+      assert.ok(fs.existsSync(brokenAbs));
     });
+  });
+
+  check('assertAllowedRootsNarrow: empty parent rejects child roots; missing parent skips', () => {
+    assert.throws(
+      () => assertAllowedRootsNarrow([], ['docs/cursor-plugin/'], 'empty-parent'),
+      err => err instanceof PhaseLoadError && /enlarges allowedRoots/.test(err.message)
+    );
+    assert.doesNotThrow(() => assertAllowedRootsNarrow(undefined, ['docs/cursor-plugin/'], 'no-parent'));
+    assert.doesNotThrow(() => assertAllowedRootsNarrow(null, ['docs/cursor-plugin/'], 'null-parent'));
+    assert.doesNotThrow(() => assertAllowedRootsNarrow(
+      ['docs/cursor-plugin/', 'scripts/cursor-plugin/'],
+      ['docs/cursor-plugin/'],
+      'ok'
+    ));
   });
 
   check('phase check requires outcome.ok === true (rejects string/number truthy)', () => {
@@ -1002,6 +1061,7 @@ function runTests() {
         collectBundleJsFiles: () => [],
         collectChangedJsFiles: () => [],
         runSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
+        runChangedJsSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
         collectDirtyPaths: () => [],
       });
       assert.strictEqual(result.exitCode, 1);

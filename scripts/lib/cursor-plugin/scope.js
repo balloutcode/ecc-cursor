@@ -156,6 +156,7 @@ function resolveScope(scope, phaseNameOrProfile = null) {
 
 /**
  * Classify a single repo-relative path.
+ * Runs through normalizeRepoPath (trim + `\`→`/`) — for scope.json / CLI only.
  * @returns {'allowed'|'guard'|'out_of_scope'}
  */
 function classifyPath(filePath, scope) {
@@ -164,6 +165,33 @@ function classifyPath(filePath, scope) {
   if (isDenied(p, scope)) return 'out_of_scope';
   if (!isAllowed(p, scope)) return 'out_of_scope';
   if (isGuardFile(p, scope)) return 'guard';
+  return 'allowed';
+}
+
+function underRootRaw(filePath, root) {
+  const p = String(filePath || '');
+  const r = String(root || '');
+  const prefix = r.endsWith('/') ? r : `${r}/`;
+  return p === prefix.slice(0, -1) || p.startsWith(prefix);
+}
+
+/**
+ * Classify a raw git -z path (result of normalizeGitPath).
+ * No trim and no `\`→`/` — leading spaces and literal backslashes stay.
+ * @returns {'allowed'|'guard'|'out_of_scope'}
+ */
+function classifyGitPath(filePath, scope) {
+  const p = filePath == null ? '' : String(filePath);
+  if (!p) return 'out_of_scope';
+  if (scope.deniedPaths.has(p)) return 'out_of_scope';
+  for (const prefix of scope.deniedPrefixes) {
+    if (underRootRaw(p, prefix)) return 'out_of_scope';
+  }
+  if (!scope.allowedRoots.some(root => underRootRaw(p, root))) return 'out_of_scope';
+  if (scope.guardFiles.has(p)) return 'guard';
+  for (const prefix of scope.guardPrefixes || []) {
+    if (underRootRaw(p, prefix)) return 'guard';
+  }
   return 'allowed';
 }
 
@@ -196,10 +224,11 @@ function classifyChange(change, scope) {
   if (!change || !change.path) {
     return { kind: 'out_of_scope', path: change && change.path, change };
   }
-  const destKind = classifyPath(change.path, scope);
+  // Git -z paths must keep raw bytes (classifyGitPath); do not re-run normalizeRepoPath.
+  const destKind = classifyGitPath(change.path, scope);
 
   if (change.status === 'R') {
-    const fromKind = change.fromPath ? classifyPath(change.fromPath, scope) : 'out_of_scope';
+    const fromKind = change.fromPath ? classifyGitPath(change.fromPath, scope) : 'out_of_scope';
     // Source outside the writable surface wins even if the destination is allowed/guard.
     if (fromKind === 'out_of_scope') {
       return {
@@ -263,6 +292,7 @@ module.exports = {
   isAllowed,
   isGuardFile,
   classifyPath,
+  classifyGitPath,
   classifyChange,
   classifyPaths,
   parseNameStatusLine,

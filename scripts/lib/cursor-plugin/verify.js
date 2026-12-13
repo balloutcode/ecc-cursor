@@ -202,7 +202,8 @@ function isScopeRootUnder(childRoot, parentRoot) {
  */
 function assertAllowedRootsNarrow(parentRoots, childRoots, phaseId) {
   if (!childRoots || childRoots.length === 0) return;
-  if (!parentRoots || parentRoots.length === 0) return;
+  // Missing field → no constraint. Empty array → reject every child root.
+  if (parentRoots === undefined || parentRoots === null) return;
   for (const cr of childRoots) {
     if (!parentRoots.some(pr => isScopeRootUnder(cr, pr))) {
       throw new PhaseLoadError(
@@ -810,41 +811,154 @@ function collectBundleJsFiles(bundleRoot = BUNDLE_ROOT) {
   return walkFiles(bundleRoot).filter(f => /\.(js|mjs|cjs)$/.test(f)).sort();
 }
 
+function isFiveTreeJsPath(relPath) {
+  const p = relPath == null ? '' : String(relPath);
+  if (!p) return false;
+  if (!/\.(js|mjs|cjs)$/.test(p)) return false;
+  return FIVE_TREES.some(root => p === root.slice(0, -1) || p.startsWith(root));
+}
+
+function listDiffJsPaths(gitArgs, repoRoot) {
+  const result = runGit(gitArgs, repoRoot);
+  const names = [];
+  for (const raw of splitNul(result.stdout)) {
+    const p = normalizeGitPath(raw, repoRoot);
+    if (isFiveTreeJsPath(p)) names.push(p);
+  }
+  return names;
+}
+
+/**
+ * Collect changed JS paths that still exist on disk (worktree view).
+ * Prefer runChangedJsSyntaxChecks for syntax-check — it also validates HEAD/index blobs.
+ */
 function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
   const range = `${base}...HEAD`;
-  // --diff-filter=d excludes deletions so node --check is not run on missing paths.
-  // -z + quotePath=false: literal paths (Cyrillic, quotes, newlines) — never mangle `\`.
-  // Renames: new path is kept; old path is omitted (or filtered by existsSync below).
-  const committed = runGit(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
-  const unstaged = runGit(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
-  const staged = runGit(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
-  const untracked = runGit(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
-  const names = new Set();
-  for (const block of [committed.stdout, unstaged.stdout, staged.stdout, untracked.stdout]) {
-    for (const raw of splitNul(block)) {
-      const p = normalizeGitPath(raw, repoRoot);
-      if (!p) continue;
-      if (!/\.(js|mjs|cjs)$/.test(p)) continue;
-      if (!FIVE_TREES.some(root => p === root.slice(0, -1) || p.startsWith(root))) continue;
-      names.add(p);
-    }
-  }
+  // --diff-filter=d excludes deletions; -z keeps raw path bytes.
+  const committed = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
+  const unstaged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
+  const staged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
+  const untracked = listDiffJsPaths(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
+  const names = new Set([...committed, ...unstaged, ...staged, ...untracked]);
   return [...names]
     .sort()
     .map(rel => path.join(repoRoot, rel))
     .filter(abs => fs.existsSync(abs));
 }
 
+function writeGitBlobTemp(repoRoot, showSpec, temps) {
+  const result = runGit(['show', showSpec], repoRoot);
+  if (result.status !== 0) {
+    return {
+      ok: false,
+      missing: true,
+      stderr: (result.stderr || result.stdout || '').trim(),
+      tempPath: null,
+    };
+  }
+  const tempPath = path.join(
+    os.tmpdir(),
+    `ecc-syntax-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.js`
+  );
+  fs.writeFileSync(tempPath, result.stdout, 'utf8');
+  temps.push(tempPath);
+  return { ok: true, missing: false, stderr: '', tempPath };
+}
+
+function nodeCheckFile(filePath, cwd = REPO_ROOT) {
+  return spawnSync(process.execPath, ['--check', filePath], {
+    encoding: 'utf8',
+    cwd,
+  });
+}
+
+/**
+ * Syntax-check changed JS across HEAD blob, index blob, and worktree file.
+ * Deletions (--diff-filter=d) are skipped. Any failing version → FAIL.
+ */
+function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
+  const range = `${base}...HEAD`;
+  const committed = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
+  const staged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
+  const unstaged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
+  const untracked = listDiffJsPaths(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
+  const worktree = [...new Set([...unstaged, ...untracked])];
+
+  const failures = [];
+  let checked = 0;
+  const temps = [];
+
+  const checkTemp = (relPath, version, showSpec) => {
+    const blob = writeGitBlobTemp(repoRoot, showSpec, temps);
+    if (blob.missing || !blob.tempPath) {
+      failures.push({
+        file: relPath,
+        version,
+        stderr: blob.stderr || `missing ${version} blob`,
+      });
+      checked += 1;
+      return;
+    }
+    checked += 1;
+    const result = nodeCheckFile(blob.tempPath, repoRoot);
+    if (result.status !== 0) {
+      failures.push({
+        file: relPath,
+        version,
+        stderr: (result.stderr || result.stdout || '').trim(),
+      });
+    }
+  };
+
+  try {
+    for (const relPath of committed) {
+      checkTemp(relPath, 'HEAD', `HEAD:${relPath}`);
+    }
+    for (const relPath of staged) {
+      checkTemp(relPath, 'index', `:${relPath}`);
+    }
+    for (const relPath of worktree) {
+      const abs = path.join(repoRoot, relPath);
+      if (!fs.existsSync(abs)) continue;
+      checked += 1;
+      const result = nodeCheckFile(abs, repoRoot);
+      if (result.status !== 0) {
+        failures.push({
+          file: relPath,
+          version: 'worktree',
+          stderr: (result.stderr || result.stdout || '').trim(),
+        });
+      }
+    }
+  } finally {
+    for (const tempPath of temps) {
+      try {
+        fs.rmSync(tempPath, { force: true });
+      } catch (_err) {
+        // best-effort cleanup
+      }
+    }
+  }
+
+  const failureLabels = failures.map(f => `${f.version}:${f.file}`);
+  return {
+    ok: failures.length === 0,
+    checked,
+    failures,
+    details: failures.length === 0
+      ? `checked ${checked} file(s)`
+      : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}`,
+  };
+}
+
 function runSyntaxChecks(files) {
   const failures = [];
   for (const file of files) {
-    const result = spawnSync(process.execPath, ['--check', file], {
-      encoding: 'utf8',
-      cwd: REPO_ROOT,
-    });
+    const result = nodeCheckFile(file, REPO_ROOT);
     if (result.status !== 0) {
       failures.push({
         file,
+        version: 'worktree',
         stderr: (result.stderr || result.stdout || '').trim(),
       });
     }
@@ -856,6 +970,25 @@ function runSyntaxChecks(files) {
     details: failures.length === 0
       ? `checked ${files.length} file(s)`
       : `syntax errors in ${failures.length}/${files.length}`,
+  };
+}
+
+function mergeSyntaxResults(...results) {
+  const failures = [];
+  let checked = 0;
+  for (const r of results) {
+    if (!r) continue;
+    checked += Number(r.checked) || 0;
+    for (const f of r.failures || []) failures.push(f);
+  }
+  const failureLabels = failures.map(f => `${f.version || 'worktree'}:${f.file}`);
+  return {
+    ok: failures.length === 0,
+    checked,
+    failures,
+    details: failures.length === 0
+      ? `checked ${checked} file(s)`
+      : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}`,
   };
 }
 
@@ -1152,9 +1285,12 @@ function runVerify(options = {}) {
       const bundleFiles = (options.collectBundleJsFiles || collectBundleJsFiles)(
         options.bundleRoot || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor')
       );
-      const changed = (options.collectChangedJsFiles || collectChangedJsFiles)(base, repoRoot);
-      const uniq = [...new Set([...bundleFiles, ...changed])];
-      const syn = (options.runSyntaxChecks || runSyntaxChecks)(uniq);
+      const bundleSyn = (options.runSyntaxChecks || runSyntaxChecks)(bundleFiles);
+      const changedSyn = (options.runChangedJsSyntaxChecks || runChangedJsSyntaxChecks)(
+        base,
+        repoRoot
+      );
+      const syn = mergeSyntaxResults(bundleSyn, changedSyn);
       mark(createStepResult(
         'syntax-check',
         syn.ok ? 'ok' : 'FAIL',
@@ -1406,7 +1542,9 @@ module.exports = {
   spawnNode,
   collectBundleJsFiles,
   collectChangedJsFiles,
+  runChangedJsSyntaxChecks,
   runSyntaxChecks,
+  mergeSyntaxResults,
   collectDirtyPaths,
   formatDurationMs,
   formatSummaryBlock,
