@@ -111,8 +111,10 @@ entries hash) verified before reuse; publish via unique staging dir + atomic
 rename (losers drop their staging and use the winner). Worktree and HEAD
 snapshot paths are **unique per process** (`pid` + random). Always check
 `worktree remove` status; on failure `rmSync` the directory and `git worktree
-prune`. Bundle files are read as **Buffer** (CRLF→LF only for valid UTF-8 text
-without NUL; symlinks hashed by target). New verify steps must not break existing
+prune`. Main-repo `build.js` runs under a `/tmp` file lock so parallel verify /
+bundle-diff CLIs do not rmSync the same `build/` tree. Bundle files are read as
+**Buffer** (CRLF→LF only for valid UTF-8 text without NUL; symlinks hashed by
+target). New verify steps must not break existing
 `runVerify` unit tests (mock `bundle-diff` or add it to `--skip`).
 
 Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a

@@ -447,7 +447,45 @@ function forceRemoveWorktree(runGit, repoRoot, wtDir) {
   }
 }
 
-function spawnNodeBuild(repoRoot, spawnNode) {
+const BUILD_LOCK_PATH = path.join('/tmp', 'ecc-cursor-plugin-build.lock');
+
+function sleepMs(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* spin */ }
+}
+
+/**
+ * Serialize main-repo build.js (shared build/ output). Worktree builds skip lock.
+ */
+function withMainRepoBuildLock(repoRoot, fn, options = {}) {
+  const lockPath = options.lockPath || BUILD_LOCK_PATH;
+  const timeoutMs = options.timeoutMs || 300000;
+  const deadline = Date.now() + timeoutMs;
+  let fd;
+  while (Date.now() < deadline) {
+    try {
+      fd = fs.openSync(lockPath, 'wx');
+      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      sleepMs(100);
+    }
+  }
+  if (fd === undefined) {
+    return { locked: false, result: { status: 1, stdout: '', stderr: 'build lock timeout' } };
+  }
+  try {
+    return { locked: true, result: fn() };
+  } finally {
+    try {
+      fs.closeSync(fd);
+      fs.unlinkSync(lockPath);
+    } catch (_) { /* ignore */ }
+  }
+}
+
+function spawnNodeBuild(repoRoot, spawnNode, options = {}) {
   const runner = spawnNode || ((scriptRel, scriptArgs, opts) => {
     const cwd = opts.cwd || repoRoot;
     const scriptPath = path.join(cwd, scriptRel);
@@ -457,13 +495,20 @@ function spawnNodeBuild(repoRoot, spawnNode) {
       maxBuffer: 20 * 1024 * 1024,
     });
   });
-  const result = runner('scripts/cursor-plugin/build.js', [], { cwd: repoRoot });
-  const status = result.status == null ? 1 : result.status;
-  return {
-    status,
-    stdout: result.stdout || '',
-    stderr: result.stderr || '',
+  const runBuild = () => {
+    const result = runner('scripts/cursor-plugin/build.js', [], { cwd: repoRoot });
+    const status = result.status == null ? 1 : result.status;
+    return {
+      status,
+      stdout: result.stdout || '',
+      stderr: result.stderr || '',
+    };
   };
+  if (options.skipBuildLock || options.isWorktree) {
+    return runBuild();
+  }
+  const locked = withMainRepoBuildLock(repoRoot, runBuild, options);
+  return locked.result;
 }
 
 /**
@@ -525,7 +570,7 @@ function ensureBaseBundle(baseRef, options = {}) {
       }
       worktreeAdded = true;
       linkHostNodeModules(wtDir, repoRoot);
-      const build = spawnNodeBuild(wtDir, spawnNode);
+      const build = spawnNodeBuild(wtDir, spawnNode, { isWorktree: true });
       if (build.status !== 0) {
         return {
           ok: false,
@@ -650,4 +695,6 @@ module.exports = {
   linkHostNodeModules,
   forceRemoveWorktree,
   spawnNodeBuild,
+  withMainRepoBuildLock,
+  BUILD_LOCK_PATH,
 };

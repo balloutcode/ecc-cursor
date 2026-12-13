@@ -34,6 +34,7 @@ const {
   snapshotHeadBundle,
   validateBundleDiffConfig,
   DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
+  withMainRepoBuildLock,
 } = require('./bundle-diff');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
@@ -1304,11 +1305,17 @@ function runVerify(options = {}) {
       if (fs.existsSync(reportPath)) {
         mtimeBefore = fs.statSync(reportPath).mtimeMs;
       }
-      const result = (options.spawnNode || spawnNode)(
+      const runBuildSpawn = () => (options.spawnNode || spawnNode)(
         path.join('scripts', 'cursor-plugin', 'build.js'),
         [],
         { cwd: repoRoot }
       );
+      const locked = (options.withMainRepoBuildLock || withMainRepoBuildLock)(
+        repoRoot,
+        runBuildSpawn,
+        options.buildLockOptions || {}
+      );
+      const result = locked.locked === false ? locked.result : locked.result;
       const parsed = parseBuildStdout(result.stdout);
       buildWarnings = parsed.warnings;
       const freshness = (options.assertFreshReport || assertFreshReport)(
