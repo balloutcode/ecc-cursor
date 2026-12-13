@@ -218,9 +218,10 @@ function scanPathRefs(content, file, ctx) {
 }
 
 /**
- * Markdown links whose target is relative (`./` or `../`) and does not exist
- * under root. Fenced examples are not links in the plugin. http(s), mailto,
- * and bare anchors are skipped.
+ * Markdown links whose target is relative and does not exist under root.
+ * Relative means `./`, `../`, or a bare path like `name.md` / `dir/name.md`
+ * (no scheme, no leading `/` or `#`). Fenced examples are not links in the
+ * plugin. http(s), mailto, absolute paths, and bare anchors are skipped.
  */
 function unresolvedRelativeLinks(content, fileAbs, root) {
   const missing = [];
@@ -240,8 +241,10 @@ function unresolvedRelativeLinks(content, fileAbs, root) {
       if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1);
       const hash = target.search(/[?#]/);
       if (hash >= 0) target = target.slice(0, hash);
+      // Skip empty, hash-only, scheme URLs, and absolute paths. Bare
+      // name.md / dir/name.md are relative (resolved from the file's dir).
       if (!target || target.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
-      if (!target.startsWith('.')) continue;
+      if (target.startsWith('/')) continue;
       const abs = path.resolve(path.dirname(fileAbs), target);
       const relToRoot = path.relative(root, abs);
       if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot) || !fs.existsSync(abs)) {

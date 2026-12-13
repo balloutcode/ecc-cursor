@@ -165,12 +165,37 @@ function runTests() {
     for (const f of listBuiltRules()) {
       const content = fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8');
       assert.ok(!/\]\(\.\.?\//.test(content.replace(/\]\(\.\.\/skills\//g, '')), `${f}: unresolved relative link`);
-      const refs = content.match(/\]\(([\w-]+\.mdc)\)/g) || [];
+      const bareMd = content.match(/\]\(([\w-]+\.md)(#[^)\s]*)?\)/g) || [];
+      assert.deepStrictEqual(bareMd, [], `${f}: unresolved bare .md link ${bareMd.join(', ')}`);
+      const refs = content.match(/\]\(([\w-]+\.mdc)(#[^)\s]*)?\)/g) || [];
       for (const ref of refs) {
-        const name = ref.slice(2, -5);
+        const inner = ref.slice(2, -1);
+        const name = inner.replace(/\.mdc(?:#.*)?$/, '');
         assert.ok(built.has(name), `${f}: link to missing rule ${name}`);
       }
     }
+  });
+
+  // 6b. transformRuleBody unit cases for bare same-namespace links
+  t('transformRuleBody: bare same-namespace .md (+ anchor) rewrites; foreign and URL stay', () => {
+    const siblings = new Set(['testing.md', 'security.md']);
+    const rewritten = R.transformRuleBody(
+      'See [t](testing.md) and [s](security.md#checklist) and [a](agents.md) and [u](https://example.com/testing.md).',
+      'common',
+      siblings
+    );
+    assert.ok(rewritten.includes('](common-testing.mdc)'), `bare sibling: ${rewritten}`);
+    assert.ok(rewritten.includes('](common-security.mdc#checklist)'), `bare+anchor: ${rewritten}`);
+    assert.ok(rewritten.includes('](agents.md)'), `foreign bare must stay: ${rewritten}`);
+    assert.ok(rewritten.includes('](https://example.com/testing.md)'), `URL must stay: ${rewritten}`);
+    assert.ok(!rewritten.includes('](testing.md)'), 'bare testing.md must be rewritten');
+    assert.ok(!rewritten.includes('](security.md'), 'bare security.md must be rewritten');
+
+    const web = R.transformRuleBody('[p](performance.md)', 'web', new Set(['performance.md', 'testing.md']));
+    assert.ok(web.includes('](web-performance.mdc)'), `web bare: ${web}`);
+
+    const dotted = R.transformRuleBody('[t](./testing.md#x)', 'common', siblings);
+    assert.ok(dotted.includes('](common-testing.mdc#x)'), `./ with anchor: ${dotted}`);
   });
 
   // 7. context skills

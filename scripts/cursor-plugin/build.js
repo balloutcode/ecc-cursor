@@ -124,7 +124,19 @@ function collectRules(warnings, agentRefs, compiledRules, options = {}) {
       continue;
     }
     if (!entry.isDirectory()) continue;
-    for (const rel of listFilesRecursive(path.join(rulesRoot, entry.name))) {
+    const nsRels = listFilesRecursive(path.join(rulesRoot, entry.name));
+    // Same-namespace rule basenames that will ship (for bare ](name.md) rewrite).
+    const siblingFiles = new Set();
+    for (const rel of nsRels) {
+      const flat = T.flattenRuleName(entry.name, rel);
+      if (!flat) continue;
+      const sourceRel = `rules/${entry.name}/${rel}`.split('\\').join('/');
+      const flatKey = flat.replace(/\.mdc$/, '');
+      if (excludedRules[sourceRel] || excludedRules[`rules/${flat}`] || excludedRules[flatKey]) continue;
+      const base = rel.split('/').pop();
+      if (/^[\w-]+\.md$/.test(base)) siblingFiles.add(base);
+    }
+    for (const rel of nsRels) {
       const flat = T.flattenRuleName(entry.name, rel);
       if (!flat) {
         skipped.push({ path: `rules/${entry.name}/${rel}`, reason: 'README, not a rule' });
@@ -150,7 +162,14 @@ function collectRules(warnings, agentRefs, compiledRules, options = {}) {
       const nativePath = nativeRules.get(flatName) || null;
       const content = fs.readFileSync(srcAbs, 'utf8');
       const nativeContent = nativePath ? fs.readFileSync(nativePath, 'utf8') : null;
-      const rendered = R.transformRule({ namespace: entry.name, relFile: rel, content, nativeContent, agentRefs });
+      const rendered = R.transformRule({
+        namespace: entry.name,
+        relFile: rel,
+        content,
+        nativeContent,
+        agentRefs,
+        siblingFiles,
+      });
       const overrides = ruleOverrides[flatKey] || ruleOverrides[sourceRel] || [];
       for (const ov of overrides) {
         if (!ov || !ov.match || !rendered.content.includes(ov.match)) {

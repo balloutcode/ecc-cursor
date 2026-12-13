@@ -347,6 +347,28 @@ function runTests() {
     }
   });
 
+  t('bare relative markdown links (name.md / dir/name.md) are checked; URLs skipped', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-links-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'sub'));
+      fs.writeFileSync(path.join(dir, 'here.md'), '');
+      fs.writeFileSync(path.join(dir, 'sub', 'ok.md'), '');
+      fs.writeFileSync(path.join(dir, 'doc.md'), [
+        'See [gone](missing.md) and [ok](here.md) and [sub](sub/ok.md).',
+        'Also [nested-miss](sub/gone.md#anchor) and [ext](https://example.com/missing.md).',
+        'Absolute [/abs](/tmp/nope.md) and [#hash](#only) stay unchecked.',
+      ].join('\n'));
+      const missing = unresolvedRelativeLinks(
+        fs.readFileSync(path.join(dir, 'doc.md'), 'utf8'),
+        path.join(dir, 'doc.md'),
+        dir
+      );
+      assert.deepStrictEqual(missing.map(hit => hit.target).sort(), ['missing.md', 'sub/gone.md']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   t('missingCommandPaths flags node, bash, and docker paths that are not in the tree', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cmd-paths-'));
     try {
