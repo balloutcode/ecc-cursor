@@ -1056,13 +1056,18 @@ function mergeSyntaxResults(...results) {
     for (const f of r.failures || []) failures.push(f);
   }
   const failureLabels = failures.map(f => `${f.version || 'worktree'}:${f.file}`);
+  const firstErr = failures.length > 0 ? String(failures[0].stderr || '').trim() : '';
+  // Prefer an explicit listing/git failure detail over a generic "0 files" merge.
+  const listFail = results.find(r => r && r.ok === false && /git .+ failed/i.test(String(r.details || '')));
   return {
     ok: failures.length === 0,
     checked,
     failures,
-    details: failures.length === 0
-      ? `checked ${checked} file(s)`
-      : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}`,
+    details: listFail
+      ? listFail.details
+      : failures.length === 0
+        ? `checked ${checked} file(s)`
+        : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}${firstErr ? `: ${firstErr}` : ''}`,
   };
 }
 

@@ -990,6 +990,10 @@ function runTests() {
     assert.ok(/\| scope-guard \| FAIL \|/.test(result.stdout), result.stdout);
     assert.ok(/\| syntax-check \| FAIL \|/.test(result.stdout), result.stdout);
     assert.ok(!/\| syntax-check \| ok \|/.test(result.stdout), result.stdout);
+    assert.ok(
+      /\| syntax-check \| FAIL \|[^|\n]*git .+failed/i.test(result.stdout),
+      result.stdout
+    );
   });
 
   check('assertAllowedRootsNarrow: empty parent rejects child roots; missing parent skips', () => {
