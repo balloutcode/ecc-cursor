@@ -394,9 +394,6 @@ function parseTestRunnerOutput(stdout, stderr) {
       /* fall through */
     }
   }
-  const summary = text.match(/Passed:\s*(\d+),\s*Failed:\s*(\d+)/);
-  const passed = summary ? Number(summary[1]) : 0;
-  const failed = summary ? Number(summary[2]) : 0;
   const plan = text.match(/ECC_TEST_PLAN\s+(\{[\s\S]*?\})(?=\s*$|\s*\n)/m);
   if (files == null && plan) {
     try {
@@ -405,6 +402,25 @@ function parseTestRunnerOutput(stdout, stderr) {
       files = null;
     }
   }
+
+  // Prefer the runner's Final Results box / trailing summary over per-file lines.
+  const finalIdx = text.lastIndexOf('Final Results');
+  const tail = finalIdx >= 0 ? text.slice(finalIdx) : text;
+  const boxPassed = tail.match(/Passed:\s+(\d+)/);
+  const boxFailed = tail.match(/Failed:\s+(\d+)/);
+  const trailing = [...text.matchAll(/Passed:\s*(\d+),\s*Failed:\s*(\d+)/g)];
+  const lastTrailing = trailing.length ? trailing[trailing.length - 1] : null;
+
+  let passed = 0;
+  let failed = 0;
+  if (boxPassed && boxFailed && finalIdx >= 0) {
+    passed = Number(boxPassed[1]);
+    failed = Number(boxFailed[1]);
+  } else if (lastTrailing) {
+    passed = Number(lastTrailing[1]);
+    failed = Number(lastTrailing[2]);
+  }
+
   return {
     passed,
     failed,
