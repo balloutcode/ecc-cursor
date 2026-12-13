@@ -6,7 +6,7 @@
  *
  *   node scripts/cursor-plugin/scope-guard.js --base <ref>
  *
- * Collects `git diff --name-status <base>...HEAD` plus uncommitted
+ * Collects `git diff --name-status -z <base>...HEAD` plus uncommitted
  * tracked/untracked changes, classifies against cursor-plugin/maps/scope.json,
  * prints OUT OF SCOPE / GUARD FILES CHANGED / summary.
  *
@@ -14,15 +14,18 @@
  * Dependencies: node + git only.
  */
 
-const { spawnSync } = require('child_process');
-const path = require('path');
 const {
   REPO_ROOT,
   loadScope,
   classifyChange,
   parseNameStatusLine,
-  normalizeRepoPath,
 } = require('../lib/cursor-plugin/scope');
+const {
+  runGit: runGitRaw,
+  splitNul,
+  parseNameStatusZ,
+  normalizeGitPath,
+} = require('../lib/cursor-plugin/git-paths');
 
 function usage(exitCode = 1) {
   console.log(`Usage: node scripts/cursor-plugin/scope-guard.js --base <git-ref>
@@ -56,13 +59,7 @@ function parseArgs(argv) {
 }
 
 function runGit(gitArgs) {
-  const result = spawnSync('git', gitArgs, {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-  });
-  if (result.error) {
-    throw result.error;
-  }
+  const result = runGitRaw(gitArgs, REPO_ROOT);
   if (result.status !== 0) {
     const err = (result.stderr || result.stdout || '').trim();
     throw new Error(`git ${gitArgs.join(' ')} failed (${result.status}): ${err}`);
@@ -72,29 +69,25 @@ function runGit(gitArgs) {
 
 function collectNameStatus(base) {
   const range = `${base}...HEAD`;
-  const committed = runGit(['diff', '--name-status', range]);
+  const committed = parseNameStatusZ(runGit(['diff', '--name-status', '-z', range]), REPO_ROOT);
   // Unstaged + staged tracked changes vs HEAD.
-  const unstaged = runGit(['diff', '--name-status', 'HEAD']);
-  const staged = runGit(['diff', '--name-status', '--cached']);
+  const unstaged = parseNameStatusZ(runGit(['diff', '--name-status', '-z', 'HEAD']), REPO_ROOT);
+  const staged = parseNameStatusZ(runGit(['diff', '--name-status', '-z', '--cached']), REPO_ROOT);
   // Untracked (not ignored).
-  const untrackedRaw = runGit(['ls-files', '--others', '--exclude-standard']);
-  const lines = [];
-  for (const block of [committed, unstaged, staged]) {
-    for (const line of block.split('\n')) {
-      if (line.trim()) lines.push(line);
-    }
-  }
-  for (const file of untrackedRaw.split('\n')) {
-    const p = normalizeRepoPath(file);
-    if (p) lines.push(`A\t${p}`);
-  }
-  return lines;
+  const untracked = splitNul(runGit(['ls-files', '-z', '--others', '--exclude-standard']))
+    .map(file => {
+      const p = normalizeGitPath(file, REPO_ROOT);
+      return p ? { status: 'A', path: p } : null;
+    })
+    .filter(Boolean);
+  return [...committed, ...unstaged, ...staged, ...untracked];
 }
 
-function dedupeChanges(lines) {
+function dedupeChanges(entries) {
   const byPath = new Map();
-  for (const line of lines) {
-    const change = parseNameStatusLine(line);
+  for (const entry of entries) {
+    // Accept raw name-status lines (tests / callers) or parsed records.
+    const change = typeof entry === 'string' ? parseNameStatusLine(entry) : entry;
     if (!change || !change.path) continue;
     // Last write wins; prefer rename records when present.
     const prev = byPath.get(change.path);
@@ -114,15 +107,15 @@ function main() {
   }
 
   const scope = loadScope(args.scopePath || undefined);
-  let lines;
+  let records;
   try {
-    lines = collectNameStatus(args.base);
+    records = collectNameStatus(args.base);
   } catch (err) {
     console.error(String(err.message || err));
     process.exit(2);
   }
 
-  const changes = dedupeChanges(lines);
+  const changes = dedupeChanges(records);
   const outOfScope = [];
   const guard = [];
   const allowed = [];

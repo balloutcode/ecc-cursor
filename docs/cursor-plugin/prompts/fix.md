@@ -29,6 +29,12 @@ Explicitly deferred — do **not** touch:
 
 ## Deliver
 
-Commit + push on `{{BRANCH}}`. Report: hash, before/after bundle quotes, check
-numbers (build warnings, validate, ECC_TEST_ONLY=cursor-plugin, check-links,
-harness:audit repo/consumer, scope-guard), bundle file diff. No PR.
+Commit + push on `{{BRANCH}}`. Report: hash, before/after bundle quotes, and
+checks via:
+
+```bash
+node scripts/cursor-plugin/verify.js --base {{BASE}}
+```
+
+Paste the `## SUMMARY` block into the report **verbatim**. Bundle file diff.
+No PR.

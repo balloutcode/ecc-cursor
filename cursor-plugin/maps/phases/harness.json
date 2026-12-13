@@ -1,0 +1,7 @@
+{
+  "id": "harness",
+  "extends": null,
+  "scope": {},
+  "checks": [],
+  "acceptance": "Harness step 2: one verify command for every agent/phase. Bundle counters and audit scores must match verify-baseline.json. No quality verdicts — SUMMARY facts only."
+}

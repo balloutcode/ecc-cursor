@@ -83,35 +83,45 @@ The built plugin must describe **Grok Build** (formerly Cursor), not Claude Code
 4. Bundle tree diff by file (expect none unless the phase intentionally changes
    the bundle).
 
-## Checks (this phase)
+## Checks
 
-Run from repo root. A later branch will fold these into `verify.js --phase`;
-until then run them individually:
+Run from repo root:
 
-| Check | Expectation |
+```bash
+node scripts/cursor-plugin/verify.js --base <base>
+```
+
+Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a
+pass/fail narrative beyond that block. The table below is reference only
+(what verify runs); agents must not substitute a hand-rolled checklist for
+`verify.js`.
+
+| Check (inside verify) | Expectation |
 |-------|-------------|
-| `node scripts/cursor-plugin/build.js` | exit 0, **0 warnings** |
-| `node scripts/cursor-plugin/validate.js` | exit 0 |
-| `ECC_TEST_ONLY=cursor-plugin node tests/run-all.js` | 0 failures |
-| `node --check` on new/changed `.js` under the five trees + bundle entrypoints as needed | 0 syntax errors |
-| `node scripts/cursor-plugin/check-links.js` | 0 link failures |
-| `npm run harness:audit -- --format json` (repo mode) | same as base `main` (currently **78/80**; 1 known pre-existing fail: `tool-command-parity`) |
-| `npm run harness:audit -- --root <empty-consumer-dir> --format json` | **0/39** (consumer) |
-| `node scripts/cursor-plugin/scope-guard.js --base <ref>` | no OUT OF SCOPE |
+| preflight | node engines + `node_modules` modules required by build (`js-yaml`, `ajv`) |
+| scope-guard `--base` | no OUT OF SCOPE |
+| `build.js` | 0 warnings; bundle counters match `verify-baseline.json` |
+| `validate.js` | 0 warnings |
+| `ECC_TEST_ONLY=cursor-plugin` tests | 0 failures |
+| `node --check` | bundle `.js/.mjs/.cjs` + changed JS in the five trees |
+| `check-links.js` | 0 broken links |
+| harness audit repo | score/known failures match baseline (currently **78/80**, known: `tool-command-parity`) |
+| harness audit consumer | **0/39** on empty temp dir (skipped under `--fast`) |
+| git status | clean outside `build/` (unless `--allow-dirty`) |
 
 Also compare bundle trees when the phase must not change the shippable plugin
-(this harness-1 phase: **bundle must be identical** aside from possible
-`report.json` timestamps).
+(**bundle must be identical** aside from possible `report.json` timestamps).
 
 ## Deferred (not findings)
 
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
 
-## Scope profiles (forward-compatible)
+## Scope profiles
 
-`cursor-plugin/maps/scope.json` defines the core writable surface. Future
-`cursor-plugin/maps/phases/<phase>.json` profiles may only **narrow** that
-surface (fewer roots / more denies / more guard files). They must never enlarge
-it. `scope-guard.js` enforces the core map today; phase profiles land with
-`verify.js` in a later branch.
+`cursor-plugin/maps/scope.json` defines the core writable surface.
+`cursor-plugin/maps/phases/<phase>.json` profiles (see `phases/current.json`)
+may only **narrow** that surface (fewer roots / more denies / more guard files).
+They must never enlarge it. `verify.js --phase` loads the profile (with
+`extends` + cycle protection) and runs any extra `checks` modules under
+`scripts/lib/cursor-plugin/phase-checks/`.

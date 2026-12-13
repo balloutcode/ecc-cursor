@@ -14,3 +14,4 @@
 - Теги плагина: `ecc-cursor-v<semver>`.
 - Правки upstream-файлов: цель 0; вынужденные правки 1-5 строк фиксируются в [UPSTREAM-TOUCHES.md](UPSTREAM-TOUCHES.md).
 - Базовая линия `npm test` на Windows для `3f14a103`: 41 падение из 10015 в 10 файлах (command-plugin-root, ecc-statusline-late, orchestrate-codex-worker, observe-entrypoint-allowlist, check-spec-freshness, continuous-learning-observe-runner, plugin-hook-bootstrap, grok-canonical-install, npmscan-workflow, antigravity-lifecycle). Базовую линию не чиним.
+- После merge upstream прогнать verify и обновить verify-baseline.json осознанно.
