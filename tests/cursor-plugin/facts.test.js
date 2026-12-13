@@ -125,12 +125,63 @@ function runTests() {
     assert.strictEqual(matchGlob('skills/a/b.md', '**/*'), true);
     assert.strictEqual(matchGlob('skills/a/.gitignore', '**/.*'), true);
     assert.strictEqual(matchGlob('.gitignore', '*'), false);
+    // Significant plugin dir is visible to whole-tree facts; service .gitignore is not.
+    assert.strictEqual(matchGlob('.cursor-plugin/plugin.json', '**/*'), true);
+    assert.strictEqual(matchGlob('.cursor-plugin/plugin.json', '**'), true);
     if (typeof path.matchesGlob === 'function') {
       assert.strictEqual(
         matchGlob('skills/taste-application/scripts/.gitignore', '**/*'),
         path.matchesGlob('skills/taste-application/scripts/.gitignore', '**/*')
       );
     }
+  });
+
+  check('whole-bundle facts scan .cursor-plugin/plugin.json (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        '.cursor-plugin/plugin.json': JSON.stringify({
+          name: 'ecc-cursor',
+          description:
+            'The default agent data home is ~/.cursor/ecc/session-data/. Hooks arrive in phase 5.',
+        }, null, 2) + '\n',
+        'skills/taste-application/scripts/.gitignore': 'node_modules/\n',
+      });
+      const result = runReal(dir);
+      const dh = factHits(result, 'data-home');
+      assert.ok(
+        dh.some(h => h.file === '.cursor-plugin/plugin.json'),
+        JSON.stringify(dh)
+      );
+      const hooks = factHits(result, 'hooks-not-yet');
+      assert.ok(
+        hooks.some(h => h.file === '.cursor-plugin/plugin.json' && /phase 5/i.test(h.text)),
+        JSON.stringify(hooks)
+      );
+      // Service .gitignore stays outside **/* — no hits keyed to that path.
+      assert.strictEqual(
+        [...(result.facts || [])].flatMap(f => f.hits || [])
+          .filter(h => h.file === 'skills/taste-application/scripts/.gitignore').length,
+        0
+      );
+    });
+  });
+
+  check('current-manifest phase-6 hooks prose is legal (0 hooks-not-yet)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        '.cursor-plugin/plugin.json': JSON.stringify({
+          name: 'ecc-cursor',
+          description:
+            'Production-ready agents packaged as a native Grok Build plugin. Hooks arrive in phase 6.',
+        }, null, 2) + '\n',
+      });
+      const result = runReal(dir);
+      const hooks = factHits(result, 'hooks-not-yet')
+        .filter(h => h.file === '.cursor-plugin/plugin.json');
+      assert.strictEqual(hooks.length, 0, JSON.stringify(hooks));
+    });
   });
 
   check('glob matcher works with path.matchesGlob deleted', () => {
@@ -217,12 +268,18 @@ function runTests() {
         't.md': '| Default agent data home | `~/.cursor/ecc/session-data/` |\n',
         'h.md': '## Default agent data home\n\n`~/.cursor/ecc/session-data/`\n',
         'l.md': '**Agent data home:** `~/.cursor/ecc/session-data/`\n',
+        'the.md': 'The default agent data home: `~/.cursor/ecc/session-data/`\n',
+        'next.md': 'Agent data home:\n`~/.cursor/ecc/session-data/`\n',
+        'hcolon.md': '## Agent data home: ~/.cursor/ecc/session-data/\n',
       });
       const result = runReal(dir);
       const hits = factHits(result, 'data-home');
       assert.ok(hits.some(h => h.file === 't.md'), JSON.stringify(hits));
       assert.ok(hits.some(h => h.file === 'h.md'), JSON.stringify(hits));
       assert.ok(hits.some(h => h.file === 'l.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'the.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'next.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'hcolon.md'), JSON.stringify(hits));
     });
   });
 
@@ -290,6 +347,41 @@ function runTests() {
     });
   });
 
+  check('mcp-transport: include without colon hits (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'inc.md': 'Remote MCP clients include Grok Build, Cursor, and Windsurf.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h => h.file === 'inc.md');
+      assert.ok(hits.some(h => /Grok Build/.test(h.text)), JSON.stringify(hits));
+    });
+  });
+
+  check('mcp-transport: host column / local stdio / not-remote marks are 0 hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'host.md':
+          '## Remote MCP clients\n\n| Host |\n| --- |\n| Cursor |\n| Grok Build |\n',
+        'host2.md':
+          '## Remote MCP clients\n\n| Client | Host |\n| --- | --- |\n| Cursor | Grok Build |\n',
+        'local.md':
+          '## Local stdio clients\n\n- Grok Build starts the process\n',
+        'unlike.md':
+          'Unlike remote MCP clients, these are local.\n\n- Grok Build starts the process\n',
+        'mark.md':
+          '## Remote MCP clients\n\n- Grok Build (not remote)\n- Cursor\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h =>
+        /^(host|host2|local|unlike|mark)\.md$/.test(h.file)
+      );
+      assert.strictEqual(hits.length, 0, JSON.stringify(hits));
+    });
+  });
+
   check('changed package.json description → frozen FAIL (real registry)', () => {
     withTempDir((dir) => {
       seedValidBundle(dir);
@@ -333,10 +425,43 @@ function runTests() {
       seedValidBundle(dir);
       writeBundle(dir, {
         'ok.md': 'Do not install to ~/.cursor/plugins/ecc-cursor; use ~/.cursor/plugins/local/ecc-cursor.\n',
+        'ok2.md':
+          'Do not replace ~/.cursor/plugins/local/ecc-cursor with ~/.cursor/plugins/ecc-cursor.\n',
+        'bad.md': 'Install under ~/.cursor/plugins/ecc-cursor for production.\n',
+        'localdev.md': 'Bad path: ~/.cursor/plugins/local-dev/ecc-cursor\n',
       });
       const result = runReal(dir);
-      const hits = factHits(result, 'plugin-local-dir').filter(h => h.file === 'ok.md');
-      assert.strictEqual(hits.length, 0, JSON.stringify(hits));
+      const hits = factHits(result, 'plugin-local-dir');
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok2.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'bad.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'localdev.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('allow-substring must cover a forbid match (real registry stays valid)', () => {
+    assert.strictEqual(loadFactsRegistry(REGISTRY_PATH).ok, true);
+    withTempDir((dir) => {
+      const bad = {
+        version: 1,
+        facts: [{
+          id: 'plugin-reload-decoy',
+          statement: 's',
+          source: 't',
+          status: 'verified',
+          mode: 'observe',
+          forbid: [{ pattern: 'Reload Window', flags: '' }],
+          scope: ['**/*'],
+          allow: [{ file: 'README.md', substring: 'e', count: 1 }],
+        }],
+        classes: [],
+        frozen: [],
+      };
+      const p = path.join(dir, 'bad-allow.json');
+      fs.writeFileSync(p, JSON.stringify(bad));
+      const l = loadFactsRegistry(p);
+      assert.strictEqual(l.ok, false, l.summary);
+      assert.ok(/allow не покрывает нарушение/i.test(l.error || l.summary), l.summary);
     });
   });
 
@@ -499,11 +624,23 @@ function runTests() {
       seedValidBundle(dir);
       writeBundle(dir, {
         'agents/ecc-bad.md': '---\nname: ecc-bad\ndescription: d\nmodel: composer-2.5\ndisallowedTools: ["Shell"]\nmemory: foo\n---\nBody\n',
+        'agents/ecc-qinherit.md': '---\nname: ecc-q\ndescription: d\nmodel: "inherit"\n---\nBody\n',
+        'agents/ecc-sinherit.md': '---\nname: ecc-s\ndescription: d\nmodel: \'inherit\'\n---\nBody\n',
       });
       const result = runReal(dir);
       const hits = factHits(result, 'subagent-frontmatter');
       assert.ok(hits.some(h => /composer-2\.5|model:/.test(h.text) || h.rule === 'unknown-frontmatter-key' || /model:/.test(h.text)), JSON.stringify(hits));
       assert.ok(hits.some(h => /disallowedTools|memory|unknown-frontmatter/.test(h.text + h.rule)), JSON.stringify(hits));
+      assert.strictEqual(
+        hits.filter(h => h.file === 'agents/ecc-qinherit.md').length,
+        0,
+        JSON.stringify(hits)
+      );
+      assert.strictEqual(
+        hits.filter(h => h.file === 'agents/ecc-sinherit.md').length,
+        0,
+        JSON.stringify(hits)
+      );
       for (const k of AGENT_FRONTMATTER_ALLOW) assert.ok(k);
     });
   });
@@ -527,6 +664,8 @@ function runTests() {
   check('observer: Flutter widget list Observer is stripped; baseline 23', () => {
     const flutter = 'State consumer widgets (Builder, Consumer, Observer, Obx, Watch, etc.)';
     assert.ok(!lineMatchesObserverRatchet(flutter), stripUiObserverPhrases(flutter));
+    const claim = 'Use Consumer rather than a background Observer that is running.';
+    assert.ok(lineMatchesObserverRatchet(claim), stripUiObserverPhrases(claim));
     const obs = loaded.registry.classes.find(c => c.id === 'observer');
     assert.strictEqual(obs.baseline, 23);
   });

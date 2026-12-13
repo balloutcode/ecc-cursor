@@ -90,9 +90,19 @@ function assertNoUnknownKeys(obj, allowed, label) {
 }
 
 /**
+ * Significant dotted directories in the built plugin that whole-tree facts must
+ * still scan. Bundle inventory (find -name '.*'): only `.cursor-plugin/` is a
+ * dotted directory; the other hit is a service file
+ * `skills/taste-application/scripts/.gitignore` (kept out of whole-tree globs).
+ */
+const WHOLE_TREE_DOT_DIRS = new Set(['.cursor-plugin']);
+
+/**
  * Convert a glob with *, **, ? into a RegExp. Always used (no path.matchesGlob).
  * Dotfiles / dotted path segments are not matched by * or ** unless the pattern
- * segment itself starts with a literal '.' (same as Node path.matchesGlob).
+ * segment itself starts with a literal '.' (same as Node path.matchesGlob),
+ * except whole-tree globs ('**' + '/*' and '**') which also include
+ * WHOLE_TREE_DOT_DIRS.
  */
 function globToRegExp(pattern) {
   const src = String(pattern || '');
@@ -133,8 +143,13 @@ function matchGlob(relPath, pattern) {
   if (typeof pattern !== 'string' || !pattern) return false;
   const posix = String(relPath).split(path.sep).join('/');
   if (pattern === '**/*' || pattern === '**') {
-    // Whole-tree globs still exclude dotted path segments (path.matchesGlob).
-    return !posix.split('/').some((seg) => seg.startsWith('.'));
+    const segs = posix.split('/');
+    const base = segs[segs.length - 1] || '';
+    // Service/dotfiles (.gitignore) stay unscanned by whole-tree facts.
+    if (base.startsWith('.')) return false;
+    // Significant plugin metadata dirs (currently: .cursor-plugin/).
+    if (segs.length >= 2 && WHOLE_TREE_DOT_DIRS.has(segs[0])) return true;
+    return !segs.some((seg) => seg.startsWith('.'));
   }
   return globToRegExp(pattern).test(posix);
 }
@@ -307,6 +322,31 @@ function validateAllowEntry(entry, label) {
   }
 }
 
+/**
+ * Allow substrings must themselves contain a forbid match (the forbidden
+ * phrase/regex must match the substring). A short decoy like "e" must not
+ * strip letters before the forbid regex runs.
+ */
+function assertAllowCoversForbid(entry, forbidRules, label) {
+  const sub = entry.substring;
+  for (const rule of forbidRules || []) {
+    if (rule.pattern != null) {
+      let re;
+      try {
+        re = new RegExp(rule.pattern, rule.flags || '');
+      } catch (_) {
+        continue;
+      }
+      if (re.test(sub)) return;
+    } else if (typeof rule.substring === 'string' && rule.substring) {
+      if (sub.includes(rule.substring)) return;
+    }
+  }
+  throw new Error(
+    `${label}: allow не покрывает нарушение: substring must match a forbid rule of the fact`
+  );
+}
+
 function validateRuleList(list, label, keySet) {
   if (list == null) return [];
   if (!Array.isArray(list)) throw new Error(`${label} must be an array`);
@@ -365,7 +405,13 @@ function validateFact(fact, index, seenIds) {
   }
   const allow = Array.isArray(fact.allow) ? fact.allow : (fact.allow == null ? [] : null);
   if (!allow) throw new Error(`${label}: allow must be an array`);
-  allow.forEach((entry, i) => validateAllowEntry(entry, `${label}.allow[${i}]`));
+  allow.forEach((entry, i) => {
+    const allowLabel = `${label}.allow[${i}]`;
+    validateAllowEntry(entry, allowLabel);
+    if (forbid.length > 0) {
+      assertAllowCoversForbid(entry, forbid, allowLabel);
+    }
+  });
   return { ...fact, forbid, require, allow, scope: fact.scope || ['**/*'] };
 }
 
@@ -616,7 +662,10 @@ function normalizePathProse(text) {
 /** True when a path match at index sits in a "do not / not / instead of" clause. */
 function isNegatedPathContext(text, index) {
   const before = String(text).slice(0, index);
-  const clause = (before.split(/[.;!?]/).pop() || before);
+  // Split only on sentence/clause enders. A bare '.' inside ~/.cursor/... is
+  // not a phrase boundary (otherwise "Do not replace ~/.cursor/... with ..."
+  // loses its negation before the second path).
+  const clause = (before.split(/[.;!?](?=\s|$)/).pop() || before);
   if (/\binstead\s+of\b/i.test(clause)) return true;
   if (/\b(?:do\s+not|don't|does\s+not|did\s+not)\b/i.test(clause)) return true;
   // "not ~/.cursor/..." or "not install to ..."
@@ -662,19 +711,48 @@ function lineLooksLikeRemoteClientsIntro(line) {
 
 function proseDeniesRemoteClient(text) {
   const t = String(text);
-  return /\b(?:is\s+not|isn'?t|are\s+not|aren'?t|unlike|rather\s+than|not\s+a)\b/i.test(t);
+  return /\b(?:is\s+not|isn'?t|are\s+not|aren'?t|unlike|rather\s+than|not\s+a)\b/i.test(t)
+    || /\(\s*not\s+remote\s*\)/i.test(t)
+    || /\b(?:starts|launches)\s+the\s+process\b/i.test(t);
+}
+
+function sectionIntroIsNonRemoteClients(introNorm) {
+  const t = String(introNorm);
+  if (proseDeniesRemoteClient(t)) return true;
+  if (/\blocal\b/i.test(t) && /\bstdio\b/i.test(t)) return true;
+  if (/\blocal(?:\s+MCP)?\s+clients?\b/i.test(t)) return true;
+  if (/\bthese\s+are\s+local\b/i.test(t)) return true;
+  return false;
+}
+
+function tableHeaderIsHostOrServer(cell) {
+  return /^(?:host|hosts|server|servers)\b/i.test(String(cell).trim());
 }
 
 /**
  * Extract client name tokens from a list item / table cell / comma enumeration.
  * Only those tokens count as "listed clients" — not prose mentions of Grok Build.
+ * A client cell/item is the product name itself (optional short mark), not a
+ * sentence about the host starting a process.
  */
 function extractListedClientTokens(itemText) {
   // Only Grok Build is illegal as a listed remote MCP client (it is the host).
   // Cursor/Windsurf/etc. under "Remote MCP clients for Grok Build" are legitimate.
   const t = String(itemText).replace(/`/g, '').trim();
   if (!t || proseDeniesRemoteClient(t)) return [];
-  return /\bGrok Build\b/i.test(t) ? ['Grok Build'] : [];
+  if (!/\bGrok Build\b/i.test(t)) return [];
+  // Bare / short client listing: name plus optional short parenthetical.
+  const remainder = t
+    .replace(/\bGrok Build\b/ig, '')
+    .replace(/\([^)]{0,48}\)/g, '')
+    .replace(/^[-–—:,;.]+/, '')
+    .trim();
+  if (remainder.length === 0) return ['Grok Build'];
+  // Allow a very short annotation (e.g. "beta"); reject sentence leftovers.
+  if (remainder.length <= 16 && !/\b(?:starts|launches|process|remote)\b/i.test(remainder)) {
+    return ['Grok Build'];
+  }
+  return [];
 }
 
 function parseCommaClientList(textAfterColon) {
@@ -701,27 +779,31 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
   const introNorm = intro.replace(/`/g, '');
   if (!lineLooksLikeRemoteClientsIntro(introNorm)) return hits;
 
+  // Local/stdio or denying intros are not remote-client listings.
+  if (sectionIntroIsNonRemoteClients(introNorm)) return hits;
+
   const introLevel = markdownHeadingLevel(intro) || 0;
   const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
   const end = Math.min(lines.length, startIndex + 1 + maxLines);
 
-  // Inline enumeration on the intro: "Remote clients: A, B, and Cursor."
-  // Not "Remote MCP clients for Grok Build:" (no client list on this line).
-  const inlineEnum = introNorm.match(
-    /\bremote(?:\s+MCP)?\s+clients?(?:\s+include)?\s*:\s*(.+)$/i
-  );
-  if (inlineEnum && !/\bclients?\s+for\b/i.test(introNorm)) {
-    for (const token of parseCommaClientList(inlineEnum[1])) {
-      hits.push({
-        line: startIndex + 1,
-        text: intro.trim().slice(0, 200),
-        client: token,
-      });
+  // Inline enumeration: "Remote clients: A, B" or "Remote MCP clients include A, B"
+  // (colon optional after include). Not "Remote MCP clients for Grok Build:".
+  if (!/\bclients?\s+for\b/i.test(introNorm)) {
+    const inlineEnum = introNorm.match(
+      /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
+    );
+    if (inlineEnum) {
+      for (const token of parseCommaClientList(inlineEnum[1])) {
+        hits.push({
+          line: startIndex + 1,
+          text: intro.trim().slice(0, 200),
+          client: token,
+        });
+      }
     }
   }
 
-  // Intro prose that denies Grok Build as a client — do not treat nearby prose.
-  const introDenies = proseDeniesRemoteClient(introNorm);
+  let tableHeaders = null;
 
   for (let i = startIndex + 1; i < end; i += 1) {
     const line = lines[i];
@@ -732,6 +814,8 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
     if (lvl > 0) {
       if (!introLevel || lvl <= introLevel) break;
       // Deeper heading: still inside section; continue scanning lists under it
+      // Local/stdio sub-headings are not remote client lists.
+      if (sectionIntroIsNonRemoteClients(trimmed.replace(/`/g, ''))) break;
     }
 
     const isList = /^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
@@ -751,7 +835,16 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
 
     if (isTable) {
       const cells = trimmed.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
-      for (const cell of cells) {
+      const nextTrim = i + 1 < end ? String(lines[i + 1]).trim() : '';
+      if (/^\|\s*-+/.test(nextTrim)) {
+        tableHeaders = cells;
+        continue;
+      }
+      cells.forEach((cell, idx) => {
+        if (tableHeaders) {
+          const header = tableHeaders[idx] || '';
+          if (tableHeaderIsHostOrServer(header)) return;
+        }
         for (const token of extractListedClientTokens(cell)) {
           hits.push({
             line: i + 1,
@@ -759,13 +852,12 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
             client: token,
           });
         }
-      }
+      });
       continue;
     }
 
     // Non-list prose in the section: never treat as a client listing
     // (covers long paragraphs between heading and the list).
-    if (introDenies) continue;
   }
 
   return hits;
@@ -788,9 +880,20 @@ function valueIsSessionDataHome(raw) {
 
 const DATA_HOME_LABEL_RE = /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)/i;
 
+/** Label at line start: optional The/Default/Agent, then data home|directory. */
+const DATA_HOME_LABEL_COLON_RE =
+  /^(?:\*\*)?(?:The\s+)?(?:Default\s+)?(?:Agent\s+)?data\s+(?:home|directory)(?:\*\*)?\s*:\s*(.*)$/i;
+
+function nextNonEmptyNormalized(lines, fromIndex) {
+  let j = fromIndex;
+  while (j < lines.length && !String(lines[j]).trim()) j += 1;
+  if (j >= lines.length) return { index: j, value: '' };
+  return { index: j, value: normalizePathProse(lines[j]).trim() };
+}
+
 /**
- * Label → value forms: table cell, heading + next line, "label:", and
- * "… is|/|= …" where the value is the token immediately after the verb.
+ * Label → value forms: table cell, heading (+ colon tail or next line),
+ * "label:" (value on this or next non-empty line), and "… is|/|= …".
  */
 function scanDataHomeMisclaims(lines) {
   const hits = [];
@@ -811,13 +914,18 @@ function scanDataHomeMisclaims(lines) {
       }
     }
 
-    // Heading + next non-empty line as value
+    // Heading: value may be after ":" on the same line, or the next non-empty line
     if (markdownHeadingLevel(trimmed) > 0 && DATA_HOME_LABEL_RE.test(trimmed)) {
-      let j = i + 1;
-      while (j < lines.length && !String(lines[j]).trim()) j += 1;
-      if (j < lines.length) {
-        const nextNorm = normalizePathProse(lines[j]).trim();
-        if (valueIsSessionDataHome(nextNorm)) {
+      const colonTail = trimmed.match(/:\s*(.+)$/);
+      if (colonTail && valueIsSessionDataHome(colonTail[1])) {
+        hits.push({
+          line: i + 1,
+          text: lines[i].trim().slice(0, 200),
+          rule: 'data-home-heading',
+        });
+      } else {
+        const next = nextNonEmptyNormalized(lines, i + 1);
+        if (next.value && valueIsSessionDataHome(next.value)) {
           hits.push({
             line: i + 1,
             text: lines[i].trim().slice(0, 200),
@@ -827,12 +935,17 @@ function scanDataHomeMisclaims(lines) {
       }
     }
 
-    // **Agent data home:** path   /   Agent data home: path
-    const labelColon = trimmed.match(
-      /^(?:\*\*)?(?:Default\s+)?(?:Agent\s+)?data\s+(?:home|directory)(?:\*\*)?\s*:\s*(.+)$/i
-    );
-    if (labelColon && valueIsSessionDataHome(labelColon[1])) {
-      hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-label' });
+    // The/Default/Agent data home: path (same line or next non-empty)
+    // Skip pure headings already handled above when the only signal is heading+next.
+    const labelColon = trimmed.match(DATA_HOME_LABEL_COLON_RE);
+    if (labelColon && markdownHeadingLevel(trimmed) === 0) {
+      let val = (labelColon[1] || '').trim();
+      if (!val) {
+        val = nextNonEmptyNormalized(lines, i + 1).value;
+      }
+      if (valueIsSessionDataHome(val)) {
+        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-label' });
+      }
     }
 
     // … data home/directory is <value>   (value immediate; not "is ~/.cursor/ecc. … session-data")
@@ -842,9 +955,7 @@ function scanDataHomeMisclaims(lines) {
     if (isForm) {
       let val = (isForm[1] || '').trim();
       if (!val) {
-        let j = i + 1;
-        while (j < lines.length && !String(lines[j]).trim()) j += 1;
-        if (j < lines.length) val = normalizePathProse(lines[j]).trim();
+        val = nextNonEmptyNormalized(lines, i + 1).value;
       }
       if (valueIsSessionDataHome(val)) {
         hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-is' });
@@ -857,9 +968,7 @@ function scanDataHomeMisclaims(lines) {
     if (eqForm) {
       let val = (eqForm[1] || '').trim();
       if (!val) {
-        let j = i + 1;
-        while (j < lines.length && !String(lines[j]).trim()) j += 1;
-        if (j < lines.length) val = normalizePathProse(lines[j]).trim();
+        val = nextNonEmptyNormalized(lines, i + 1).value;
       }
       if (valueIsSessionDataHome(val)) {
         hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-eq' });
@@ -1158,9 +1267,11 @@ function stripUiObserverPhrases(line) {
     .replace(/\bObx\b/g, '')
     .replace(/\bConsumerWidget\b/g, '')
     .replace(/`Observer`/g, '');
-  // Bare Observer in UI widget enumerations (Builder, Consumer, Observer, Obx, …)
-  if (/\b(?:Builder|Consumer|Obx|Watch|GetBuilder|Selector)\b/.test(s)) {
-    s = s.replace(/\bObserver\b/g, '');
+  // Bare Observer only as a comma-list peer of Flutter/GetX widgets
+  // (Builder, Consumer, Observer, Obx, …). A working-observer claim on the
+  // same line as "Consumer" still counts.
+  if (/\b(?:Builder|Consumer|Watch|GetBuilder|Selector)\b/.test(s)) {
+    s = s.replace(/,\s*Observer\b|\bObserver\s*,/g, (m) => (m.startsWith(',') ? ',' : ''));
   }
   return s;
 }
