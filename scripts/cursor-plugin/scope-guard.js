@@ -140,8 +140,13 @@ function main() {
   if (outOfScope.length > 0) {
     console.log('OUT OF SCOPE:');
     for (const item of outOfScope) {
-      if (item.fromPath) console.log(`  ${item.change.status}\t${item.fromPath} -> ${item.path}`);
-      else console.log(`  ${item.change.status}\t${item.path}`);
+      if (item.fromPath) {
+        // Prefer toPath so R-from-upstream shows old -> new even when path is the old path.
+        const dest = item.toPath || item.change.path || item.path;
+        console.log(`  ${item.change.status}\t${item.fromPath} -> ${dest}`);
+      } else {
+        console.log(`  ${item.change.status}\t${item.path}`);
+      }
     }
     console.log('');
   }

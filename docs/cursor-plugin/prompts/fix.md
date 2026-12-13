@@ -1,6 +1,6 @@
-# Prompt: cursor-plugin narrow fix
-
 Read and follow `docs/cursor-plugin/AGENT-RULES.md` for the entire turn.
+
+# Prompt: cursor-plugin narrow fix
 
 ## Task
 

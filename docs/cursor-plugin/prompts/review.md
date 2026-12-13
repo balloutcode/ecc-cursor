@@ -1,7 +1,8 @@
+Read and follow `docs/cursor-plugin/AGENT-RULES.md` for the entire turn.
+
 # Prompt: cursor-plugin review
 
-Read and follow `docs/cursor-plugin/AGENT-RULES.md`. Review only; do not push
-unless asked.
+Review only; do not push unless asked.
 
 ## Context
 

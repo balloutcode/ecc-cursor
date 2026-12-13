@@ -15,6 +15,17 @@ https://docs.grok.com/build or state an honest caveat / defer to a phase.
 Everything else is out of scope. Nested `AGENTS.md` in these five folders are
 in scope; the **root** `AGENTS.md` is not.
 
+Nested `AGENTS.md` under the five trees are **not** auto-loaded by cloud agents
+(checked 2026-12-13): prompts must point at this file explicitly.
+
+## Root CLAUDE.md / AGENTS.md (upstream, do not edit)
+
+Root `CLAUDE.md` and `AGENTS.md` are upstream instructions for Claude Code / ECC
+as a multi-harness plugin. They are not the operating rules for Grok Build work
+inside the five trees. Where they conflict with this file — tool names, `~/.claude`,
+`CLAUDE_PACKAGE_MANAGER`, Agent-First delegation, calling this agent “Claude”,
+etc. — **this file wins**. Do not edit the root files to “fix” the conflict.
+
 ## Hard bans
 
 - Do not edit upstream surfaces: `skills/`, `agents/`, `rules/`, `commands/`,

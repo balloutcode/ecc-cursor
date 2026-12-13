@@ -1,8 +1,10 @@
+Read and follow `docs/cursor-plugin/AGENT-RULES.md` for the entire turn.
+
 # Prompt: cursor-plugin merge gate (manual)
 
-Read `docs/cursor-plugin/AGENT-RULES.md`. This is a **human** merge checklist
-prompt for agents assisting review — agents must still **not** merge to main or
-open a PR unless a human explicitly overrides AGENT-RULES for that turn.
+This is a **human** merge checklist prompt for agents assisting review — agents
+must still **not** merge to main or open a PR unless a human explicitly
+overrides AGENT-RULES for that turn.
 
 ## Context
 
@@ -24,7 +26,7 @@ Deferred (must still be open):
 
 ## Gate
 
-1. `git diff {{BASE}}..{{HEAD}} --stat` — only the five allowed trees.
+1. `git diff {{BASE}}...{{HEAD}} --stat` — only the five allowed trees.
 2. `node scripts/cursor-plugin/scope-guard.js --base {{BASE}}` — green (guard
    files may be listed).
 3. Full check table from AGENT-RULES with numbers attached.

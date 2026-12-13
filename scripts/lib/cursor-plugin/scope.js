@@ -150,27 +150,55 @@ function parseNameStatusLine(line) {
 }
 
 /**
- * Classify a name-status entry. Renames into a denied/out path are out_of_scope.
+ * Classify a name-status entry.
+ * Renames (R): both ends matter — moving an out-of-scope source into an
+ * allowed/guard tree is still OUT OF SCOPE (upstream deletion / root steal).
+ * Copies (C): only the destination path is classified.
  */
 function classifyChange(change, scope) {
   if (!change || !change.path) {
     return { kind: 'out_of_scope', path: change && change.path, change };
   }
   const destKind = classifyPath(change.path, scope);
-  if (change.status === 'R' || change.status === 'C') {
-    // Destination decides writability; renaming out of scope is a violation.
+
+  if (change.status === 'R') {
+    const fromKind = change.fromPath ? classifyPath(change.fromPath, scope) : 'out_of_scope';
+    // Source outside the writable surface wins even if the destination is allowed/guard.
+    if (fromKind === 'out_of_scope') {
+      return {
+        kind: 'out_of_scope',
+        path: change.fromPath || change.path,
+        fromPath: change.fromPath,
+        toPath: change.path,
+        change,
+      };
+    }
+    if (destKind === 'out_of_scope') {
+      return {
+        kind: 'out_of_scope',
+        path: change.path,
+        fromPath: change.fromPath,
+        toPath: change.path,
+        change,
+      };
+    }
+    if (destKind === 'guard' || fromKind === 'guard') {
+      return { kind: 'guard', path: change.path, fromPath: change.fromPath, change };
+    }
+    return { kind: 'allowed', path: change.path, fromPath: change.fromPath, change };
+  }
+
+  if (change.status === 'C') {
+    // Copy: destination only.
     if (destKind === 'out_of_scope') {
       return { kind: 'out_of_scope', path: change.path, fromPath: change.fromPath, change };
     }
     if (destKind === 'guard') {
       return { kind: 'guard', path: change.path, fromPath: change.fromPath, change };
     }
-    // Renaming a guard file away is also a guard change on the source.
-    if (change.fromPath && isGuardFile(change.fromPath, scope)) {
-      return { kind: 'guard', path: change.path, fromPath: change.fromPath, change };
-    }
     return { kind: 'allowed', path: change.path, fromPath: change.fromPath, change };
   }
+
   return { kind: destKind, path: change.path, change };
 }
 

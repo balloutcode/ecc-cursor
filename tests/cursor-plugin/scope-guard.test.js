@@ -126,6 +126,45 @@ function runTests() {
     assert.strictEqual(classifyChange(change, scope).kind, 'out_of_scope');
   });
 
+  check('R100 from commands/ into docs/cursor-plugin/ is out of scope', () => {
+    const change = parseNameStatusLine(
+      'R100\tcommands/harness-audit.md\tdocs/cursor-plugin/prompts/x.md'
+    );
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'out_of_scope');
+    assert.strictEqual(result.path, 'commands/harness-audit.md');
+    assert.strictEqual(result.fromPath, 'commands/harness-audit.md');
+    assert.strictEqual(result.toPath, 'docs/cursor-plugin/prompts/x.md');
+  });
+
+  check('R100 from root package.json into docs/cursor-plugin/ is out of scope', () => {
+    const change = parseNameStatusLine(
+      'R100\tpackage.json\tdocs/cursor-plugin/package.json'
+    );
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'out_of_scope');
+    assert.strictEqual(result.path, 'package.json');
+    assert.strictEqual(result.toPath, 'docs/cursor-plugin/package.json');
+  });
+
+  check('R100 from upstream into a guard file is out of scope', () => {
+    const change = parseNameStatusLine(
+      'R100\tskills/tdd-workflow/SKILL.md\tcursor-plugin/maps/scope.json'
+    );
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'out_of_scope');
+    assert.strictEqual(result.path, 'skills/tdd-workflow/SKILL.md');
+    assert.strictEqual(result.toPath, 'cursor-plugin/maps/scope.json');
+  });
+
+  check('C100 from upstream into allowed tree follows destination only', () => {
+    const change = parseNameStatusLine(
+      'C100\tcommands/harness-audit.md\tdocs/cursor-plugin/prompts/copied.md'
+    );
+    const result = classifyChange(change, scope);
+    assert.strictEqual(result.kind, 'allowed');
+  });
+
   check('normalizeRepoPath strips ./ and backslashes', () => {
     assert.strictEqual(normalizeRepoPath('.\\scripts\\cursor-plugin\\x.js'), 'scripts/cursor-plugin/x.js');
     assert.strictEqual(normalizeRepoPath('./docs/cursor-plugin/x.md'), 'docs/cursor-plugin/x.md');
