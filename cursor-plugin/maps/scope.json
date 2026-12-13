@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "comment": "Writable surface for cursor-plugin harness work. Core is the maximum allowed area. Phase profiles under phases.profiles (and future cursor-plugin/maps/phases/<phase>.json) may only narrow allowedRoots, add deniedPaths/deniedPrefixes, or add guardFiles — never enlarge the writable surface.",
+  "core": {
+    "allowedRoots": [
+      "scripts/cursor-plugin/",
+      "scripts/lib/cursor-plugin/",
+      "cursor-plugin/",
+      "tests/cursor-plugin/",
+      "docs/cursor-plugin/"
+    ],
+    "deniedPaths": [
+      "package.json",
+      "yarn.lock",
+      "AGENTS.md",
+      "package-lock.json"
+    ],
+    "deniedPrefixes": [
+      ".github/",
+      ".cursor/",
+      "skills/",
+      "agents/",
+      "rules/",
+      "commands/",
+      "hooks/",
+      "scripts/hooks/",
+      "scripts/lib/install/",
+      "scripts/lib/install-targets/",
+      "scripts/codex/",
+      "scripts/codex-git-hooks/"
+    ],
+    "guardFiles": [
+      "cursor-plugin/maps/scope.json",
+      "cursor-plugin/maps/exclusions.json",
+      "cursor-plugin/maps/path-map.json",
+      "cursor-plugin/maps/tool-map.json",
+      "cursor-plugin/maps/hook-map.json",
+      "cursor-plugin/maps/agent-names.json",
+      "cursor-plugin/maps/mcp-servers.json",
+      "cursor-plugin/maps/module-target-overrides.json",
+      "cursor-plugin/maps/bundle-facts.json",
+      "cursor-plugin/maps/review-ledger.json",
+      "docs/cursor-plugin/AGENT-RULES.md",
+      "scripts/lib/cursor-plugin/scope.js",
+      "scripts/cursor-plugin/scope-guard.js",
+      "tests/cursor-plugin/scope-guard.test.js"
+    ]
+  },
+  "phases": {
+    "comment": "Named profiles only narrow core. Empty until verify.js --phase ships.",
+    "profiles": {}
+  }
+}
