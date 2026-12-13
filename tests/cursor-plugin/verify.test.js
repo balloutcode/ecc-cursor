@@ -37,6 +37,10 @@ const {
   CORE_STEP_IDS,
 } = require('../../scripts/lib/cursor-plugin/verify');
 const { loadScope, classifyPath } = require('../../scripts/lib/cursor-plugin/scope');
+const {
+  runGit: runGitQuoted,
+  envWithoutGitConfigOverrides,
+} = require('../../scripts/lib/cursor-plugin/git-paths');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const VERIFY_CLI = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'verify.js');
@@ -64,7 +68,8 @@ function withTempDir(fn) {
 }
 
 function git(cwd, ...args) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  // Mirror production: -c core.quotePath=false and no GIT_CONFIG_* overrides.
+  const result = runGitQuoted(args, cwd, { env: envWithoutGitConfigOverrides() });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${(result.stderr || result.stdout || '').trim()}`);
   }
@@ -746,6 +751,83 @@ function runTests() {
       assert.strictEqual(syn.ok, false);
       assert.ok(/syntax errors/.test(syn.details));
       assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+    });
+  });
+
+  check('syntax-check FAILs on broken JS with Cyrillic name (GIT_CONFIG cleared)', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const brokenRel = path.join('scripts', 'lib', 'cursor-plugin', 'сломан.js');
+      const brokenAbs = path.join(dir, brokenRel);
+      fs.writeFileSync(brokenAbs, 'function ({\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'cyrillic-broken');
+      // Force default quotePath=true via local config; production runGit still disables it.
+      git(dir, 'config', 'core.quotePath', 'true');
+      const changed = collectChangedJsFiles(base, dir);
+      assert.ok(
+        changed.some(f => path.resolve(f) === path.resolve(brokenAbs)),
+        `missing ${brokenAbs} in ${changed.join(',')}`
+      );
+      const syn = runSyntaxChecks(changed);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+    });
+  });
+
+  check('syntax-check FAILs on broken JS with quote in name (GIT_CONFIG cleared)', () => {
+    withTempDir(dir => {
+      const { base } = initChangedJsFixture(dir);
+      const brokenRel = path.join('scripts', 'lib', 'cursor-plugin', 'bad"quote.js');
+      const brokenAbs = path.join(dir, brokenRel);
+      fs.writeFileSync(brokenAbs, 'function ({\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'quote-broken');
+      git(dir, 'config', 'core.quotePath', 'true');
+      const changed = collectChangedJsFiles(base, dir);
+      assert.ok(
+        changed.some(f => path.resolve(f) === path.resolve(brokenAbs)),
+        `missing ${brokenAbs} in ${changed.join(',')}`
+      );
+      const syn = runSyntaxChecks(changed);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(syn.failures.some(f => path.resolve(f.file) === path.resolve(brokenAbs)));
+    });
+  });
+
+  check('phase check requires outcome.ok === true (rejects string/number truthy)', () => {
+    withTempDir(dir => {
+      const checksDir = path.join(dir, 'checks');
+      fs.mkdirSync(checksDir, { recursive: true });
+      const cases = [
+        { id: 'ok-false-str', ok: 'false', expect: 'FAIL' },
+        { id: 'ok-one', ok: 1, expect: 'FAIL' },
+        { id: 'ok-yes', ok: 'yes', expect: 'FAIL' },
+        { id: 'ok-true', ok: true, expect: 'ok' },
+      ];
+      for (const c of cases) {
+        fs.writeFileSync(
+          path.join(checksDir, `${c.id}.js`),
+          `module.exports = { run: () => ({ ok: ${JSON.stringify(c.ok)}, details: '${c.id}' }) };\n`
+        );
+        fs.writeFileSync(path.join(dir, `${c.id}.json`), JSON.stringify({
+          id: c.id,
+          extends: null,
+          scope: {},
+          checks: [{ id: c.id, module: c.id }],
+          acceptance: '',
+        }));
+        const result = runVerify({
+          args: { phase: c.id, skip: [...CORE_STEP_IDS] },
+          phasesDir: dir,
+          phaseChecksDir: checksDir,
+          scopePath: path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'scope.json'),
+        });
+        const step = result.steps.find(s => s.id === c.id);
+        assert.ok(step, `missing step ${c.id}`);
+        assert.strictEqual(step.status, c.expect, `${c.id}: ${step.status} details=${step.details}`);
+        // Core steps are skipped (countsAsFail), so only assert the phase-check row.
+      }
     });
   });
 

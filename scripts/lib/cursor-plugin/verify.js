@@ -15,6 +15,12 @@ const {
   normalizeRepoPath,
   REPO_ROOT: SCOPE_REPO_ROOT,
 } = require('./scope');
+const {
+  runGit: runGitRaw,
+  splitNul,
+  normalizeGitPath,
+  parsePorcelainZ,
+} = require('./git-paths');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -93,9 +99,7 @@ function parseArgs(argv) {
 }
 
 function runGit(gitArgs, cwd = REPO_ROOT) {
-  const result = spawnSync('git', gitArgs, { cwd, encoding: 'utf8' });
-  if (result.error) throw result.error;
-  return result;
+  return runGitRaw(gitArgs, cwd);
 }
 
 function resolveDefaultBase(cwd = REPO_ROOT) {
@@ -809,15 +813,16 @@ function collectBundleJsFiles(bundleRoot = BUNDLE_ROOT) {
 function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
   const range = `${base}...HEAD`;
   // --diff-filter=d excludes deletions so node --check is not run on missing paths.
+  // -z + quotePath=false: literal paths (Cyrillic, quotes, newlines) — never mangle `\`.
   // Renames: new path is kept; old path is omitted (or filtered by existsSync below).
-  const committed = runGit(['diff', '--name-only', '--diff-filter=d', range], repoRoot);
-  const unstaged = runGit(['diff', '--name-only', '--diff-filter=d', 'HEAD'], repoRoot);
-  const staged = runGit(['diff', '--name-only', '--diff-filter=d', '--cached'], repoRoot);
-  const untracked = runGit(['ls-files', '--others', '--exclude-standard'], repoRoot);
+  const committed = runGit(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
+  const unstaged = runGit(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
+  const staged = runGit(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
+  const untracked = runGit(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
   const names = new Set();
   for (const block of [committed.stdout, unstaged.stdout, staged.stdout, untracked.stdout]) {
-    for (const line of String(block || '').split(/\r?\n/)) {
-      const p = line.trim().replace(/\\/g, '/');
+    for (const raw of splitNul(block)) {
+      const p = normalizeGitPath(raw, repoRoot);
       if (!p) continue;
       if (!/\.(js|mjs|cjs)$/.test(p)) continue;
       if (!FIVE_TREES.some(root => p === root.slice(0, -1) || p.startsWith(root))) continue;
@@ -855,16 +860,12 @@ function runSyntaxChecks(files) {
 }
 
 function collectDirtyPaths(repoRoot = REPO_ROOT) {
-  const result = runGit(['status', '--porcelain', '-uall'], repoRoot);
+  const result = runGit(['status', '--porcelain', '-z', '-uall'], repoRoot);
   if (result.status !== 0) {
     throw new Error(`git status failed: ${(result.stderr || result.stdout || '').trim()}`);
   }
   const dirty = [];
-  for (const line of String(result.stdout || '').split(/\r?\n/)) {
-    if (!line) continue;
-    // porcelain: XY PATH or XY ORIG -> PATH
-    const rest = line.slice(3);
-    const rel = (rest.includes(' -> ') ? rest.split(' -> ').pop() : rest).replace(/\\/g, '/');
+  for (const rel of parsePorcelainZ(result.stdout, repoRoot)) {
     if (!rel) continue;
     if (rel === 'build' || rel.startsWith('build/')) continue;
     dirty.push(rel);
@@ -1319,7 +1320,7 @@ function runVerify(options = {}) {
         args,
       };
       const outcome = mod.run(ctx);
-      const ok = Boolean(outcome && outcome.ok);
+      const ok = Boolean(outcome && outcome.ok === true);
       mark(createStepResult(
         id,
         ok ? 'ok' : 'FAIL',

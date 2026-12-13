@@ -11,6 +11,11 @@ const path = require('path');
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const DEFAULT_SCOPE_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'scope.json');
 
+/**
+ * Normalize config / CLI / fixture paths. Converts Windows path separators
+ * (`\`) to `/` for input paths only — do not run this on raw `git diff`
+ * quotePath output (use normalizeGitPath from git-paths.js instead).
+ */
 function normalizeRepoPath(filePath) {
   if (filePath == null) return '';
   let p = String(filePath).replace(/\\/g, '/').trim();

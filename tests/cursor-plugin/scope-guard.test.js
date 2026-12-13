@@ -21,6 +21,11 @@ const {
   parseNameStatusLine,
   normalizeRepoPath,
 } = require('../../scripts/lib/cursor-plugin/scope');
+const {
+  envWithoutGitConfigOverrides,
+  parseNameStatusZ,
+  normalizeGitPath,
+} = require('../../scripts/lib/cursor-plugin/git-paths');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SCOPE_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'scope.json');
@@ -168,6 +173,92 @@ function runTests() {
   check('normalizeRepoPath strips ./ and backslashes', () => {
     assert.strictEqual(normalizeRepoPath('.\\scripts\\cursor-plugin\\x.js'), 'scripts/cursor-plugin/x.js');
     assert.strictEqual(normalizeRepoPath('./docs/cursor-plugin/x.md'), 'docs/cursor-plugin/x.md');
+  });
+
+  check('Cyrillic docs path is allowed; non-ASCII outside trees is out_of_scope', () => {
+    assert.strictEqual(classifyPath('docs/cursor-plugin/заметка.md', scope), 'allowed');
+    assert.strictEqual(classifyPath('README-кириллица.md', scope), 'out_of_scope');
+  });
+
+  check('parseNameStatusZ keeps Cyrillic and quote paths (no backslash mangle)', () => {
+    const z = [
+      'A',
+      'docs/cursor-plugin/заметка.md',
+      'A',
+      'scripts/lib/cursor-plugin/bad"quote.js',
+      'A',
+      'README-кириллица.md',
+      '',
+    ].join('\0');
+    const records = parseNameStatusZ(z, REPO_ROOT);
+    assert.deepStrictEqual(
+      records.map(r => r.path),
+      [
+        'docs/cursor-plugin/заметка.md',
+        'scripts/lib/cursor-plugin/bad"quote.js',
+        'README-кириллица.md',
+      ]
+    );
+    assert.strictEqual(classifyPath(records[0].path, scope), 'allowed');
+    assert.strictEqual(classifyPath(records[2].path, scope), 'out_of_scope');
+    // normalizeGitPath must not turn \\321 into /321
+    assert.strictEqual(
+      normalizeGitPath('scripts/lib/cursor-plugin/сломан.js'),
+      'scripts/lib/cursor-plugin/сломан.js'
+    );
+  });
+
+  check('scope-guard CLI: заметка.md allowed, non-ASCII outside → OUT OF SCOPE (GIT_CONFIG cleared)', () => {
+    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'заметка-ecc-fix5.md');
+    const outside = path.join(REPO_ROOT, 'README-кириллица-ecc-fix5.md');
+    const env = envWithoutGitConfigOverrides();
+    try {
+      fs.writeFileSync(note, '# ecc fix5 scope-guard fixture\n');
+      fs.writeFileSync(outside, 'outside\n');
+      const result = spawnSync(process.execPath, [SCOPE_GUARD, '--base', 'HEAD'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        env,
+      });
+      assert.strictEqual(result.status, 1, result.stdout + result.stderr);
+      assert.ok(/OUT OF SCOPE/.test(result.stdout), result.stdout);
+      assert.ok(
+        result.stdout.includes('README-кириллица-ecc-fix5.md'),
+        `outside path missing in:\n${result.stdout}`
+      );
+      assert.ok(
+        !/OUT OF SCOPE:[\s\S]*заметка-ecc-fix5\.md/.test(result.stdout),
+        `in-tree note must not be out of scope:\n${result.stdout}`
+      );
+      assert.ok(
+        /заметка-ecc-fix5\.md/.test(result.stdout) || /allowed=\d+/.test(result.stdout),
+        result.stdout
+      );
+    } finally {
+      fs.rmSync(note, { force: true });
+      fs.rmSync(outside, { force: true });
+    }
+  });
+
+  check('scope-guard CLI ok for only docs/cursor-plugin/заметка.md (GIT_CONFIG cleared)', () => {
+    const note = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'заметка.md');
+    const env = envWithoutGitConfigOverrides();
+    const existed = fs.existsSync(note);
+    const previous = existed ? fs.readFileSync(note) : null;
+    try {
+      fs.writeFileSync(note, '# note\n');
+      const result = spawnSync(process.execPath, [SCOPE_GUARD, '--base', 'HEAD'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        env,
+      });
+      assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+      assert.ok(!/OUT OF SCOPE/.test(result.stdout), result.stdout);
+      assert.ok(/out_of_scope=0/.test(result.stdout), result.stdout);
+    } finally {
+      if (existed) fs.writeFileSync(note, previous);
+      else fs.rmSync(note, { force: true });
+    }
   });
 
   check('phase profile can only narrow allowedRoots', () => {
