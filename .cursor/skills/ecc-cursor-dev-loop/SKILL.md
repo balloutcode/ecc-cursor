@@ -30,7 +30,9 @@ ECC_TEST_JOBS=4 ECC_TEST_SKIP=mcp ECC_TEST_ONLY=x AUDIT_ROOT=/tmp/ecc-audit \
 (Unset `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`,
 `GIT_CONFIG_PARAMETERS` before both runs.)
 
-Restore `yarn.lock` if dirty; bundle tree must match base (`diff -rq build/cursor-plugin/ecc-cursor`).
+Restore `yarn.lock` if dirty; after `npm ci` / `yarn install`, run `git status` and
+`git checkout -- <path>` on any changed upstream file (including mode-only diffs).
+Bundle tree must match base (`diff -rq build/cursor-plugin/ecc-cursor`).
 
 Report: commit hash, push confirmation (no PR), per-finding before/after (built
 bundle when relevant), numeric check results, `## SUMMARY` verbatim.

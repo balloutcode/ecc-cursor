@@ -17,7 +17,7 @@ This repo is the **ecc-cursor** fork. Harness process rules live in
   `.cursor/rules/ecc-cursor-dev-facts.mdc`,
   `.cursor/skills/ecc-cursor-dev-loop/SKILL.md`,
   `.claude/settings.json`.
-- One branch per phase; **no PR** and **no merge** unless the owner asks.
+- One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
 - Do not edit root `package.json`, root npm scripts, or upstream trees; do not
   touch `.cursor/hooks.json`, other `.cursor/rules/*`, or other `.cursor/skills/*`.
 - Do not commit `yarn.lock`; do not run `scripts/cursor-plugin/install-local.js`.

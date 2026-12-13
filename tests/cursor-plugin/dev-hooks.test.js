@@ -20,7 +20,11 @@ const {
   main,
 } = require('../../scripts/cursor-plugin/dev-hooks/post-tool');
 const { loadScope } = require('../../scripts/lib/cursor-plugin/scope');
-const { envWithoutGitConfigOverrides } = require('../../scripts/lib/cursor-plugin/git-paths');
+const {
+  envWithoutGitConfigOverrides,
+  parsePorcelainZAllPaths,
+} = require('../../scripts/lib/cursor-plugin/git-paths');
+const { GIT_STATUS_TIMEOUT_MS } = require('../../scripts/cursor-plugin/dev-hooks/post-tool');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'dev-hooks', 'post-tool.js');
@@ -162,6 +166,16 @@ function runTests() {
     assert.ok(msg && /skills\/tdd\/SKILL\.md/.test(msg));
   });
 
+  check('parsePorcelainZAllPaths: R returns dest+source, C returns dest only', () => {
+    const renameZ = 'R  docs/cursor-plugin/x.md\0skills/y.md\0';
+    assert.deepStrictEqual(parsePorcelainZAllPaths(renameZ), [
+      'docs/cursor-plugin/x.md',
+      'skills/y.md',
+    ]);
+    const copyZ = 'C  docs/cursor-plugin/x.md\0skills/y.md\0';
+    assert.deepStrictEqual(parsePorcelainZAllPaths(copyZ), ['docs/cursor-plugin/x.md']);
+  });
+
   check('CLI temp repo: clean tree → empty stdout', () => {
     withTempRepo(dir => {
       git(dir, 'commit', '--allow-empty', '-m', 'init');
@@ -173,14 +187,15 @@ function runTests() {
   check('CLI temp repo: README dirty → warn; clean → silent; dirty again → warn', () => {
     withTempRepo(dir => {
       git(dir, 'commit', '--allow-empty', '-m', 'init');
+      clearHookState(dir);
       fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
-      const first = hookStdout(dir);
+      const first = runHookCli(dir, {}, '', false).stdout.trim();
       assert.ok(first.includes('README.md'), first);
       fs.rmSync(path.join(dir, 'README.md'));
-      const silent = hookStdout(dir);
+      const silent = runHookCli(dir, {}, '', false).stdout.trim();
       assert.strictEqual(silent, '');
       fs.writeFileSync(path.join(dir, 'README.md'), 'y\n');
-      const again = hookStdout(dir);
+      const again = runHookCli(dir, {}, '', false).stdout.trim();
       assert.ok(again.includes('README.md'), again);
     });
   });
@@ -222,6 +237,32 @@ function runTests() {
         assert.strictEqual(result.status, 0);
         assert.ok(result.stdout.includes('hookSpecificOutput'), result.stdout);
         assert.ok(result.stdout.includes('README.md'), result.stdout);
+      } finally {
+        fs.rmSync(binDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  check('CLI temp repo: git status >3s → silent hook within 5s (timeout)', () => {
+    withTempRepo(dir => {
+      const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-slow-git-bin-'));
+      try {
+        installSlowGitWrapper(binDir, 4000);
+        git(dir, 'commit', '--allow-empty', '-m', 'init');
+        fs.writeFileSync(path.join(dir, 'README.md'), 'timeout-case\n');
+        clearHookState(dir);
+        const started = Date.now();
+        const result = runHookCli(dir, {
+          PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
+        });
+        const elapsed = Date.now() - started;
+        assert.strictEqual(result.status, 0, result.stderr);
+        assert.strictEqual(result.stdout.trim(), '', result.stdout);
+        assert.ok(elapsed < 5000, `elapsed ${elapsed}ms (hook timeout ${GIT_STATUS_TIMEOUT_MS}ms)`);
+        assert.ok(
+          elapsed >= GIT_STATUS_TIMEOUT_MS - 400,
+          `expected near git timeout, got ${elapsed}ms`
+        );
       } finally {
         fs.rmSync(binDir, { recursive: true, force: true });
       }

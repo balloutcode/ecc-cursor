@@ -61,7 +61,6 @@ function collectDirtyPaths(repoRoot, gitOptions = {}) {
     { timeout: GIT_STATUS_TIMEOUT_MS, ...gitOptions }
   );
   if (result.status !== 0) return null;
-  if (result.error && result.error.code === 'ETIMEDOUT') return null;
   return parsePorcelainZAllPaths(result.stdout, repoRoot);
 }
 

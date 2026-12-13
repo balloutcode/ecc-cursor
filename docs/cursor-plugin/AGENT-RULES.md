@@ -30,8 +30,8 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 
 - Do not edit upstream surfaces: `skills/`, `agents/`, `rules/`, `commands/`,
   `hooks/`, and other non-cursor-plugin `scripts/` trees.
-- Do not edit root `package.json`, root npm scripts, `.github/`, `.cursor/`,
-  or root `AGENTS.md`.
+- Do not edit root `package.json`, root npm scripts, `.github/`, `.cursor/`
+  (except the four `devHarnessPaths`; see § Native dev harness), or root `AGENTS.md`.
 - Do not commit `yarn.lock`. If `npm ci` dirty it, restore with
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.

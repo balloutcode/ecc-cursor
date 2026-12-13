@@ -126,8 +126,8 @@ function parsePorcelainZ(stdout, repoRoot = null) {
 }
 
 /**
- * Like parsePorcelainZ but includes both rename/copy endpoints (dest + source).
- * Used by hooks that must classify the pre-rename path (scope-guard semantics).
+ * Like parsePorcelainZ but for renames includes both endpoints (dest + source).
+ * Copies follow scope classifyChange: destination only.
  */
 function parsePorcelainZAllPaths(stdout, repoRoot = null) {
   const s = String(stdout || '');
@@ -151,17 +151,20 @@ function parsePorcelainZAllPaths(stdout, repoRoot = null) {
     if (end1 < 0) break;
     const path1 = s.slice(i, end1);
     i = end1 + 1;
-    const renameLike =
-      xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C';
+    const isRename = xy[0] === 'R' || xy[1] === 'R';
+    const isCopy = xy[0] === 'C' || xy[1] === 'C';
+    const twoPaths = isRename || isCopy;
     const rel1 = normalizeGitPath(path1, repoRoot);
     if (rel1) paths.push(rel1);
-    if (renameLike && i < s.length) {
+    if (twoPaths && i < s.length) {
       const end2 = s.indexOf('\0', i);
       if (end2 < 0) break;
       const path2 = s.slice(i, end2);
       i = end2 + 1;
-      const rel2 = normalizeGitPath(path2, repoRoot);
-      if (rel2) paths.push(rel2);
+      if (isRename) {
+        const rel2 = normalizeGitPath(path2, repoRoot);
+        if (rel2) paths.push(rel2);
+      }
     }
   }
   return paths;
