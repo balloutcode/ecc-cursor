@@ -34,6 +34,7 @@ const {
   collectChangedJsFiles,
   runChangedJsSyntaxChecks,
   runSyntaxChecks,
+  sanitizeSyntaxTempBaseName,
   assertAllowedRootsNarrow,
   BUILD_RUNTIME_MODULES,
   CORE_STEP_IDS,
@@ -925,6 +926,70 @@ function runTests() {
       assert.strictEqual(syn.ok, true, syn.details);
       assert.ok(syn.checked >= 2, syn.details);
     });
+  });
+
+  check('sanitizeSyntaxTempBaseName keeps ext; sanitizes reserved/illegal', () => {
+    assert.strictEqual(sanitizeSyntaxTempBaseName('scripts/lib/cursor-plugin/CON.mjs'), '_CON.mjs');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('scripts/lib/cursor-plugin/a"b.cjs'), 'a_b.cjs');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('scripts/lib/cursor-plugin/x.'), 'x.js');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('foo<>:"|?*.mjs'), 'foo_______.mjs');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('ok.js'), 'ok.js');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('PRN.cjs'), '_PRN.cjs');
+    assert.strictEqual(sanitizeSyntaxTempBaseName('name. .js'), 'name.js');
+  });
+
+  check('writeGitBlobTemp write throw → FAIL reason; temp dir cleaned', () => {
+    withTempDir(dir => {
+      const { base, rel } = initChangedJsFixture(dir);
+      fs.writeFileSync(path.join(dir, rel), 'module.exports = 2;\n');
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-m', 'change');
+      const before = new Set(
+        fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('ecc-syntax-'))
+      );
+      const syn = runChangedJsSyntaxChecks(base, dir, {
+        writeFileSync: () => {
+          throw new Error('ENOSPC simulated write');
+        },
+      });
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.ok(
+        syn.failures.some(f => /ENOSPC simulated write/.test(f.stderr)),
+        syn.details
+      );
+      assert.ok(/ENOSPC simulated write|syntax errors/.test(syn.details), syn.details);
+      const after = fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('ecc-syntax-'));
+      for (const name of after) {
+        assert.ok(before.has(name), `leaked temp dir ${name}`);
+      }
+    });
+  });
+
+  check('runChangedJsSyntaxChecks FAILs on invalid base ref', () => {
+    withTempDir(dir => {
+      initChangedJsFixture(dir);
+      const syn = runChangedJsSyntaxChecks('not-a-ref', dir);
+      assert.strictEqual(syn.ok, false, syn.details);
+      assert.strictEqual(syn.checked, 0);
+      assert.ok(/git .*failed/i.test(syn.details), syn.details);
+    });
+  });
+
+  check('CLI --base not-a-ref FAILs scope-guard and syntax-check', () => {
+    const env = envWithoutGitConfigOverrides();
+    const result = spawnSync(
+      process.execPath,
+      [
+        VERIFY_CLI,
+        '--base', 'not-a-ref',
+        '--skip', 'preflight,build,validate,tests,check-links,audit-repo,audit-consumer,git-status',
+      ],
+      { cwd: REPO_ROOT, encoding: 'utf8', env }
+    );
+    assert.notStrictEqual(result.status, 0, result.stdout + result.stderr);
+    assert.ok(/\| scope-guard \| FAIL \|/.test(result.stdout), result.stdout);
+    assert.ok(/\| syntax-check \| FAIL \|/.test(result.stdout), result.stdout);
+    assert.ok(!/\| syntax-check \| ok \|/.test(result.stdout), result.stdout);
   });
 
   check('assertAllowedRootsNarrow: empty parent rejects child roots; missing parent skips', () => {

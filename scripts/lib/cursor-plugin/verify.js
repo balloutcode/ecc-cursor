@@ -818,8 +818,39 @@ function isFiveTreeJsPath(relPath) {
   return FIVE_TREES.some(root => p === root.slice(0, -1) || p.startsWith(root));
 }
 
+const WIN_RESERVED_BASENAMES = new Set([
+  'CON', 'PRN', 'AUX', 'NUL',
+  'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+  'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+]);
+
+/**
+ * Safe temp basename for node --check: keep .js/.mjs/.cjs, strip Windows-illegal
+ * characters, trailing dots/spaces, and reserved device names.
+ */
+function sanitizeSyntaxTempBaseName(sourceRelPath = '') {
+  const raw = path.basename(String(sourceRelPath || ''));
+  const extMatch = raw.match(/(\.(?:mjs|cjs|js))$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '.js';
+  let stem = extMatch ? raw.slice(0, -extMatch[1].length) : raw;
+  stem = stem
+    .replace(/[<>:"|?*\\/]/g, '_')
+    .replace(/[\u0000-\u001f\u007f]/g, '_');
+  stem = stem.replace(/[.\s]+$/g, '');
+  if (!stem) stem = 'blob';
+  if (WIN_RESERVED_BASENAMES.has(stem.toUpperCase())) stem = `_${stem}`;
+  return `${stem}${ext}`;
+}
+
 function listDiffJsPaths(gitArgs, repoRoot) {
   const result = runGit(gitArgs, repoRoot);
+  if (result.status !== 0) {
+    const err = (result.stderr || result.stdout || '').trim() || `exit ${result.status}`;
+    const error = new Error(`git ${gitArgs.join(' ')} failed: ${err}`);
+    error.gitStatus = result.status;
+    error.gitStderr = err;
+    throw error;
+  }
   const names = [];
   for (const raw of splitNul(result.stdout)) {
     const p = normalizeGitPath(raw, repoRoot);
@@ -831,6 +862,7 @@ function listDiffJsPaths(gitArgs, repoRoot) {
 /**
  * Collect changed JS paths that still exist on disk (worktree view).
  * Prefer runChangedJsSyntaxChecks for syntax-check — it also validates HEAD/index blobs.
+ * Throws when a listing git command fails (empty stdout must not mean "no changes").
  */
 function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
   const range = `${base}...HEAD`;
@@ -847,11 +879,14 @@ function collectChangedJsFiles(base, repoRoot = REPO_ROOT) {
 }
 
 /**
- * Materialize a git blob into a temp dir, preserving the source basename/ext
+ * Materialize a git blob into a temp dir, preserving a sanitized basename/ext
  * so `node --check` applies the correct .js / .mjs / .cjs parsing mode.
- * `temps` receives the temp directory (removed recursively in callers' finally).
+ * `temps` receives the temp directory immediately after mkdtemp (cleaned in finally).
+ * Write / show failures return { ok:false } — they do not throw.
  */
-function writeGitBlobTemp(repoRoot, showSpec, temps, sourceRelPath = '') {
+function writeGitBlobTemp(repoRoot, showSpec, temps, sourceRelPath = '', deps = {}) {
+  const writeFileSync = deps.writeFileSync || fs.writeFileSync.bind(fs);
+  const mkdtempSync = deps.mkdtempSync || fs.mkdtempSync.bind(fs);
   const result = runGit(['show', showSpec], repoRoot);
   if (result.status !== 0) {
     return {
@@ -861,13 +896,30 @@ function writeGitBlobTemp(repoRoot, showSpec, temps, sourceRelPath = '') {
       tempPath: null,
     };
   }
-  const ext = path.extname(sourceRelPath) || '.js';
-  const baseName = path.basename(sourceRelPath) || `blob${ext}`;
-  const safeBase = baseName.replace(/[/\\]/g, '_') || `blob${ext}`;
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-syntax-'));
-  const tempPath = path.join(tempDir, safeBase);
-  fs.writeFileSync(tempPath, result.stdout, 'utf8');
+  const safeBase = sanitizeSyntaxTempBaseName(sourceRelPath);
+  let tempDir;
+  try {
+    tempDir = mkdtempSync(path.join(os.tmpdir(), 'ecc-syntax-'));
+  } catch (err) {
+    return {
+      ok: false,
+      missing: false,
+      stderr: (err && err.message) ? err.message : String(err),
+      tempPath: null,
+    };
+  }
   temps.push(tempDir);
+  const tempPath = path.join(tempDir, safeBase);
+  try {
+    writeFileSync(tempPath, result.stdout, 'utf8');
+  } catch (err) {
+    return {
+      ok: false,
+      missing: false,
+      stderr: (err && err.message) ? err.message : String(err),
+      tempPath: null,
+    };
+  }
   return { ok: true, missing: false, stderr: '', tempPath };
 }
 
@@ -881,13 +933,28 @@ function nodeCheckFile(filePath, cwd = REPO_ROOT) {
 /**
  * Syntax-check changed JS across HEAD blob, index blob, and worktree file.
  * Deletions (--diff-filter=d) are skipped. Any failing version → FAIL.
+ * Listing git failures (bad --base, etc.) → FAIL with stderr (not "0 files").
  */
-function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
+function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT, deps = {}) {
   const range = `${base}...HEAD`;
-  const committed = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
-  const staged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
-  const unstaged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
-  const untracked = listDiffJsPaths(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
+  let committed;
+  let staged;
+  let unstaged;
+  let untracked;
+  try {
+    committed = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', range], repoRoot);
+    staged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', '--cached'], repoRoot);
+    unstaged = listDiffJsPaths(['diff', '--name-only', '-z', '--diff-filter=d', 'HEAD'], repoRoot);
+    untracked = listDiffJsPaths(['ls-files', '-z', '--others', '--exclude-standard'], repoRoot);
+  } catch (err) {
+    const message = (err && err.message) ? err.message : String(err);
+    return {
+      ok: false,
+      checked: 0,
+      failures: [{ file: '(git)', version: 'list', stderr: message }],
+      details: message,
+    };
+  }
   const worktree = [...new Set([...unstaged, ...untracked])];
 
   const failures = [];
@@ -895,8 +962,8 @@ function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
   const temps = [];
 
   const checkTemp = (relPath, version, showSpec) => {
-    const blob = writeGitBlobTemp(repoRoot, showSpec, temps, relPath);
-    if (blob.missing || !blob.tempPath) {
+    const blob = writeGitBlobTemp(repoRoot, showSpec, temps, relPath, deps);
+    if (!blob.ok || blob.missing || !blob.tempPath) {
       failures.push({
         file: relPath,
         version,
@@ -947,13 +1014,14 @@ function runChangedJsSyntaxChecks(base, repoRoot = REPO_ROOT) {
   }
 
   const failureLabels = failures.map(f => `${f.version}:${f.file}`);
+  const firstErr = failures.length > 0 ? String(failures[0].stderr || '').trim() : '';
   return {
     ok: failures.length === 0,
     checked,
     failures,
     details: failures.length === 0
       ? `checked ${checked} file(s)`
-      : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}`,
+      : `syntax errors in ${failures.length}/${checked}${failureLabels.length ? ` (${failureLabels.join(', ')})` : ''}${firstErr ? `: ${firstErr}` : ''}`,
   };
 }
 
@@ -1548,6 +1616,9 @@ module.exports = {
   spawnNode,
   collectBundleJsFiles,
   collectChangedJsFiles,
+  listDiffJsPaths,
+  sanitizeSyntaxTempBaseName,
+  writeGitBlobTemp,
   runChangedJsSyntaxChecks,
   runSyntaxChecks,
   mergeSyntaxResults,
