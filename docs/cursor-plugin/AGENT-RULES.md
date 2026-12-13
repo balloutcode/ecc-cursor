@@ -96,10 +96,23 @@ node scripts/cursor-plugin/bundle-diff.js --base <base>
 `<base>` (base ref defaults like verify). Verify and the CLI take a **snapshot**
 of HEAD immediately after a successful build of **this run**, then compare
 snapshots (not the live `build/` tree). Snapshot file count must match
-`report.json` `counts.files`; mismatch or copy error → explicit FAIL
+`report.json` `counts.files`, and the copied tree's entries hash must still
+match the live tree. A missing or invalid `report.json` (no `counts.files`) is
+a FAIL — the file-count check is not skipped. Mismatch, copy error, or hash
+mismatch → explicit FAIL
 `HEAD bundle changed during snapshot (parallel build?)` — not a silent diff.
-**Parallel builds in one clone are not supported** (two `build.js` / verify / CLI
-at once can corrupt `build/`). Use before a fix/review report to see
+**Parallel builds in one clone are not supported.** The race is not only the
+snapshot: `build.js` `fs.rmSync` of the bundle can throw `ENOTEMPTY` before a
+snapshot exists. Callers catch that failure or any other build exception and
+exit 1 with text, not a Node stack:
+`build failed: <first line> (parallel builds in one clone are not supported; rerun alone)`.
+No snapshot is taken and that process leaves no `/tmp/ecc-bundle-head-*`.
+A parallel run is either PASS or a non-zero exit with an explicit `build failed`
+/ `parallel build` message — never a false diff with exit 0, and never a Node
+stack. The same race can emit false build warnings on unchanged sources
+(`bare-claude allowlist missing file: scripts/harness-audit.js`,
+`scripts/lib/session-aliases.js`) and leave `build/` truncated; the next single
+build rewrites it. Use before a fix/review report to see
 added/removed/changed paths and per-category counts. Phase profiles set
 `bundleDiff`: `{ "mode": "none" }` (any change fails verify),
 `{ "mode": "allow", "paths": ["rules/**"] }` (only paths matching listed globs
@@ -115,7 +128,9 @@ widen).
 publish via staging dir + rename (invalid winner → trash + one retry). Worktree
 and HEAD snapshot paths are unique per process (`pid` + random); snapshots are
 always removed (verify `finally`; CLI cleanup **before** exit — `process.exit`
-skips `finally`). Check `worktree remove`; on failure `rmSync` + `git worktree
+skips `finally`). A race can happen in the build itself (`rmSync` / `ENOTEMPTY`),
+not only in the snapshot: catch it at the caller and print the `build failed`
+text above, not a stack. Check `worktree remove`; on failure `rmSync` + `git worktree
 prune`. Bundle files are read as **Buffer** (CRLF→LF only for valid UTF-8 text
 without NUL; symlinks hashed by target). New verify steps must not break
 `runVerify` tests (mock `bundle-diff` or `--skip`). Do not document guarantees

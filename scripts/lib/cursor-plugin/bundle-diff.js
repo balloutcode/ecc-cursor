@@ -421,9 +421,10 @@ function isCacheValid(cacheDir, expectedSha) {
   return verifyCacheManifest(cacheDir, expectedSha).ok;
 }
 
-function copyBundleTree(src, dest) {
+function copyBundleTree(src, dest, cpSyncImpl) {
+  const copy = typeof cpSyncImpl === 'function' ? cpSyncImpl : fs.cpSync;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.cpSync(src, dest, { recursive: true, force: true, verbatimSymlinks: true });
+  copy(src, dest, { recursive: true, force: true, verbatimSymlinks: true });
 }
 
 function renameReplaceCache(staging, cacheDir, sha) {
@@ -489,6 +490,42 @@ function forceRemoveWorktree(runGit, repoRoot, wtDir) {
   }
 }
 
+/**
+ * One line, no Node stack. Callers use this for any build failure or exception.
+ * Parallel builds in one clone are not supported.
+ */
+function formatBuildFailure(outputOrError) {
+  const raw = outputOrError instanceof Error
+    ? (outputOrError.message || '')
+    : String(outputOrError == null ? '' : outputOrError);
+  const candidates = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed === '^') continue;
+    if (/^at\s+/.test(trimmed)) continue;
+    if (/^throw\b/.test(trimmed)) continue;
+    if (/^node:/.test(trimmed)) continue;
+    if (/^\[eval\]/.test(trimmed)) continue;
+    if (/^[\w./[\]()-]+\.(?:js|mjs|cjs):\d+/.test(trimmed)) continue;
+    candidates.push(trimmed);
+  }
+  const preferred = candidates.find(line => (
+    /ENOTEMPTY|EBUSY/.test(line)
+    || /^(?:[A-Za-z]+)?Error\b/.test(line)
+    || /^SystemError\b/.test(line)
+  ));
+  let chosen = preferred || candidates[0] || 'unknown error';
+  const stackAt = chosen.indexOf('    at ');
+  if (stackAt !== -1) chosen = chosen.slice(0, stackAt).trim();
+  if (
+    chosen.startsWith('build failed:')
+    && chosen.includes('parallel builds in one clone are not supported')
+  ) {
+    return chosen;
+  }
+  return `build failed: ${chosen} (parallel builds in one clone are not supported; rerun alone)`;
+}
+
 function spawnNodeBuild(repoRoot, spawnNode) {
   const runner = spawnNode || ((scriptRel, scriptArgs, opts) => {
     const cwd = opts.cwd || repoRoot;
@@ -509,7 +546,9 @@ function spawnNodeBuild(repoRoot, spawnNode) {
 }
 
 /**
- * Copy HEAD bundle to a unique /tmp snapshot; validate file count vs report.json.
+ * Copy HEAD bundle to a unique /tmp snapshot.
+ * File-count mismatch, a live entries-hash mismatch, or a copy error
+ * (including cpSync ENOTEMPTY) is a parallel-build failure: dest is removed.
  */
 function snapshotHeadBundle(srcRoot, options = {}) {
   const destRoot = options.destRoot || path.join(
@@ -517,24 +556,23 @@ function snapshotHeadBundle(srcRoot, options = {}) {
     `ecc-bundle-head-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
   );
   const bundleDest = path.join(destRoot, 'ecc-cursor');
-  rmDirQuiet(destRoot);
-  try {
-    if (!srcRoot || !fs.existsSync(srcRoot)) {
-      rmDirQuiet(destRoot);
-      return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
-    }
-    copyBundleTree(srcRoot, bundleDest);
-  } catch (_) {
+  const fail = () => {
     rmDirQuiet(destRoot);
     return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
-  }
-  const expected = options.expectedFileCount;
-  if (expected != null) {
-    const count = walkBundleTree(bundleDest).size;
-    if (count !== expected) {
-      rmDirQuiet(destRoot);
-      return { ok: false, details: HEAD_SNAPSHOT_PARALLEL_MSG };
-    }
+  };
+  rmDirQuiet(destRoot);
+  try {
+    if (!srcRoot || !fs.existsSync(srcRoot)) return fail();
+    copyBundleTree(srcRoot, bundleDest, options.cpSync);
+    const snapMap = walkBundleTree(bundleDest);
+    const expected = options.expectedFileCount;
+    if (expected != null && snapMap.size !== expected) return fail();
+    const liveMap = walkBundleTree(srcRoot);
+    const sameSize = liveMap.size === snapMap.size;
+    const sameHash = entriesHashFromMap(liveMap) === entriesHashFromMap(snapMap);
+    if (!sameSize || !sameHash) return fail();
+  } catch (_) {
+    return fail();
   }
   return {
     ok: true,
@@ -712,6 +750,7 @@ module.exports = {
   linkHostNodeModules,
   forceRemoveWorktree,
   spawnNodeBuild,
+  formatBuildFailure,
   HEAD_SNAPSHOT_PARALLEL_MSG,
   rmDirQuiet,
   renameReplaceCache,

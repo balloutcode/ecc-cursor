@@ -33,6 +33,7 @@ const {
   runBundleDiffStep,
   snapshotHeadBundle,
   validateBundleDiffConfig,
+  formatBuildFailure,
   DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
 } = require('./bundle-diff');
 
@@ -813,6 +814,13 @@ function parseBuildStdout(stdout) {
   };
 }
 
+/** Uncaught build crash (ENOTEMPTY / Node stack), not a normal warning failure. */
+function buildOutputLooksLikeCrash(text) {
+  const raw = String(text || '');
+  if (/ENOTEMPTY|EBUSY/.test(raw)) return true;
+  return /(^|\n)[ \t]+at\s+\S/.test(raw);
+}
+
 function spawnNode(scriptRelOrAbs, scriptArgs, options = {}) {
   const cwd = options.cwd || REPO_ROOT;
   const envBuilder = options.childEnv || childEnv;
@@ -1310,52 +1318,74 @@ function runVerify(options = {}) {
       if (fs.existsSync(reportPath)) {
         mtimeBefore = fs.statSync(reportPath).mtimeMs;
       }
-      const result = (options.spawnNode || spawnNode)(
-        path.join('scripts', 'cursor-plugin', 'build.js'),
-        [],
-        { cwd: repoRoot }
-      );
-      const parsed = parseBuildStdout(result.stdout);
-      buildWarnings = parsed.warnings;
-      const freshness = (options.assertFreshReport || assertFreshReport)(
-        reportPath,
-        mtimeBefore,
-        t0
-      );
-      if (freshness.ok) {
-        try {
-          const report = readJson(reportPath);
-          buildCounts = report.counts;
-          if (Array.isArray(report.warnings)) buildWarnings = report.warnings.length;
-        } catch (_) {
-          /* ignore parse — missing counts handled below */
-        }
+      let result = null;
+      let thrown = null;
+      try {
+        result = (options.spawnNode || spawnNode)(
+          path.join('scripts', 'cursor-plugin', 'build.js'),
+          [],
+          { cwd: repoRoot }
+        );
+      } catch (err) {
+        thrown = err;
       }
-      const countCmp = buildCounts
-        ? compareBundleCounts(buildCounts, baseline.bundle)
-        : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
-      const warnOk = buildWarnings === 0;
-      const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
-      buildStepOk = ok;
-      const parts = [
-        `exit ${result.status}`,
-        `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
-        countCmp.details,
-      ];
-      mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
-      if (ok && buildCounts && buildCounts.files != null) {
-        const liveBundle = options.bundleRoot
-          || path.join(repoRoot, BUNDLE_DIFF_DEFAULT_REL);
-        const snapFn = options.snapshotHeadBundle || snapshotHeadBundle;
-        const snap = snapFn(liveBundle, {
-          ...(options.headSnapshotOptions || {}),
-          expectedFileCount: buildCounts.files,
-        });
-        if (snap.ok) {
-          headBundleSnapshotRoot = snap.bundleRoot;
-          releaseHeadBundleSnapshot = snap.cleanup;
-        } else {
-          headSnapshotError = snap.details;
+      const crashText = thrown
+        ? ''
+        : `${(result && result.stderr) || ''}\n${(result && result.stdout) || ''}`;
+      const crashed = thrown != null || result == null || (
+        result.status !== 0 && buildOutputLooksLikeCrash(crashText)
+      );
+      if (crashed) {
+        mark(createStepResult(
+          'build',
+          'FAIL',
+          formatBuildFailure(thrown || crashText || 'build failed'),
+          Date.now() - t0
+        ));
+        buildStepOk = false;
+      } else {
+        const parsed = parseBuildStdout(result.stdout);
+        buildWarnings = parsed.warnings;
+        const freshness = (options.assertFreshReport || assertFreshReport)(
+          reportPath,
+          mtimeBefore,
+          t0
+        );
+        if (freshness.ok) {
+          try {
+            const report = readJson(reportPath);
+            buildCounts = report.counts;
+            if (Array.isArray(report.warnings)) buildWarnings = report.warnings.length;
+          } catch (_) {
+            /* ignore parse — missing counts handled below */
+          }
+        }
+        const countCmp = buildCounts
+          ? compareBundleCounts(buildCounts, baseline.bundle)
+          : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
+        const warnOk = buildWarnings === 0;
+        const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
+        buildStepOk = ok;
+        const parts = [
+          `exit ${result.status}`,
+          `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
+          countCmp.details,
+        ];
+        mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
+        if (ok && buildCounts && buildCounts.files != null) {
+          const liveBundle = options.bundleRoot
+            || path.join(repoRoot, BUNDLE_DIFF_DEFAULT_REL);
+          const snapFn = options.snapshotHeadBundle || snapshotHeadBundle;
+          const snap = snapFn(liveBundle, {
+            ...(options.headSnapshotOptions || {}),
+            expectedFileCount: buildCounts.files,
+          });
+          if (snap.ok) {
+            headBundleSnapshotRoot = snap.bundleRoot;
+            releaseHeadBundleSnapshot = snap.cleanup;
+          } else {
+            headSnapshotError = snap.details;
+          }
         }
       }
     }
