@@ -10,16 +10,8 @@
       "mode": "observe",
       "forbid": [
         {
-          "pattern": "(?:default\\s+)?(?:agent\\s+)?data\\s+(?:home|directory)\\s+is(?!\\s+not\\b)\\s+[\\s\\S]{0,80}~/.cursor/ecc/session-data/?",
-          "flags": "i",
-          "window": 2,
-          "normalizePaths": true
-        },
-        {
-          "pattern": "(?:default\\s+)?(?:agent\\s+)?data\\s+(?:home|directory)\\s*=\\s*~/.cursor/ecc/session-data/?",
-          "flags": "i",
-          "window": 1,
-          "normalizePaths": true
+          "pattern": "data-home-custom-scan",
+          "flags": ""
         }
       ],
       "scope": ["**/*"],
@@ -33,21 +25,8 @@
       "mode": "observe",
       "forbid": [
         {
-          "pattern": "remote(?:\\s+MCP)?\\s+clients?[\\s\\S]{0,200}\\bGrok Build\\b",
-          "flags": "i",
-          "window": 8,
-          "kind": "block"
-        },
-        {
-          "pattern": "\\bGrok Build\\b[\\s\\S]{0,120}remote(?:\\s+MCP)?\\s+clients?",
-          "flags": "i",
-          "window": 4
-        },
-        {
-          "pattern": "remote(?:\\s+MCP)?\\s+clients?[\\s\\S]{0,200}\\bCursor\\b",
-          "flags": "i",
-          "window": 8,
-          "kind": "block"
+          "pattern": "mcp-transport-custom-scan",
+          "flags": ""
         }
       ],
       "scope": ["**/*"],
@@ -108,16 +87,19 @@
         {
           "pattern": "~/.cursor/plugins/(?!local/)(?:[^/\\s`\"']+/)?ecc-cursor\\b",
           "flags": "i",
-          "normalizePaths": true
+          "normalizePaths": true,
+          "skipIfNegated": true
         },
         {
           "pattern": "plugins/local-dev\\b",
-          "flags": ""
+          "flags": "",
+          "skipIfNegated": true
         },
         {
           "pattern": "~/.cursor/plugin/local\\b",
           "flags": "",
-          "normalizePaths": true
+          "normalizePaths": true,
+          "skipIfNegated": true
         }
       ],
       "scope": ["**/*"],
@@ -125,26 +107,14 @@
     },
     {
       "id": "rules-globs",
-      "statement": "In .mdc frontmatter, globs is a single comma-separated string of patterns, not a YAML or JSON flow list.",
-      "source": "https://docs.grok.com/build/agents-window/rules",
+      "statement": "In .mdc frontmatter, globs is a string of comma-separated patterns or an array of strings (both are legal per the plugins reference).",
+      "source": "https://docs.grok.com/build/agents-window/reference/plugins (Rule frontmatter fields); examples: https://docs.grok.com/build/agents-window/rules; emitter: scripts/lib/cursor-plugin/rules.js",
       "status": "verified",
       "mode": "observe",
       "forbid": [
         {
-          "pattern": "^globs:\\s*$",
-          "flags": "m"
-        },
-        {
-          "pattern": "^globs:\\s*-\\s+",
-          "flags": "m"
-        },
-        {
-          "pattern": "^globs:\\s*\\|\\s*$",
-          "flags": "m"
-        },
-        {
-          "pattern": "^globs:\\s*\\[",
-          "flags": "m"
+          "pattern": "rules-globs-custom-scan",
+          "flags": ""
         }
       ],
       "scope": ["**/*.mdc", "rules/**"],
@@ -344,7 +314,7 @@
     },
     {
       "id": "no-invented-capabilities",
-      "statement": "Do not invent Grok Build capabilities (for example a working statusline hook host or plugin-shipped MCP host without the 1.5s limit).",
+      "statement": "Do not invent Grok Build capabilities (for example a working statusline hook host or a plugin-shipped MCP host without the documented startup handshake timeout).",
       "source": "решение пользователя 2026-12-13; docs/cursor-plugin/AGENT-RULES.md",
       "status": "unverified",
       "mode": "observe",
@@ -404,8 +374,8 @@
       "id": "observer",
       "description": "Lines with observers? after stripping UI/framework observer phrases; a working-observer claim on the same line still counts.",
       "kind": "ratchet",
-      "baseline": 24,
-      "countHow": "2026-12-13 recount: \\bobservers?\\b after stripUiObserverPhrases (was 23 on singular-only). +1 from plural form coverage / lines that keep a non-UI observer token after stripping.",
+      "baseline": 23,
+      "countHow": "2026-12-13 recount: \\bobservers?\\b after stripUiObserverPhrases. Baseline 23 — bare Observer in Flutter widget lists (Builder/Consumer/Observer/Obx) is stripped as UI, not a background-observer claim.",
       "source": "observer-ratchet",
       "pattern": "\\bobservers?\\b",
       "flags": "i"

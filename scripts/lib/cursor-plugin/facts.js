@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawnSync } = require('child_process');
 const { Worker } = require('worker_threads');
 const {
   walkBundleFiles,
@@ -38,7 +39,9 @@ const FACT_KEYS = new Set([
   'id', 'statement', 'source', 'status', 'mode',
   'forbid', 'require', 'scope', 'allow',
 ]);
-const FORBID_KEYS = new Set(['pattern', 'flags', 'substring', 'window', 'kind', 'normalizePaths']);
+const FORBID_KEYS = new Set([
+  'pattern', 'flags', 'substring', 'window', 'kind', 'normalizePaths', 'skipIfNegated',
+]);
 const REQUIRE_KEYS = new Set(['pattern', 'flags', 'substring', 'window', 'min', 'kind', 'normalizePaths']);
 const ALLOW_KEYS = new Set(['file', 'substring', 'count']);
 const CLASS_KEYS = new Set([
@@ -56,6 +59,13 @@ const AGENT_FRONTMATTER_ALLOW = new Set([
 
 const DEFAULT_FACTS_TIMEOUT_MS = 120000;
 const REDOS_PROBE_TIMEOUT_MS = 80;
+const REMOTE_CLIENTS_SECTION_MAX_LINES = 40;
+
+let _yaml;
+function loadYaml() {
+  if (!_yaml) _yaml = require('js-yaml');
+  return _yaml;
+}
 
 function failSummary(message) {
   return {
@@ -81,26 +91,33 @@ function assertNoUnknownKeys(obj, allowed, label) {
 
 /**
  * Convert a glob with *, **, ? into a RegExp. Always used (no path.matchesGlob).
+ * Dotfiles / dotted path segments are not matched by * or ** unless the pattern
+ * segment itself starts with a literal '.' (same as Node path.matchesGlob).
  */
 function globToRegExp(pattern) {
   const src = String(pattern || '');
+  // Non-dot path segment (fnmatch/dot:false): empty or does not start with '.'
+  const seg = '(?:[^./][^/]*)?';
+  const segs = `(?:${seg}(?:/${seg})*)?`;
   let out = '^';
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i];
     if (ch === '*') {
       if (src[i + 1] === '*') {
-        // ** or **/
         if (src[i + 2] === '/') {
-          out += '(?:.*/)?';
+          out += `(?:${segs}/)?`;
           i += 2;
         } else {
-          out += '.*';
+          out += segs;
           i += 1;
         }
       } else {
-        out += '[^/]*';
+        out += seg;
       }
     } else if (ch === '?') {
+      // single non-slash char that is not a leading-dot segment starter alone —
+      // match one non-slash, non-leading-dot when at segment start is hard in
+      // pure regex; treat ? as one non-slash char (explicit patterns rarely use ? for dots)
       out += '[^/]';
     } else if ('+.^${}()|[]\\'.includes(ch)) {
       out += `\\${ch}`;
@@ -115,10 +132,17 @@ function globToRegExp(pattern) {
 function matchGlob(relPath, pattern) {
   if (typeof pattern !== 'string' || !pattern) return false;
   const posix = String(relPath).split(path.sep).join('/');
-  if (pattern === '**/*' || pattern === '**') return true;
+  if (pattern === '**/*' || pattern === '**') {
+    // Whole-tree globs still exclude dotted path segments (path.matchesGlob).
+    return !posix.split('/').some((seg) => seg.startsWith('.'));
+  }
   return globToRegExp(pattern).test(posix);
 }
 
+/**
+ * scope: [] (or omitted → defaulted) means the whole bundle.
+ * Empty array is intentional "all files", not an error — see AGENT-RULES.
+ */
 function matchScope(relPath, scopes) {
   if (!scopes || scopes.length === 0) return true;
   return scopes.some((pattern) => matchGlob(relPath, pattern));
@@ -131,6 +155,62 @@ function hasNestedQuantifiers(pattern) {
   if (/\((?:[^()\\]|\\.)*[+*]\)[+*]/.test(src)) return true;
   // (…+){2,} / (…*){1,} unbounded-ish repeats
   if (/\((?:[^()\\]|\\.)*[+*]\)\{[1-9][0-9]*,/.test(src)) return true;
+  return false;
+}
+
+function findMatchingParen(src, openIndex) {
+  let depth = 0;
+  for (let i = openIndex; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === '\\') {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function groupBodyHasTopLevelAlternation(body) {
+  let depth = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (ch === '\\') {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === '|' && depth === 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Quantified group with | (e.g. (a|a)+ / (?:a|b)*) — branches can race on the
+ * same input. Also rejects nested quantifiers. Outer ? is allowed.
+ */
+function hasReDoSRisk(pattern) {
+  const src = String(pattern);
+  if (hasNestedQuantifiers(src)) return true;
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (src[i] !== '(') continue;
+    const end = findMatchingParen(src, i);
+    if (end < 0) break;
+    const body = src.slice(i + 1, end);
+    const after = src.slice(end + 1);
+    const quantified = /^[+*]/.test(after) || /^\{[1-9][0-9]*,/.test(after);
+    if (quantified && groupBodyHasTopLevelAlternation(body)) return true;
+    i = end;
+  }
   return false;
 }
 
@@ -194,8 +274,8 @@ function compileRegex(pattern, flags, label) {
   if (flags != null && typeof flags !== 'string') {
     throw new Error(`${label}: flags must be a string`);
   }
-  if (hasNestedQuantifiers(pattern)) {
-    throw new Error(`${label}: ReDoS-prone nested quantifiers in /${pattern}/`);
+  if (hasReDoSRisk(pattern)) {
+    throw new Error(`${label}: ReDoS-prone pattern in /${pattern}/`);
   }
   try {
     return new RegExp(pattern, flags || '');
@@ -526,62 +606,358 @@ function normalizePathProse(text) {
   s = s.replace(/%USERPROFILE%/gi, '~');
   s = s.replace(/\$HOME\b/g, '~');
   s = s.replace(/\$\{HOME\}/g, '~');
+  // Drive-letter home paths (before or after slash normalization)
+  s = s.replace(/[A-Za-z]:\\Users\\[^\\\s`"'|]+/gi, '~');
   s = s.replace(/\\+/g, '/');
+  s = s.replace(/[A-Za-z]:\/Users\/[^/\s`"'|]+/gi, '~');
   return s;
+}
+
+/** True when a path match at index sits in a "do not / not / instead of" clause. */
+function isNegatedPathContext(text, index) {
+  const before = String(text).slice(0, index);
+  const clause = (before.split(/[.;!?]/).pop() || before);
+  if (/\binstead\s+of\b/i.test(clause)) return true;
+  if (/\b(?:do\s+not|don't|does\s+not|did\s+not)\b/i.test(clause)) return true;
+  // "not ~/.cursor/..." or "not install to ..."
+  if (/\bnot\b[\s\S]{0,40}$/i.test(clause)) return true;
+  return false;
 }
 
 function ruleMatchesText(rule, text) {
   const hay = rule.normalizePaths ? normalizePathProse(text) : text;
   if (rule.re) {
-    rule.re.lastIndex = 0;
-    return rule.re.test(hay);
+    const flags = rule.re.flags.includes('g') ? rule.re.flags : `${rule.re.flags}g`;
+    const re = new RegExp(rule.re.source, flags);
+    let match;
+    let found = false;
+    while ((match = re.exec(hay)) !== null) {
+      if (rule.skipIfNegated && isNegatedPathContext(hay, match.index)) {
+        if (match[0].length === 0) break;
+        continue;
+      }
+      found = true;
+      break;
+    }
+    return found;
   }
-  if (rule.substring) return hay.includes(rule.substring);
+  if (rule.substring) {
+    const idx = hay.indexOf(rule.substring);
+    if (idx < 0) return false;
+    if (rule.skipIfNegated && isNegatedPathContext(hay, idx)) return false;
+    return true;
+  }
   return false;
 }
 
+function markdownHeadingLevel(line) {
+  const m = String(line).match(/^(#{1,6})\s+/);
+  return m ? m[1].length : 0;
+}
+
+function lineLooksLikeRemoteClientsIntro(line) {
+  const norm = String(line).replace(/`/g, '').trim();
+  return /\bremote(?:\s+MCP)?\s+clients?\b/i.test(norm);
+}
+
+function proseDeniesRemoteClient(text) {
+  const t = String(text);
+  return /\b(?:is\s+not|isn'?t|are\s+not|aren'?t|unlike|rather\s+than|not\s+a)\b/i.test(t);
+}
+
 /**
- * After a "remote (MCP) clients" intro line, scan following list/table rows
- * in the window for Grok Build / Cursor as listed clients.
+ * Extract client name tokens from a list item / table cell / comma enumeration.
+ * Only those tokens count as "listed clients" — not prose mentions of Grok Build.
+ */
+function extractListedClientTokens(itemText) {
+  // Only Grok Build is illegal as a listed remote MCP client (it is the host).
+  // Cursor/Windsurf/etc. under "Remote MCP clients for Grok Build" are legitimate.
+  const t = String(itemText).replace(/`/g, '').trim();
+  if (!t || proseDeniesRemoteClient(t)) return [];
+  return /\bGrok Build\b/i.test(t) ? ['Grok Build'] : [];
+}
+
+function parseCommaClientList(textAfterColon) {
+  const raw = String(textAfterColon).replace(/`/g, '');
+  if (proseDeniesRemoteClient(raw)) return [];
+  const parts = raw.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  for (const part of parts) {
+    if (proseDeniesRemoteClient(part)) continue;
+    if (/\bGrok Build\b/i.test(part)) out.push('Grok Build');
+  }
+  return out;
+}
+
+/**
+ * After a "remote (MCP) clients" intro/heading, read the whole section until the
+ * next heading of the same or higher level (or REMOTE_CLIENTS_SECTION_MAX_LINES).
+ * Only list items, table cells, and comma enumerations after "remote clients:" /
+ * "remote clients include" count as clients.
  */
 function scanRemoteClientsBlock(lines, startIndex, window) {
   const hits = [];
   const intro = lines[startIndex] || '';
   const introNorm = intro.replace(/`/g, '');
-  if (!/\bremote(?:\s+MCP)?\s+clients?\b/i.test(introNorm)
-    && !/^#{1,6}\s+remote(?:\s+MCP)?\s+clients?\b/i.test(introNorm.trim())) {
-    return hits;
-  }
-  const end = Math.min(lines.length, startIndex + 1 + (window || 8));
-  for (let i = startIndex + 1; i < end; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed) {
-      // blank: continue within window (headers often have blank after)
-      continue;
-    }
-    // End block on next heading of same/higher level or non-list prose paragraph
-    if (/^#{1,6}\s/.test(trimmed) && i > startIndex + 1) break;
-    const isList = /^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
-    const isTable = /^\|/.test(trimmed);
-    const isInlineList = /,\s*|and\s+/i.test(trimmed) && /Grok Build|Cursor/i.test(trimmed);
-    if (!isList && !isTable && !isInlineList && i > startIndex + 1) {
-      // still allow first content lines after intro on same conceptual block
-      if (!/Grok Build|Cursor/i.test(trimmed)) break;
-    }
-    if (/\bGrok Build\b/i.test(trimmed) || (/\bCursor\b/.test(trimmed) && isList)) {
+  if (!lineLooksLikeRemoteClientsIntro(introNorm)) return hits;
+
+  const introLevel = markdownHeadingLevel(intro) || 0;
+  const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
+  const end = Math.min(lines.length, startIndex + 1 + maxLines);
+
+  // Inline enumeration on the intro: "Remote clients: A, B, and Cursor."
+  // Not "Remote MCP clients for Grok Build:" (no client list on this line).
+  const inlineEnum = introNorm.match(
+    /\bremote(?:\s+MCP)?\s+clients?(?:\s+include)?\s*:\s*(.+)$/i
+  );
+  if (inlineEnum && !/\bclients?\s+for\b/i.test(introNorm)) {
+    for (const token of parseCommaClientList(inlineEnum[1])) {
       hits.push({
-        line: i + 1,
-        text: line.trim().slice(0, 200),
+        line: startIndex + 1,
+        text: intro.trim().slice(0, 200),
+        client: token,
       });
     }
   }
-  // Also: intro itself lists clients inline ("Remote clients: A, B, and Grok Build.")
-  if (/\bremote(?:\s+MCP)?\s+clients?\s*:/i.test(introNorm)
-    && /\bGrok Build\b/i.test(introNorm)) {
+
+  // Intro prose that denies Grok Build as a client — do not treat nearby prose.
+  const introDenies = proseDeniesRemoteClient(introNorm);
+
+  for (let i = startIndex + 1; i < end; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    const lvl = markdownHeadingLevel(trimmed);
+    if (lvl > 0) {
+      if (!introLevel || lvl <= introLevel) break;
+      // Deeper heading: still inside section; continue scanning lists under it
+    }
+
+    const isList = /^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
+    const isTable = /^\|/.test(trimmed) && !/^\|\s*-+/.test(trimmed);
+
+    if (isList) {
+      const item = trimmed.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '');
+      for (const token of extractListedClientTokens(item)) {
+        hits.push({
+          line: i + 1,
+          text: line.trim().slice(0, 200),
+          client: token,
+        });
+      }
+      continue;
+    }
+
+    if (isTable) {
+      const cells = trimmed.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
+      for (const cell of cells) {
+        for (const token of extractListedClientTokens(cell)) {
+          hits.push({
+            line: i + 1,
+            text: line.trim().slice(0, 200),
+            client: token,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Non-list prose in the section: never treat as a client listing
+    // (covers long paragraphs between heading and the list).
+    if (introDenies) continue;
+  }
+
+  return hits;
+}
+
+const SESSION_DATA_PATH_RE = /^~\/\.cursor\/ecc\/session-data\/?/;
+
+function immediatePathValue(raw) {
+  let v = String(raw).trim();
+  v = v.replace(/^`/, '').replace(/`\s*$/, '').trim();
+  // Stop at sentence end so trailing prose is not part of the value
+  const cut = v.search(/[.;](?:\s|$)/);
+  if (cut >= 0) v = v.slice(0, cut).trim();
+  return v;
+}
+
+function valueIsSessionDataHome(raw) {
+  return SESSION_DATA_PATH_RE.test(immediatePathValue(raw));
+}
+
+const DATA_HOME_LABEL_RE = /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)/i;
+
+/**
+ * Label → value forms: table cell, heading + next line, "label:", and
+ * "… is|/|= …" where the value is the token immediately after the verb.
+ */
+function scanDataHomeMisclaims(lines) {
+  const hits = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const norm = normalizePathProse(lines[i]);
+    const trimmed = norm.trim();
+
+    // Table: | Default agent data home | `~/.cursor/ecc/session-data/` |
+    if (/^\|/.test(trimmed) && !/^\|\s*-+/.test(trimmed)) {
+      const cells = trimmed.split('|').map((c) => c.trim()).filter((c, idx, arr) => {
+        // split yields leading/trailing empties
+        return !(idx === 0 && c === '') && !(idx === arr.length - 1 && c === '');
+      });
+      for (let c = 0; c + 1 < cells.length; c += 1) {
+        if (DATA_HOME_LABEL_RE.test(cells[c]) && valueIsSessionDataHome(cells[c + 1])) {
+          hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-table' });
+        }
+      }
+    }
+
+    // Heading + next non-empty line as value
+    if (markdownHeadingLevel(trimmed) > 0 && DATA_HOME_LABEL_RE.test(trimmed)) {
+      let j = i + 1;
+      while (j < lines.length && !String(lines[j]).trim()) j += 1;
+      if (j < lines.length) {
+        const nextNorm = normalizePathProse(lines[j]).trim();
+        if (valueIsSessionDataHome(nextNorm)) {
+          hits.push({
+            line: i + 1,
+            text: lines[i].trim().slice(0, 200),
+            rule: 'data-home-heading',
+          });
+        }
+      }
+    }
+
+    // **Agent data home:** path   /   Agent data home: path
+    const labelColon = trimmed.match(
+      /^(?:\*\*)?(?:Default\s+)?(?:Agent\s+)?data\s+(?:home|directory)(?:\*\*)?\s*:\s*(.+)$/i
+    );
+    if (labelColon && valueIsSessionDataHome(labelColon[1])) {
+      hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-label' });
+    }
+
+    // … data home/directory is <value>   (value immediate; not "is ~/.cursor/ecc. … session-data")
+    const isForm = trimmed.match(
+      /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)\s+is(?!\s+not\b)\s*(.*)$/i
+    );
+    if (isForm) {
+      let val = (isForm[1] || '').trim();
+      if (!val) {
+        let j = i + 1;
+        while (j < lines.length && !String(lines[j]).trim()) j += 1;
+        if (j < lines.length) val = normalizePathProse(lines[j]).trim();
+      }
+      if (valueIsSessionDataHome(val)) {
+        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-is' });
+      }
+    }
+
+    const eqForm = trimmed.match(
+      /(?:default\s+)?(?:agent\s+)?data\s+(?:home|directory)\s*=\s*(.*)$/i
+    );
+    if (eqForm) {
+      let val = (eqForm[1] || '').trim();
+      if (!val) {
+        let j = i + 1;
+        while (j < lines.length && !String(lines[j]).trim()) j += 1;
+        if (j < lines.length) val = normalizePathProse(lines[j]).trim();
+      }
+      if (valueIsSessionDataHome(val)) {
+        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-eq' });
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Validate .mdc frontmatter globs: string or string[] are legal; only broken
+ * shapes (empty / non-string items / globs outside FM) are hits.
+ */
+function scanBrokenRulesGlobs(text, rel) {
+  const hits = [];
+  const raw = String(text);
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const body = fmMatch ? raw.slice(fmMatch[0].length) : raw;
+
+  // globs key appearing outside the first frontmatter
+  if (/(?:^|\n)globs\s*:/m.test(body)) {
+    const idx = body.search(/(?:^|\n)globs\s*:/);
+    const line = raw.slice(0, fmMatch ? fmMatch[0].length + Math.max(idx, 0) : idx)
+      .split(/\n/).length;
     hits.push({
-      line: startIndex + 1,
-      text: intro.trim().slice(0, 200),
+      file: rel,
+      line,
+      text: 'globs: outside frontmatter',
+      rule: 'globs-outside-frontmatter',
+    });
+  }
+
+  if (!fmMatch) return hits;
+
+  let parsed;
+  try {
+    parsed = loadYaml().load(fmMatch[1]);
+  } catch (_) {
+    return hits;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return hits;
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'globs')) return hits;
+
+  const g = parsed.globs;
+  const fmLine = (keyHint) => {
+    const m = fmMatch[1].match(new RegExp(`^globs\\s*:`, 'm'));
+    if (!m) return 2;
+    return fmMatch[1].slice(0, m.index).split(/\n/).length + 1;
+  };
+
+  if (g == null) {
+    hits.push({
+      file: rel,
+      line: fmLine(),
+      text: 'globs: (missing value)',
+      rule: 'globs-empty',
+    });
+  } else if (Array.isArray(g)) {
+    if (g.length === 0) {
+      hits.push({
+        file: rel,
+        line: fmLine(),
+        text: 'globs: []',
+        rule: 'globs-empty-array',
+      });
+    }
+    g.forEach((item, index) => {
+      if (typeof item !== 'string') {
+        hits.push({
+          file: rel,
+          line: fmLine(),
+          text: `globs[${index}]: non-string ${typeof item}`,
+          rule: 'globs-non-string-item',
+        });
+      } else if (item.trim() === '') {
+        hits.push({
+          file: rel,
+          line: fmLine(),
+          text: `globs[${index}]: empty string`,
+          rule: 'globs-empty-item',
+        });
+      }
+    });
+  } else if (typeof g === 'string') {
+    if (g.trim() === '') {
+      hits.push({
+        file: rel,
+        line: fmLine(),
+        text: 'globs: ""',
+        rule: 'globs-empty-string',
+      });
+    }
+  } else {
+    hits.push({
+      file: rel,
+      line: fmLine(),
+      text: `globs: unexpected ${typeof g}`,
+      rule: 'globs-bad-type',
     });
   }
   return hits;
@@ -604,30 +980,52 @@ function scanFactHits(fact, textByRel) {
     const fileAllows = allowByFile.get(rel) || [];
     const lines = file.lines;
 
-    // Special block scan for mcp-transport remote-clients lists
+    // mcp-transport: section scanner (list/table/comma enum only)
     if (fact.id === 'mcp-transport') {
       for (let i = 0; i < lines.length; i += 1) {
-        const residual = stripAllowlisted(
-          lines[i],
-          fileAllows.map(a => ({ contains: a.substring }))
-        );
+        if (!lineLooksLikeRemoteClientsIntro(lines[i])) continue;
         const blockHits = scanRemoteClientsBlock(
-          lines.map((l, idx) => (idx === i ? residual : l)),
+          lines,
           i,
-          10
+          REMOTE_CLIENTS_SECTION_MAX_LINES
         );
         for (const bh of blockHits) {
           hits.push({
             file: rel,
             line: bh.line,
             text: bh.text,
-            rule: 'remote-clients-block',
+            rule: `remote-clients-block:${bh.client || 'client'}`,
           });
         }
       }
     }
 
+    // data-home: label → immediate value (table / heading / label: / is|=)
+    if (fact.id === 'data-home') {
+      for (const dh of scanDataHomeMisclaims(lines)) {
+        hits.push({
+          file: rel,
+          line: dh.line,
+          text: dh.text,
+          rule: dh.rule,
+        });
+      }
+    }
+
+    // rules-globs: YAML-aware broken-shape scan (arrays/strings are legal)
+    if (fact.id === 'rules-globs' && /\.mdc$/i.test(rel)) {
+      for (const gh of scanBrokenRulesGlobs(file.text, rel)) {
+        hits.push(gh);
+      }
+    }
+
     lines.forEach((line, index) => {
+      // data-home / rules-globs / mcp-transport use dedicated scanners above;
+      // still run forbid regexes except when the fact opts into scanner-only.
+      if (fact.id === 'rules-globs') return;
+      if (fact.id === 'data-home') return;
+      if (fact.id === 'mcp-transport') return;
+
       const residual = stripAllowlisted(line, fileAllows.map(a => ({ contains: a.substring })));
       for (const rule of fact.forbidCompiled || []) {
         const window = rule.window != null ? rule.window : 0;
@@ -749,7 +1147,7 @@ function lineMatchesHeadlessComposite(line) {
 
 /** Strip UI/framework observer phrases; leftover observers? still counts. */
 function stripUiObserverPhrases(line) {
-  return String(line)
+  let s = String(line)
     .replace(/\bIntersection Observers?\b/gi, '')
     .replace(/\bBlocObserver\b/gi, '')
     .replace(/\bProviderObserver\b/gi, '')
@@ -760,6 +1158,11 @@ function stripUiObserverPhrases(line) {
     .replace(/\bObx\b/g, '')
     .replace(/\bConsumerWidget\b/g, '')
     .replace(/`Observer`/g, '');
+  // Bare Observer in UI widget enumerations (Builder, Consumer, Observer, Obx, …)
+  if (/\b(?:Builder|Consumer|Obx|Watch|GetBuilder|Selector)\b/.test(s)) {
+    s = s.replace(/\bObserver\b/g, '');
+  }
+  return s;
 }
 
 function lineMatchesObserverRatchet(line) {
@@ -1160,6 +1563,80 @@ function factsHitsForJson(result) {
   return out;
 }
 
+/**
+ * Verify-path runner: execute runBundleFacts in a child process with a hard
+ * timeout so a slipped catastrophic regex cannot hang the step without SUMMARY.
+ * Injected registry/textByRel/allowlist (unit tests) run in-process via _inline.
+ */
+function runBundleFactsStep(options = {}) {
+  const timeoutMs = options.timeoutMs != null ? options.timeoutMs : DEFAULT_FACTS_TIMEOUT_MS;
+  if (options.buildOk === false) {
+    return runBundleFacts(options);
+  }
+  if (
+    options._inline
+    || options.registry
+    || options.textByRel
+    || options.allowlist
+    || options.runInProcess
+  ) {
+    return runBundleFacts({ ...options, _inline: true });
+  }
+
+  const payload = {
+    bundleRoot: options.bundleRoot,
+    registryPath: options.registryPath || DEFAULT_REGISTRY_PATH,
+    allowlistPath: options.allowlistPath || DEFAULT_ALLOWLIST_PATH,
+    buildOk: options.buildOk !== false,
+    timeoutMs,
+    _inline: true,
+  };
+  const runner = `
+    const { runBundleFacts } = require(${JSON.stringify(__filename)});
+    const opts = ${JSON.stringify(payload)};
+    const result = runBundleFacts(opts);
+    process.stdout.write(JSON.stringify(result));
+  `;
+  const res = spawnSync(process.execPath, ['-e', runner], {
+    timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
+    encoding: 'utf8',
+    env: process.env,
+  });
+  if (res.error && (res.error.code === 'ETIMEDOUT' || res.signal === 'SIGTERM')) {
+    return {
+      ...failSummary(`facts step timeout after ${timeoutMs}ms`),
+      facts: [],
+      classes: [],
+      frozen: [],
+      allowProblems: [],
+      details: `facts step timeout after ${timeoutMs}ms`,
+    };
+  }
+  if (res.status !== 0 && res.status != null) {
+    const msg = (res.stderr || res.stdout || 'facts worker failed').slice(0, 500);
+    return {
+      ...failSummary(msg),
+      facts: [],
+      classes: [],
+      frozen: [],
+      allowProblems: [],
+      details: msg,
+    };
+  }
+  try {
+    return JSON.parse(res.stdout || '{}');
+  } catch (err) {
+    return {
+      ...failSummary(`facts worker bad JSON: ${err.message}`),
+      facts: [],
+      classes: [],
+      frozen: [],
+      allowProblems: [],
+    };
+  }
+}
+
 module.exports = {
   REPO_ROOT,
   DEFAULT_REGISTRY_PATH,
@@ -1169,12 +1646,14 @@ module.exports = {
   loadFactsRegistry,
   loadFactsRegistryAsync,
   runBundleFacts,
+  runBundleFactsStep,
   formatFactsReportSection,
   factsHitsForJson,
   matchScope,
   matchGlob,
   globToRegExp,
   hasNestedQuantifiers,
+  hasReDoSRisk,
   probeRegexReDoS,
   normalizePathProse,
   checkAllowCounts,
@@ -1185,7 +1664,10 @@ module.exports = {
   lineMatchesObserverRatchet,
   stripUiObserverPhrases,
   scanRemoteClientsBlock,
+  scanDataHomeMisclaims,
+  scanBrokenRulesGlobs,
   scanUnknownAgentFrontmatterKeys,
+  isNegatedPathContext,
   stripBom,
   failSummary,
 };

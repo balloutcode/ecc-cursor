@@ -23,6 +23,7 @@ const {
 } = require('./git-paths');
 const {
   runBundleFacts,
+  runBundleFactsStep,
   formatFactsReportSection,
   factsHitsForJson,
   DEFAULT_REGISTRY_PATH,
@@ -1316,7 +1317,8 @@ function runVerify(options = {}) {
       const buildOk = Boolean(buildStep && buildStep.status === 'ok');
       const bundleRoot = options.bundleRoot
         || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor');
-      const factsResult = (options.runBundleFacts || runBundleFacts)({
+      const factsRunner = options.runBundleFacts || runBundleFactsStep;
+      const factsResult = factsRunner({
         bundleRoot,
         registryPath: options.factsRegistryPath || DEFAULT_REGISTRY_PATH,
         allowlistPath: options.factsAllowlistPath,
@@ -1679,6 +1681,7 @@ module.exports = {
   renderFullReport,
   createStepResult,
   runBundleFacts,
+  runBundleFactsStep,
   formatFactsReportSection,
   factsHitsForJson,
 };

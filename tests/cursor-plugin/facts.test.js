@@ -18,11 +18,14 @@ const {
   matchGlob,
   matchScope,
   hasNestedQuantifiers,
+  hasReDoSRisk,
   normalizePathProse,
   stripBom,
   checkFrozenEntry,
   sha256Hex,
   factsHitsForJson,
+  stripUiObserverPhrases,
+  lineMatchesObserverRatchet,
   AGENT_FRONTMATTER_ALLOW,
 } = require('../../scripts/lib/cursor-plugin/facts');
 
@@ -116,6 +119,20 @@ function runTests() {
     assert.strictEqual(matchScope('rules/a.mdc', ['**/*.mdc', 'rules/**']), true);
   });
 
+  check('glob matcher: dotfiles need an explicit dot (path.matchesGlob parity)', () => {
+    assert.strictEqual(matchGlob('skills/taste-application/scripts/.gitignore', '**/*'), false);
+    assert.strictEqual(matchGlob('skills/taste-application/scripts/.gitignore', '**/**'), false);
+    assert.strictEqual(matchGlob('skills/a/b.md', '**/*'), true);
+    assert.strictEqual(matchGlob('skills/a/.gitignore', '**/.*'), true);
+    assert.strictEqual(matchGlob('.gitignore', '*'), false);
+    if (typeof path.matchesGlob === 'function') {
+      assert.strictEqual(
+        matchGlob('skills/taste-application/scripts/.gitignore', '**/*'),
+        path.matchesGlob('skills/taste-application/scripts/.gitignore', '**/*')
+      );
+    }
+  });
+
   check('glob matcher works with path.matchesGlob deleted', () => {
     const original = path.matchesGlob;
     try {
@@ -123,6 +140,7 @@ function runTests() {
       assert.strictEqual(typeof path.matchesGlob, 'undefined');
       assert.strictEqual(matchGlob('agents/ecc-x.md', 'agents/**/*.md'), true);
       assert.strictEqual(matchGlob('agents/deep/x.md', 'agents/**/*.md'), true);
+      assert.strictEqual(matchGlob('x/.gitignore', '**/*'), false);
     } finally {
       if (original) path.matchesGlob = original;
     }
@@ -192,15 +210,33 @@ function runTests() {
     });
   });
 
-  check('data-home: negation and parenthetical session-data are not hits', () => {
+  check('data-home: table / heading / label forms (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        't.md': '| Default agent data home | `~/.cursor/ecc/session-data/` |\n',
+        'h.md': '## Default agent data home\n\n`~/.cursor/ecc/session-data/`\n',
+        'l.md': '**Agent data home:** `~/.cursor/ecc/session-data/`\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 't.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'h.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'l.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('data-home: negation / parenthetical / correct home are not hits', () => {
     withTempDir((dir) => {
       seedValidBundle(dir);
       writeBundle(dir, {
         'ok1.md': 'The agent data home is not ~/.cursor/ecc/session-data/; it is ~/.cursor/ecc.\n',
         'ok2.md': 'The agent data home is ~/.cursor/ecc (session-data/ holds sessions).\n',
+        'ok3.md': 'The default agent data home is ~/.cursor/ecc. Sessions are stored in ~/.cursor/ecc/session-data/.\n',
+        'ok4.md': 'The default agent data home is ~/.cursor/ecc.\nSessions are stored in ~/.cursor/ecc/session-data/.\n',
       });
       const result = runReal(dir);
-      const hits = factHits(result, 'data-home').filter(h => h.file === 'ok1.md' || h.file === 'ok2.md');
+      const hits = factHits(result, 'data-home').filter(h => /^ok\d\.md$/.test(h.file));
       assert.strictEqual(hits.length, 0, JSON.stringify(hits));
     });
   });
@@ -211,19 +247,46 @@ function runTests() {
       writeBundle(dir, {
         'list.md': 'Remote clients:\n- Grok Build\n- Cursor\n',
         'heading.md': '## Remote MCP clients\n\n- Grok Build\n',
-        'inline.md': 'Remote clients: Cursor, Windsurf, and Cline.\n',
+        'inline.md': 'Remote clients: Grok Build, Windsurf, and Cline.\n',
+        'ok-inline.md': 'Remote clients: Cursor, Windsurf, and Cline.\n',
       });
       const result = runReal(dir);
       const hits = factHits(result, 'mcp-transport');
       assert.ok(hits.some(h => h.file === 'list.md'), JSON.stringify(hits));
       assert.ok(hits.some(h => h.file === 'heading.md'), JSON.stringify(hits));
-      // inline without Grok Build should not force a hit for Grok Build; Cursor in
-      // "Remote clients: Cursor, Windsurf, and Cline." is a listed remote client.
-      assert.ok(
-        hits.some(h => h.file === 'inline.md')
-        || hits.some(h => /Cursor/.test(h.text) && h.file === 'inline.md'),
-        `expected inline remote clients hit: ${JSON.stringify(hits)}`
+      assert.ok(hits.some(h => h.file === 'inline.md'), JSON.stringify(hits));
+      assert.strictEqual(
+        hits.filter(h => h.file === 'ok-inline.md').length,
+        0,
+        JSON.stringify(hits)
       );
+    });
+  });
+
+  check('mcp-transport: long paragraph then list still hits (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      const para = `${'Word '.repeat(40)}End. Second sentence here.`;
+      writeBundle(dir, {
+        'long.md': `## Remote MCP clients\n\n${para}\n\n- Windsurf\n- Grok Build\n`,
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h => h.file === 'long.md');
+      assert.ok(hits.some(h => /Grok Build/.test(h.text)), JSON.stringify(hits));
+    });
+  });
+
+  check('mcp-transport: correct host prose is not a hit (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'n1.md': 'Grok Build is not a remote MCP client. It launches the stdio process locally.\n',
+        'n2.md': 'Unlike remote MCP clients, Grok Build launches stdio locally.\n',
+        'n3.md': 'Remote MCP clients for Grok Build:\n\n- Windsurf\n- Cursor\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h => /^n\d\.md$/.test(h.file));
+      assert.strictEqual(hits.length, 0, JSON.stringify(hits));
     });
   });
 
@@ -247,31 +310,59 @@ function runTests() {
     });
   });
 
-  check('plugin-local-dir catches missing local segment / local-plugins / USERPROFILE', () => {
+  check('plugin-local-dir catches missing local segment / local-plugins / USERPROFILE / drive', () => {
     withTempDir((dir) => {
       seedValidBundle(dir);
       writeBundle(dir, {
         'a.md': 'Install to ~/.cursor/plugins/ecc-cursor now.\n',
         'b.md': 'Bad path ~/.cursor/plugins/local-plugins/ecc-cursor\n',
         'c.md': 'Win %USERPROFILE%\\.cursor\\plugins\\ecc-cursor\n',
+        'd.md': 'Win C:\\Users\\me\\.cursor\\plugins\\ecc-cursor\n',
       });
       const result = runReal(dir);
       const hits = factHits(result, 'plugin-local-dir');
       assert.ok(hits.some(h => h.file === 'a.md'), JSON.stringify(hits));
       assert.ok(hits.some(h => h.file === 'b.md'), JSON.stringify(hits));
       assert.ok(hits.some(h => h.file === 'c.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'd.md'), JSON.stringify(hits));
     });
   });
 
-  check('rules-globs catches flow JSON list', () => {
+  check('plugin-local-dir: do-not / instead-of correct guidance is not a hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'ok.md': 'Do not install to ~/.cursor/plugins/ecc-cursor; use ~/.cursor/plugins/local/ecc-cursor.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'plugin-local-dir').filter(h => h.file === 'ok.md');
+      assert.strictEqual(hits.length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('rules-globs: legal string/array/block are 0 hits; broken shapes hit', () => {
     withTempDir((dir) => {
       seedValidBundle(dir);
       writeBundle(dir, {
         'rules/flow.mdc': '---\ndescription: d\nglobs: ["**/*.js", "**/*.ts"]\nalwaysApply: false\n---\nBody\n',
+        'rules/block.mdc': '---\ndescription: d\nglobs:\n  - "**/*.js"\n  - "**/*.ts"\nalwaysApply: false\n---\nBody\n',
+        'rules/str.mdc': '---\ndescription: d\nglobs: "**/*.ts,**/*.tsx"\nalwaysApply: false\n---\nBody\n',
+        'rules/noglob.mdc': '---\ndescription: d\nalwaysApply: true\n---\nBody\n',
+        'rules/empty.mdc': '---\ndescription: d\nglobs:\nalwaysApply: false\n---\nBody\n',
+        'rules/emptyarr.mdc': '---\ndescription: d\nglobs: []\nalwaysApply: false\n---\nBody\n',
+        'rules/baditem.mdc': '---\ndescription: d\nglobs:\n  - 123\nalwaysApply: false\n---\nBody\n',
+        'rules/outside.mdc': '---\ndescription: d\nalwaysApply: false\n---\n\nglobs: "**/*.ts"\n',
       });
       const result = runReal(dir);
       const hits = factHits(result, 'rules-globs');
-      assert.ok(hits.some(h => h.file === 'rules/flow.mdc'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'rules/flow.mdc').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'rules/block.mdc').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'rules/str.mdc').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'rules/noglob.mdc').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'rules/empty.mdc'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'rules/emptyarr.mdc'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'rules/baditem.mdc'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'rules/outside.mdc'), JSON.stringify(hits));
     });
   });
 
@@ -319,27 +410,40 @@ function runTests() {
 
   check('ReDoS nested quantifiers → FACTS FAIL SUMMARY', () => {
     assert.strictEqual(hasNestedQuantifiers('^(a+)+$'), true);
+    assert.strictEqual(hasReDoSRisk('^(a+)+$'), true);
+    assert.strictEqual(hasReDoSRisk('^(a|a)+$'), true);
+    assert.strictEqual(hasReDoSRisk('(?:home|directory)'), false);
     withTempDir((dir) => {
-      const p = path.join(dir, 'bad.json');
-      fs.writeFileSync(p, JSON.stringify({
-        version: 1,
-        facts: [{
-          id: 'x',
-          statement: 's',
-          source: 't',
-          status: 'verified',
-          mode: 'observe',
-          forbid: [{ pattern: '^(a+)+$', flags: '' }],
-          allow: [],
-        }],
-        classes: [],
-        frozen: [],
-      }));
-      const l = loadFactsRegistry(p);
-      assert.strictEqual(l.ok, false);
-      assert.ok(/SUMMARY/.test(l.summary));
-      assert.ok(/ReDoS/i.test(l.error || l.summary));
+      for (const pattern of ['^(a+)+$', '^(a|a)+$']) {
+        const p = path.join(dir, `bad-${Buffer.from(pattern).toString('hex')}.json`);
+        fs.writeFileSync(p, JSON.stringify({
+          version: 1,
+          facts: [{
+            id: 'x',
+            statement: 's',
+            source: 't',
+            status: 'verified',
+            mode: 'observe',
+            forbid: [{ pattern, flags: '' }],
+            allow: [],
+          }],
+          classes: [],
+          frozen: [],
+        }));
+        const l = loadFactsRegistry(p);
+        assert.strictEqual(l.ok, false, pattern);
+        assert.ok(/SUMMARY/.test(l.summary), pattern);
+        assert.ok(/ReDoS/i.test(l.error || l.summary), pattern);
+      }
     });
+    // Legal registry patterns must load
+    assert.strictEqual(loadFactsRegistry(REGISTRY_PATH).ok, true);
+  });
+
+  check('no-invented-capabilities statement has no invented 1.5s limit', () => {
+    const fact = loaded.registry.facts.find(f => f.id === 'no-invented-capabilities');
+    assert.ok(fact);
+    assert.ok(!/1\.5\s*s/i.test(fact.statement), fact.statement);
   });
 
   check('buildOk false → FAIL сборка не обновила бандл', () => {
@@ -420,6 +524,13 @@ function runTests() {
     });
   });
 
+  check('observer: Flutter widget list Observer is stripped; baseline 23', () => {
+    const flutter = 'State consumer widgets (Builder, Consumer, Observer, Obx, Watch, etc.)';
+    assert.ok(!lineMatchesObserverRatchet(flutter), stripUiObserverPhrases(flutter));
+    const obs = loaded.registry.classes.find(c => c.id === 'observer');
+    assert.strictEqual(obs.baseline, 23);
+  });
+
   check('factsHitsForJson includes file:line', () => {
     withTempDir((dir) => {
       seedValidBundle(dir);
@@ -430,9 +541,11 @@ function runTests() {
     });
   });
 
-  check('normalizePathProse maps USERPROFILE and backslashes', () => {
+  check('normalizePathProse maps USERPROFILE, drive letter, and backslashes', () => {
     const n = normalizePathProse('%USERPROFILE%\\.cursor\\ecc\\session-data\\');
     assert.ok(n.includes('~/.cursor/ecc/session-data'));
+    const d = normalizePathProse('C:\\Users\\me\\.cursor\\plugins\\ecc-cursor');
+    assert.ok(d.includes('~/.cursor/plugins/ecc-cursor'), d);
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

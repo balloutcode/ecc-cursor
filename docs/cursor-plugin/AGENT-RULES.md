@@ -126,6 +126,15 @@ not endless paraphrase coverage.
   with exact `count` like the Claude allowlist). `mode: observe` reports hits
   without failing verify; `mode: block` fails on any hit. New facts start in
   `observe` until two clean reviews promote them.
+- **scope** — `scope: []` (empty array) means the **whole bundle** (same as
+  omitting a restrictive list). Prefer an explicit `["**/*"]` in new facts for
+  readability; empty is kept as “scan everything,” not a validator error, so
+  existing registries stay valid.
+- **rules `globs`** — per the plugins reference, `.mdc` frontmatter `globs` may
+  be a **comma-separated string** or a **string array** (flow `globs: ["a"]` or
+  block `globs:` / `- "a"`). Both are legal; the upstream emitter writes a YAML
+  block list. Facts only flag broken shapes (empty value, `[]`, empty/`non-string`
+  items, `globs` outside frontmatter) — not legal arrays.
 - **classes** — `kind: zero` must stay at 0; `kind: ratchet` must not grow past
   `baseline` (a drop is ok and hints to lower the baseline). Zero classes wrap
   `claude-bundle-scan` helpers (bare plugin root, fences, Claude warnings) plus
