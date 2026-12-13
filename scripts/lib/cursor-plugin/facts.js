@@ -348,6 +348,43 @@ function firstForbidMatchInSubstring(sub, forbidRules) {
   return null;
 }
 
+/** Non-overlapping forbid matches for one rule inside an allow substring. */
+function countNonOverlappingForbidMatches(sub, rule) {
+  const matches = [];
+  if (rule.pattern != null) {
+    let re;
+    try {
+      const flags = (rule.flags || '').includes('g') ? rule.flags : `${rule.flags || ''}g`;
+      re = new RegExp(rule.pattern, flags);
+    } catch (_) {
+      return 0;
+    }
+    let m;
+    while ((m = re.exec(sub)) !== null) {
+      matches.push({ start: m.index, end: m.index + m[0].length });
+      if (m[0].length === 0) break;
+    }
+  } else if (typeof rule.substring === 'string' && rule.substring) {
+    let from = 0;
+    while (from <= sub.length) {
+      const idx = sub.indexOf(rule.substring, from);
+      if (idx < 0) break;
+      matches.push({ start: idx, end: idx + rule.substring.length });
+      from = idx + Math.max(rule.substring.length, 1);
+    }
+  }
+  // Greedy non-overlapping count left-to-right
+  let count = 0;
+  let cursor = 0;
+  for (const m of matches) {
+    if (m.start >= cursor) {
+      count += 1;
+      cursor = m.end;
+    }
+  }
+  return count;
+}
+
 function assertAllowCoversForbid(entry, forbidRules, label) {
   const sub = entry.substring;
   const hit = firstForbidMatchInSubstring(sub, forbidRules);
@@ -361,6 +398,16 @@ function assertAllowCoversForbid(entry, forbidRules, label) {
     throw new Error(
       `${label}: allow не покрывает нарушение: substring needs ≥${ALLOW_EXTRA_CONTEXT_MIN} chars of context outside the forbid match (have ${extra})`
     );
+  }
+  // Reject allows that pack ≥2 non-overlapping forbid matches (MEDIUM 4):
+  // one substring occurrence must not erase two independent violations.
+  for (const rule of forbidRules || []) {
+    const n = countNonOverlappingForbidMatches(sub, rule);
+    if (n >= 2) {
+      throw new Error(
+        `${label}: allow не покрывает нарушение: substring contains ${n} non-overlapping forbid matches (max 1)`
+      );
+    }
   }
 }
 
@@ -606,6 +653,17 @@ async function loadFactsRegistryAsync(registryPath = DEFAULT_REGISTRY_PATH) {
   }
 }
 
+/**
+ * (V) Normalize bundle text once at read: strip BOM, CRLF/CR → LF.
+ * All facts/classes/frontmatter scans use this. Frozen hashing still reads
+ * the raw file field via checkFrozenEntry (unchanged).
+ */
+function normalizeBundleText(raw) {
+  let text = stripBom(String(raw));
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return text;
+}
+
 function readBundleTextMap(bundleRoot) {
   const map = new Map();
   for (const file of walkBundleFiles(bundleRoot)) {
@@ -613,7 +671,7 @@ function readBundleTextMap(bundleRoot) {
     if (rel.includes('__pycache__') || rel.endsWith('.pyc')) continue;
     let text;
     try {
-      text = stripBom(fs.readFileSync(file, 'utf8'));
+      text = normalizeBundleText(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       map.set(rel, { error: err.message, text: null, lines: [] });
       continue;
@@ -621,6 +679,63 @@ function readBundleTextMap(bundleRoot) {
     map.set(rel, { text, lines: text.split(/\n/), error: null });
   }
   return map;
+}
+
+/**
+ * (G) Logical lines for list/paragraph wraps.
+ * - Indented continuation of a list item joins the item (not a new item/heading/blank).
+ * - A line ending with include/includes/clients:/and/, joins the next non-empty line.
+ * Report line numbers use the first physical line of each logical line.
+ */
+function joinLogicalLines(physicalLines) {
+  const out = [];
+  const lines = physicalLines || [];
+  let i = 0;
+  while (i < lines.length) {
+    const startLine = i + 1;
+    let text = String(lines[i]);
+    i += 1;
+
+    // Soft-wrap join: ends with include(s) / clients: / and / ,
+    const joinNext = () => {
+      const t = text.replace(/\s+$/, '');
+      return /(?:\binclude(?:s)?|\bclients?:|\band|,)\s*$/i.test(t);
+    };
+    while (joinNext() && i < lines.length) {
+      // skip blank lines between soft wraps? user said next non-empty
+      while (i < lines.length && !String(lines[i]).trim()) i += 1;
+      if (i >= lines.length) break;
+      text = `${text.replace(/\s+$/, '')} ${String(lines[i]).trim()}`;
+      i += 1;
+    }
+
+    // List item + indented continuations
+    const trimmedStart = text.trim();
+    const isListItem = /^[-*+]\s+/.test(trimmedStart) || /^\d+\.\s+/.test(trimmedStart);
+    if (isListItem) {
+      while (i < lines.length) {
+        const raw = String(lines[i]);
+        const tr = raw.trim();
+        if (!tr) break;
+        if (markdownHeadingLevel(tr) > 0) break;
+        if (/^[-*+]\s+/.test(tr) || /^\d+\.\s+/.test(tr)) break;
+        // Indented continuation (at least one leading space/tab on physical line)
+        if (!/^[ \t]+/.test(raw)) break;
+        text = `${text.replace(/\s+$/, '')} ${tr}`;
+        i += 1;
+        // Soft-wrap may also apply after continuation
+        while (joinNext() && i < lines.length) {
+          while (i < lines.length && !String(lines[i]).trim()) i += 1;
+          if (i >= lines.length) break;
+          text = `${text.replace(/\s+$/, '')} ${String(lines[i]).trim()}`;
+          i += 1;
+        }
+      }
+    }
+
+    out.push({ text, line: startLine });
+  }
+  return out;
 }
 
 function countSubstring(text, substring) {
@@ -702,9 +817,32 @@ function normalizePathProseFold(text) {
   return normalizePathProse(text).toLowerCase();
 }
 
-/** True when text[i] is a sentence ender that is not inside a path/number/abbrev. */
+/** Data-home label shape (shared with scanners): used to keep "label: value" one clause. */
+const DATA_HOME_LABEL_RE =
+  /(?:default\s+)?(?:agent\s+)?data\s+home\b|(?:default\s+)?agent\s+data\s+directory\b/i;
+
+/**
+ * True when text[i] is a clause/sentence ender that is not inside a path,
+ * number, abbrev, drive letter, URL scheme, or data-home "label: value".
+ * (D) extends (A) with colon-as-boundary rules.
+ */
 function isSentenceBoundaryAt(text, i) {
   const ch = text[i];
+  if (ch === ':' ) {
+    // C:\ or C:/
+    if (i > 0 && /[A-Za-z]/.test(text[i - 1])
+      && i + 1 < text.length && (text[i + 1] === '\\' || text[i + 1] === '/')) {
+      return false;
+    }
+    // http: / https:
+    const proto = text.slice(Math.max(0, i - 5), i);
+    if (/https?$/i.test(proto)) return false;
+    // data-home "label: value" stays one clause
+    const lineStart = text.lastIndexOf('\n', i - 1) + 1;
+    const beforeColon = text.slice(lineStart, i).replace(/^\s*#+\s*/, '').replace(/\*\*/g, '');
+    if (DATA_HOME_LABEL_RE.test(beforeColon)) return false;
+    return true;
+  }
   if (ch !== '.' && ch !== ';' && ch !== '!' && ch !== '?') return false;
   const next = i + 1 < text.length ? text[i + 1] : '';
   if (next && !/\s/.test(next)) {
@@ -714,10 +852,6 @@ function isSentenceBoundaryAt(text, i) {
   if (ch === '.') {
     const before = text.slice(Math.max(0, i - 4), i + 1);
     if (/(?:e\.g|i\.e|etc)\.$/i.test(before)) return false;
-    // digit before '.' with optional digits already handled by next-char check
-    if (/\d\.$/.test(text.slice(Math.max(0, i - 1), i + 1))) {
-      // "1." at EOL / before space — treat as boundary only if not "1. " mid-list? OK as boundary.
-    }
   }
   return true;
 }
@@ -725,8 +859,8 @@ function isSentenceBoundaryAt(text, i) {
 const TRAILING_CLAUSE_RE = /,\s*(?:which|that|but|and)\b/gi;
 
 /**
- * (A) Clause bounds for a match: sentence enders (not in paths/e.g./i.e./etc./
- * numbers) and trailing ", which|that|but|and …" tails.
+ * (A)+(D) Clause bounds for a match: sentence/colon enders and trailing
+ * ", which|that|but|and …" tails.
  */
 function clauseBoundsForMatch(text, matchStart, matchEnd) {
   const s = String(text);
@@ -776,9 +910,29 @@ const NEGATION_BEFORE_RE =
   /\b(?:never|unlike|instead\s+of|rather\s+than|do\s+not|does\s+not|did\s+not|don't|doesn't|didn't|is\s+not|are\s+not|isn't|aren't|not)\b/i;
 
 /**
- * (A) Negation extinguishes a match only in the same clause, when it precedes
- * the object or immediately follows as "X is/are not …". Parenthetical /
- * trailing ", which are not …" tails are other clauses and do not extinguish.
+ * Strip vacuous negation phrases (D): "not only", "do not forget/skip/miss",
+ * "does not change (that|the …)", leaving only real negations.
+ */
+function stripVacuousNegationPhrases(before) {
+  let b = String(before);
+  b = b.replace(/\bnot\s+only\b/gi, ' ');
+  b = b.replace(
+    /\b(?:do\s+not|don't|does\s+not|did\s+not)\s+(?:forget|skip|miss)(?:\s+to)?\b/gi,
+    ' '
+  );
+  b = b.replace(
+    /\bdoes\s+not\s+change\b(?:\s+(?:that|the)\b[^.:;!?]*)?/gi,
+    ' '
+  );
+  // "is/are not X but " — the "but Y" object is affirmed; drop the vacuous is-not.
+  b = b.replace(/\b(?:is|are|was|were)\s+not\b[\s\S]*?\bbut\s+$/i, ' ');
+  return b;
+}
+
+/**
+ * (A)+(D) Negation extinguishes a match only in the same clause.
+ * Vacuous forms (not only, do not forget, does not change, is not X but Y)
+ * do not extinguish. Trailing ", which are not …" is another clause.
  */
 function isMatchNegated(text, matchStart, matchLength) {
   const len = matchLength == null ? 0 : matchLength;
@@ -789,11 +943,22 @@ function isMatchNegated(text, matchStart, matchLength) {
   const before = clause.slice(0, localStart);
   const after = clause.slice(localEnd);
 
-  if (NEGATION_BEFORE_RE.test(before)) return true;
-  // "X is not …" / "X are not …" / "X isn't …" immediately after the object
+  // Affirmed Y in "is not X but Y" — match is Y
+  if (/\b(?:is|are|was|were)\s+not\b[\s\S]*?\bbut\s+$/i.test(before)) {
+    return false;
+  }
+
+  const cleaned = stripVacuousNegationPhrases(before);
+  if (NEGATION_BEFORE_RE.test(cleaned)) return true;
+
+  // "X is not only …" after the object does not negate
+  if (/^\s+(?:is|are|was|were)\s+not\s+only\b/i.test(after)) return false;
+  if (/^\s+(?:isn't|aren't)\s+only\b/i.test(after)) return false;
+  // "X is not …" / "X are not …" immediately after the object
   if (/^\s+(?:is|are|was|were)\s+not\b/i.test(after)) return true;
   if (/^\s+(?:isn't|aren't|wasn't|weren't)\b/i.test(after)) return true;
-  // "X not the …" short form right after a path/token
+  // "X not the …" short form (but not "not only")
+  if (/^\s+not\s+only\b/i.test(after)) return false;
   if (/^\s+not\s+(?:the|a|an)\b/i.test(after)) return true;
   return false;
 }
@@ -859,19 +1024,30 @@ function collectAllowSpans(line, fileAllows) {
 
 /**
  * A forbid match is covered when it lies entirely inside an allow substring
- * occurrence. One occurrence may cover multiple overlapping forbid rules on
- * the same line (e.g. "Reload Window" + "Developer: Reload"), but still only
- * counts once toward allow.count. A short allow token cannot cover a match on
- * another line where that full phrase does not appear.
+ * occurrence. Per rule, one occurrence covers the first match and any further
+ * matches that overlap it; a second non-overlapping match of the same rule
+ * inside the same substring stays a hit (MEDIUM 4).
  */
-function coverMatchWithAllow(match, allowSpans, coverCounts) {
+function coverMatchWithAllow(match, allowSpans, coverCounts, ruleKey) {
+  const key = ruleKey || '*';
   for (const span of allowSpans) {
     if (match.index >= span.start && match.index + match.length <= span.end) {
+      if (!span.coveredByRule) span.coveredByRule = new Map();
+      const prev = span.coveredByRule.get(key);
+      if (prev) {
+        const overlaps = match.index < prev.end && (match.index + match.length) > prev.start;
+        if (!overlaps) return null;
+        return span;
+      }
+      span.coveredByRule.set(key, {
+        start: match.index,
+        end: match.index + match.length,
+      });
       if (!span.used) {
         span.used = true;
         if (coverCounts && span.entry) {
-          const key = `${span.entry.file}::${span.entry.substring}`;
-          coverCounts.set(key, (coverCounts.get(key) || 0) + 1);
+          const ck = `${span.entry.file}::${span.entry.substring}`;
+          coverCounts.set(ck, (coverCounts.get(ck) || 0) + 1);
         }
       }
       return span;
@@ -890,13 +1066,14 @@ function ruleMatchesText(rule, text, fileAllows, coverCounts, sharedAllowSpans) 
   if (matches.length === 0) return false;
   const haystack = rule.normalizePaths ? normalizePathProse(text) : text;
   const allowSpans = sharedAllowSpans || collectAllowSpans(haystack, fileAllows);
+  const ruleKey = rule.pattern || rule.substring || '*';
   for (const match of matches) {
     // skipIfNegated defaults to on for path/prose facts; explicit false disables.
     const applyNegation = rule.skipIfNegated !== false;
     if (applyNegation && isMatchNegated(match.hay, match.index, match.length)) {
       continue;
     }
-    if (coverMatchWithAllow(match, allowSpans, coverCounts)) continue;
+    if (coverMatchWithAllow(match, allowSpans, coverCounts, ruleKey)) continue;
     return true;
   }
   return false;
@@ -908,7 +1085,7 @@ function markdownHeadingLevel(line) {
 }
 
 function lineLooksLikeRemoteClientsIntro(line) {
-  const norm = String(line).replace(/`/g, '').trim();
+  const norm = String(line).replace(/`/g, '').replace(/\*\*/g, '').trim();
   return /\bremote(?:\s+MCP)?\s+clients?\b/i.test(norm);
 }
 
@@ -988,27 +1165,42 @@ function parseCommaClientList(textAfterColon) {
   return out;
 }
 
-/**
- * After a "remote (MCP) clients" intro/heading, read the whole section until the
- * next heading of the same or higher level (or REMOTE_CLIENTS_SECTION_MAX_LINES).
- * Only list items, table cells, and comma enumerations after "remote clients:" /
- * "remote clients include" count as clients.
- */
-function scanRemoteClientsBlock(lines, startIndex, window) {
-  const hits = [];
-  const intro = lines[startIndex] || '';
-  const introNorm = intro.replace(/`/g, '');
-  if (!lineLooksLikeRemoteClientsIntro(introNorm)) return hits;
+function nearestHeadingLevelAbove(lines, index) {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const lvl = markdownHeadingLevel(String(lines[i] || ''));
+    if (lvl > 0) return lvl;
+  }
+  return 0;
+}
 
-  // Local/stdio or denying intros are not remote-client listings.
+/**
+ * After a "remote (MCP) clients" intro/heading (or bold intro), read the section.
+ * Uses (G) logical lines. Bold intro (introLevel 0) does not end on deeper
+ * headings; ends on heading ≤ nearest heading above, blank+non-list paragraph,
+ * or REMOTE_CLIENTS_SECTION_MAX_LINES.
+ */
+function scanRemoteClientsBlock(physicalLines, startIndex, window) {
+  const hits = [];
+  const lines = physicalLines || [];
+  const introPhys = lines[startIndex] || '';
+  // Build logical view of the whole file, find logical entry for startIndex
+  const logical = joinLogicalLines(lines);
+  const logStart = logical.findIndex((L) => L.line === startIndex + 1);
+  if (logStart < 0) return hits;
+
+  const intro = logical[logStart].text;
+  const introNorm = intro.replace(/`/g, '').replace(/\*\*/g, '');
+  if (!lineLooksLikeRemoteClientsIntro(introNorm)) return hits;
   if (sectionIntroIsNonRemoteClients(introNorm)) return hits;
 
-  const introLevel = markdownHeadingLevel(intro) || 0;
+  const introLevel = markdownHeadingLevel(introPhys.trim()) || 0;
+  const ceilingLevel = introLevel > 0
+    ? introLevel
+    : nearestHeadingLevelAbove(lines, startIndex);
   const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
-  const end = Math.min(lines.length, startIndex + 1 + maxLines);
+  const maxPhys = startIndex + 1 + maxLines;
 
-  // Inline enumeration: "Remote clients: A, B" or "Remote MCP clients include A, B"
-  // (colon optional after include). Not "Remote MCP clients for Grok Build:".
+  // Inline enumeration on the (possibly soft-wrapped) intro
   if (!/\bclients?\s+for\b/i.test(introNorm)) {
     const inlineEnum = introNorm.match(
       /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
@@ -1016,7 +1208,7 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
     if (inlineEnum) {
       for (const token of parseCommaClientList(inlineEnum[1])) {
         hits.push({
-          line: startIndex + 1,
+          line: logical[logStart].line,
           text: intro.trim().slice(0, 200),
           client: token,
         });
@@ -1025,29 +1217,50 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
   }
 
   let tableHeaders = null;
+  let blankSeen = false;
 
-  for (let i = startIndex + 1; i < end; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+  for (let li = logStart + 1; li < logical.length; li += 1) {
+    const { text, line: reportLine } = logical[li];
+    if (reportLine > maxPhys) break;
+    const trimmed = text.trim();
+    if (!trimmed) {
+      blankSeen = true;
+      continue;
+    }
 
     const lvl = markdownHeadingLevel(trimmed);
     if (lvl > 0) {
-      if (!introLevel || lvl <= introLevel) break;
-      // Deeper heading: still inside section; continue scanning lists under it
-      // Local/stdio sub-headings are not remote client lists.
-      if (sectionIntroIsNonRemoteClients(trimmed.replace(/`/g, ''))) break;
+      // Bold intro (introLevel 0): break only on heading ≤ ceiling above intro
+      if (introLevel === 0) {
+        if (ceilingLevel > 0 && lvl <= ceilingLevel) break;
+        if (ceilingLevel === 0 && lvl <= 2) break; // no parent heading: stop at ##+
+        // deeper than ceiling: stay in section
+      } else if (lvl <= introLevel) {
+        break;
+      }
+      if (sectionIntroIsNonRemoteClients(trimmed.replace(/`/g, '').replace(/\*\*/g, ''))) {
+        break;
+      }
+      blankSeen = false;
+      continue;
     }
 
     const isList = /^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
-    const isTable = /^\|/.test(trimmed) && !/^\|\s*-+/.test(trimmed);
+    const isTable = trimmed.includes('|') && !isGfmTableSeparator(trimmed)
+      && /^\|/.test(trimmed);
+
+    // Blank then a non-list/non-table paragraph ends a bold-intro section
+    if (blankSeen && introLevel === 0 && !isList && !isTable) {
+      break;
+    }
+    blankSeen = false;
 
     if (isList) {
       const item = trimmed.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '');
       for (const token of extractListedClientTokens(item)) {
         hits.push({
-          line: i + 1,
-          text: line.trim().slice(0, 200),
+          line: reportLine,
+          text: text.trim().slice(0, 200),
           client: token,
         });
       }
@@ -1056,11 +1269,13 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
 
     if (isTable) {
       const cells = trimmed.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
-      const nextTrim = i + 1 < end ? String(lines[i + 1]).trim() : '';
-      if (/^\|\s*-+/.test(nextTrim)) {
+      const nextLog = li + 1 < logical.length ? logical[li + 1].text.trim() : '';
+      if (isGfmTableSeparator(nextLog)) {
         tableHeaders = cells;
         continue;
       }
+      // Current row might itself be a separator mistakenly — skip
+      if (isGfmTableSeparator(trimmed)) continue;
       cells.forEach((cell, idx) => {
         if (tableHeaders) {
           const header = tableHeaders[idx] || '';
@@ -1068,17 +1283,14 @@ function scanRemoteClientsBlock(lines, startIndex, window) {
         }
         for (const token of extractListedClientTokens(cell)) {
           hits.push({
-            line: i + 1,
-            text: line.trim().slice(0, 200),
+            line: reportLine,
+            text: text.trim().slice(0, 200),
             client: token,
           });
         }
       });
       continue;
     }
-
-    // Non-list prose in the section: never treat as a client listing
-    // (covers long paragraphs between heading and the list).
   }
 
   return hits;
@@ -1120,20 +1332,28 @@ function valueClaimsSessionDataAsHome(raw) {
   return true;
 }
 
-// Labels: "(default )? (agent )? data home" OR "agent data directory".
-// "session data directory/folder" is NOT a data-home label.
-const DATA_HOME_LABEL_RE =
-  /(?:default\s+)?(?:agent\s+)?data\s+home\b|(?:default\s+)?agent\s+data\s+directory\b/i;
-
 /** Label at line start: optional The/Default/Agent + data home, or Agent data directory. */
 const DATA_HOME_LABEL_COLON_RE =
   /^(?:\*\*)?(?:The\s+)?(?:Default\s+)?(?:Agent\s+)?data\s+home(?:\*\*)?\s*:\s*(.*)$|^(?:\*\*)?(?:The\s+)?(?:Default\s+)?Agent\s+data\s+directory(?:\*\*)?\s*:\s*(.*)$/i;
 
+// No (?! not) — "is not X but Y" / "is not only Y" handled via extractIsFormValue + (D).
 const DATA_HOME_IS_RE =
-  /(?:default\s+)?(?:agent\s+)?data\s+home\s+is(?!\s+not\b)\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s+is(?!\s+not\b)\s*(.*)$/i;
+  /(?:default\s+)?(?:agent\s+)?data\s+home\s+is\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s+is\s*(.*)$/i;
 
 const DATA_HOME_EQ_RE =
   /(?:default\s+)?(?:agent\s+)?data\s+home\s*=\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s*=\s*(.*)$/i;
+
+/**
+ * Resolve "is …" value under (D): "not only Y" → Y; "not X but Y" → Y; else raw.
+ */
+function extractIsFormValue(raw) {
+  let v = String(raw || '').trim();
+  let m = v.match(/^not\s+only\s+(.+)$/i);
+  if (m) return m[1].trim();
+  m = v.match(/^not\s+(.+?)\s+but(?:\s+also)?\s+(.+)$/i);
+  if (m) return m[2].trim();
+  return v;
+}
 
 function nextNonEmptyNormalized(lines, fromIndex) {
   let j = fromIndex;
@@ -1145,22 +1365,29 @@ function nextNonEmptyNormalized(lines, fromIndex) {
 /**
  * Label → value forms: table cell, heading (+ colon tail or next line),
  * "label:" (value on this or next non-empty line), and "… is|/|= …".
+ * Operates on (G) logical lines; reported line = first physical line.
  */
-function scanDataHomeMisclaims(lines) {
+function scanDataHomeMisclaims(physicalLines) {
   const hits = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const norm = normalizePathProse(lines[i]);
+  const logical = joinLogicalLines(physicalLines);
+  // Map logical index → next physical lines for "next non-empty" lookups
+  const phys = physicalLines || [];
+
+  for (let li = 0; li < logical.length; li += 1) {
+    const { text: logText, line: reportLine } = logical[li];
+    const norm = normalizePathProse(logText);
     const trimmed = norm.trim();
+    // Physical index of this logical line's start (0-based)
+    const physIndex = reportLine - 1;
 
     // Table: | Default agent data home | `~/.cursor/ecc/session-data/` |
-    if (/^\|/.test(trimmed) && !/^\|\s*-+/.test(trimmed)) {
+    if (/^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
       const cells = trimmed.split('|').map((c) => c.trim()).filter((c, idx, arr) => {
-        // split yields leading/trailing empties
         return !(idx === 0 && c === '') && !(idx === arr.length - 1 && c === '');
       });
       for (let c = 0; c + 1 < cells.length; c += 1) {
         if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
-          hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-table' });
+          hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-table' });
         }
       }
     }
@@ -1170,16 +1397,16 @@ function scanDataHomeMisclaims(lines) {
       const colonTail = trimmed.match(/:\s*(.+)$/);
       if (colonTail && valueClaimsSessionDataAsHome(colonTail[1])) {
         hits.push({
-          line: i + 1,
-          text: lines[i].trim().slice(0, 200),
+          line: reportLine,
+          text: logText.trim().slice(0, 200),
           rule: 'data-home-heading',
         });
       } else {
-        const next = nextNonEmptyNormalized(lines, i + 1);
+        const next = nextNonEmptyNormalized(phys, physIndex + 1);
         if (next.value && valueClaimsSessionDataAsHome(next.value)) {
           hits.push({
-            line: i + 1,
-            text: lines[i].trim().slice(0, 200),
+            line: reportLine,
+            text: logText.trim().slice(0, 200),
             rule: 'data-home-heading',
           });
         }
@@ -1191,21 +1418,21 @@ function scanDataHomeMisclaims(lines) {
     if (labelColon && markdownHeadingLevel(trimmed) === 0) {
       let val = (labelColon[1] || labelColon[2] || '').trim();
       if (!val) {
-        val = nextNonEmptyNormalized(lines, i + 1).value;
+        val = nextNonEmptyNormalized(phys, physIndex + 1).value;
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-label' });
+        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-label' });
       }
     }
 
     const isForm = trimmed.match(DATA_HOME_IS_RE);
     if (isForm) {
-      let val = (isForm[1] || isForm[2] || '').trim();
+      let val = extractIsFormValue(isForm[1] || isForm[2] || '');
       if (!val) {
-        val = nextNonEmptyNormalized(lines, i + 1).value;
+        val = extractIsFormValue(nextNonEmptyNormalized(phys, physIndex + 1).value);
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-is' });
+        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-is' });
       }
     }
 
@@ -1213,14 +1440,19 @@ function scanDataHomeMisclaims(lines) {
     if (eqForm) {
       let val = (eqForm[1] || eqForm[2] || '').trim();
       if (!val) {
-        val = nextNonEmptyNormalized(lines, i + 1).value;
+        val = nextNonEmptyNormalized(phys, physIndex + 1).value;
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: i + 1, text: lines[i].trim().slice(0, 200), rule: 'data-home-eq' });
+        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-eq' });
       }
     }
   }
   return hits;
+}
+
+/** GFM table separator: | --- |, | :--- |, |:---|, |:---:|, optional outer pipes. */
+function isGfmTableSeparator(line) {
+  return /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(String(line).trim());
 }
 
 /**
@@ -1376,33 +1608,21 @@ function scanFactHits(fact, textByRel) {
     }
 
     lines.forEach((line, index) => {
-      // data-home / rules-globs / mcp-transport use dedicated scanners above;
-      // still run forbid regexes except when the fact opts into scanner-only.
+      // Dedicated scanners / frontmatter-only facts skip body-line forbid passes.
       if (fact.id === 'rules-globs') return;
       if (fact.id === 'data-home') return;
       if (fact.id === 'mcp-transport') return;
-
-      // Frontmatter forbid lines: strip YAML comments before matching values.
-      let scanLine = line;
-      if (fact.id === 'subagent-frontmatter') {
-        scanLine = line.replace(/\s+#.*$/, '');
-      }
+      if (fact.id === 'subagent-frontmatter') return;
 
       // One allow occurrence covers at most one forbid match across rules on this line.
       let lineAllowSpans = null;
       for (const rule of fact.forbidCompiled || []) {
         const window = rule.window != null ? rule.window : 0;
-        let text = scanLine;
+        let text = line;
         if (window > 0 || rule.kind === 'block') {
-          const slice = [scanLine];
+          const slice = [line];
           for (let w = 1; w <= (window || 6); w += 1) {
-            if (index + w < lines.length) {
-              let extra = lines[index + w];
-              if (fact.id === 'subagent-frontmatter') {
-                extra = extra.replace(/\s+#.*$/, '');
-              }
-              slice.push(extra);
-            }
+            if (index + w < lines.length) slice.push(lines[index + w]);
           }
           text = slice.join('\n');
         }
@@ -1420,10 +1640,9 @@ function scanFactHits(fact, textByRel) {
       }
     });
 
-    // Extra: unknown agent frontmatter keys for subagent-frontmatter
+    // subagent-frontmatter: only inside YAML frontmatter (not body code fences)
     if (fact.id === 'subagent-frontmatter' && /\.md$/i.test(rel)) {
-      const fmHits = scanUnknownAgentFrontmatterKeys(file.text, rel);
-      for (const h of fmHits) hits.push(h);
+      for (const h of scanSubagentFrontmatter(file.text, rel)) hits.push(h);
     }
   }
 
@@ -1481,7 +1700,7 @@ function scanFactHits(fact, textByRel) {
 
 function scanUnknownAgentFrontmatterKeys(text, rel) {
   const hits = [];
-  const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const m = String(text).match(/^---\n([\s\S]*?)\n---/);
   if (!m) return hits;
   const body = m[1];
   const keyRe = /^([A-Za-z0-9_-]+)\s*:/gm;
@@ -1496,6 +1715,91 @@ function scanUnknownAgentFrontmatterKeys(text, rel) {
         line: lineOffset + 1,
         text: `${key}: (disallowed agent frontmatter key)`,
         rule: 'unknown-frontmatter-key',
+      });
+    }
+  }
+  return hits;
+}
+
+/**
+ * Resolve a YAML scalar for model: flow, quoted, block (|/>/-), or next indented line.
+ * Strips trailing # comments. Returns { value, lineOffset } (1-based within FM body).
+ */
+function resolveFrontmatterModelValue(fmBody) {
+  const lines = String(fmBody).split(/\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const noComment = raw.replace(/\s+#.*$/, '');
+    const flow = noComment.match(/^model:\s*(.*)$/);
+    if (!flow) continue;
+    let rest = (flow[1] || '').trim();
+    // Block indicators | > |+ |- >+ >-
+    if (/^[|>][+-]?\s*$/.test(rest) || rest === '') {
+      // Look at following indented line(s)
+      let j = i + 1;
+      while (j < lines.length) {
+        const L = lines[j];
+        if (!L.trim()) {
+          j += 1;
+          continue;
+        }
+        if (/^[ \t]+/.test(L)) {
+          const val = L.replace(/\s+#.*$/, '').trim();
+          return { value: val, lineOffset: i + 1 };
+        }
+        break;
+      }
+      return { value: '', lineOffset: i + 1 };
+    }
+    // Strip quotes
+    const q = rest.match(/^(['"])(.*)\1\s*$/);
+    if (q) return { value: q[2], lineOffset: i + 1 };
+    return { value: rest, lineOffset: i + 1 };
+  }
+  return null;
+}
+
+/**
+ * subagent-frontmatter scanner: only inside the opening YAML frontmatter.
+ * Body occurrences of tools:/model: (e.g. code fences) are ignored.
+ */
+function scanSubagentFrontmatter(text, rel) {
+  const hits = [];
+  // text already CRLF-normalized via readBundleTextMap
+  const m = String(text).match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return hits;
+  const body = m[1];
+
+  // Unknown keys
+  for (const h of scanUnknownAgentFrontmatterKeys(text, rel)) hits.push(h);
+
+  // Forbidden keys tools / color / permissionMode inside FM
+  const forbiddenKeys = ['tools', 'color', 'permissionMode'];
+  const keyRe = /^([A-Za-z0-9_-]+)\s*:/gm;
+  let match;
+  while ((match = keyRe.exec(body)) !== null) {
+    const key = match[1];
+    if (forbiddenKeys.includes(key)) {
+      const lineOffset = body.slice(0, match.index).split(/\n/).length;
+      hits.push({
+        file: rel,
+        line: lineOffset + 1,
+        text: `${key}:`,
+        rule: `^${key}:\\s*`,
+      });
+    }
+  }
+
+  // model value (flow / block / quoted); inherit (any quotes) is legal
+  const model = resolveFrontmatterModelValue(body);
+  if (model) {
+    const v = String(model.value || '').trim();
+    if (v && !/^['"]?inherit['"]?$/i.test(v) && v.toLowerCase() !== 'inherit') {
+      hits.push({
+        file: rel,
+        line: model.lineOffset + 1,
+        text: `model: ${v}`.slice(0, 200),
+        rule: 'model-non-inherit',
       });
     }
   }
@@ -2035,6 +2339,8 @@ module.exports = {
   probeRegexReDoS,
   normalizePathProse,
   normalizePathProseFold,
+  normalizeBundleText,
+  joinLogicalLines,
   checkAllowCounts,
   checkFrozenEntry,
   sha256Hex,
@@ -2046,10 +2352,13 @@ module.exports = {
   scanDataHomeMisclaims,
   scanBrokenRulesGlobs,
   scanUnknownAgentFrontmatterKeys,
+  scanSubagentFrontmatter,
   isNegatedPathContext,
   isMatchNegated,
   clauseBoundsForMatch,
   isSentenceBoundaryAt,
+  isGfmTableSeparator,
+  extractIsFormValue,
   ALLOW_EXTRA_CONTEXT_MIN,
   stripBom,
   failSummary,

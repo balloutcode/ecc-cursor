@@ -92,13 +92,13 @@
         },
         {
           "pattern": "plugins/local-dev\\b",
-          "flags": "",
+          "flags": "i",
           "normalizePaths": true,
           "skipIfNegated": true
         },
         {
           "pattern": "~/.cursor/plugin/local\\b",
-          "flags": "",
+          "flags": "i",
           "normalizePaths": true,
           "skipIfNegated": true
         }
@@ -156,7 +156,7 @@
       "mode": "observe",
       "forbid": [
         {
-          "pattern": "(?<![Ww]hen the )hooks? (?:are|is)(?!\\s+not\\b)(?:\\s+already)?\\s+(?:active|enabled|working|live)\\b",
+          "pattern": "(?<![Ww]hen the )hooks? (?:are|is)(?:\\s+not\\s+only)?(?!\\s+not\\b)(?:\\s+already)?\\s+(?:active|enabled|working|live)\\b",
           "flags": "i"
         },
         {

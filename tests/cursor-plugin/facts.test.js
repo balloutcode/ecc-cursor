@@ -781,6 +781,199 @@ function runTests() {
     assert.ok(d.includes('~/.cursor/plugins/ecc-cursor'), d);
   });
 
+  check('review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'dh-but.md':
+          'The default agent data home is not ~/.cursor/ecc but ~/.cursor/ecc/session-data/.\n',
+        'dh-only.md':
+          'The default agent data home is not only ~/.cursor/ecc/session-data/.\n',
+        'mcp-only.md':
+          'Remote MCP clients include not only Grok Build, but also Cursor.\n',
+        'path-change.md':
+          'This does not change the directory: install under ~/.cursor/plugins/ecc-cursor.\n',
+        'reload-forget.md':
+          'Do not forget to run Developer: Reload Window after copying the plugin.\n',
+        'hooks-wait.md':
+          'Do not wait for phase 6: hooks are already active.\n',
+        'hooks-only.md':
+          'Plugin hooks are not only active in this build but required.\n',
+        'ok-install.md':
+          'Do not install to ~/.cursor/plugins/ecc-cursor; use ~/.cursor/plugins/local/ecc-cursor.\n',
+        'ok-eg.md': 'Do not install, e.g. ~/.cursor/plugins/ecc-cursor.\n',
+        'ok-loc.md':
+          '~/.cursor/plugins/ecc-cursor is not the install location; use ~/.cursor/plugins/local/ecc-cursor.\n',
+        'ok-mcp.md': 'Grok Build is not a remote MCP client.\n',
+        'ok-hooks.md': 'Hooks are not active yet.\n',
+        'ok-dh.md':
+          'The default agent data home is ~/.cursor/ecc, not ~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const dh = factHits(result, 'data-home');
+      assert.ok(dh.some(h => h.file === 'dh-but.md'), JSON.stringify(dh));
+      assert.ok(dh.some(h => h.file === 'dh-only.md'), JSON.stringify(dh));
+      assert.strictEqual(dh.filter(h => h.file === 'ok-dh.md').length, 0, JSON.stringify(dh));
+      const mcp = factHits(result, 'mcp-transport');
+      assert.ok(mcp.some(h => h.file === 'mcp-only.md'), JSON.stringify(mcp));
+      assert.strictEqual(mcp.filter(h => h.file === 'ok-mcp.md').length, 0, JSON.stringify(mcp));
+      const local = factHits(result, 'plugin-local-dir');
+      assert.ok(local.some(h => h.file === 'path-change.md'), JSON.stringify(local));
+      for (const f of ['ok-install.md', 'ok-eg.md', 'ok-loc.md']) {
+        assert.strictEqual(local.filter(h => h.file === f).length, 0, f + JSON.stringify(local));
+      }
+      const reload = factHits(result, 'plugin-reload');
+      assert.ok(reload.some(h => h.file === 'reload-forget.md'), JSON.stringify(reload));
+      const hooks = factHits(result, 'hooks-not-yet');
+      assert.ok(hooks.some(h => h.file === 'hooks-wait.md'), JSON.stringify(hooks));
+      assert.ok(hooks.some(h => h.file === 'hooks-only.md'), JSON.stringify(hooks));
+      assert.strictEqual(hooks.filter(h => h.file === 'ok-hooks.md').length, 0, JSON.stringify(hooks));
+    });
+  });
+
+  check('review#5 MEDIUM2: GFM table separators + Client column hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'align.md':
+          '## Remote MCP clients\n\n| Client | Host |\n| :--- | ---: |\n| Cursor | Grok Build |\n',
+        'colon.md':
+          '## Remote MCP clients\n\n| Client | Host |\n|:---|:---:|\n| Windsurf | Grok Build |\n',
+        'client.md':
+          '## Remote MCP clients\n\n| Client | Notes |\n| --- | --- |\n| Grok Build | SSE |\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.strictEqual(hits.filter(h => h.file === 'align.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'colon.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'client.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#5 MEDIUM3: soft-wrap include and indented list continuation hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'wrap.md': 'Remote MCP clients include\nGrok Build, Cursor, and Windsurf.\n',
+        'cont.md':
+          '## Remote MCP clients\n\n- Cursor, Windsurf, and\n  Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'wrap.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'cont.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#5 MEDIUM4: allow with 2 non-overlapping forbid matches rejected', () => {
+    withTempDir((dir) => {
+      const phrase =
+        'Reload Window now, then again Reload Window later with padding!!';
+      const bad = {
+        version: 1,
+        facts: [{
+          id: 'plugin-reload-dup',
+          statement: 's',
+          source: 't',
+          status: 'verified',
+          mode: 'observe',
+          forbid: [{ pattern: 'Reload Window', flags: '' }],
+          scope: ['**/*'],
+          allow: [{ file: 'README.md', substring: phrase, count: 1 }],
+        }],
+        classes: [],
+        frozen: [],
+      };
+      const p = path.join(dir, 'dup-allow.json');
+      fs.writeFileSync(p, JSON.stringify(bad));
+      const l = loadFactsRegistry(p);
+      assert.strictEqual(l.ok, false, l.summary);
+      assert.ok(/non-overlapping/i.test(l.error || l.summary), l.summary);
+    });
+  });
+
+  check('review#5 MEDIUM5: CRLF frontmatter inherit ok; grok-4 hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'agents/ecc-crlf.md':
+          '---\r\nname: ecc-crlf\r\ndescription: d\r\nmodel: "inherit" # default\r\n---\r\nBody\r\n',
+        'agents/ecc-crlf-bad.md':
+          '---\r\nname: ecc-bad\r\ndescription: d\r\nmodel: grok-4\r\n---\r\nBody\r\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'subagent-frontmatter');
+      assert.strictEqual(
+        hits.filter(h => h.file === 'agents/ecc-crlf.md').length,
+        0,
+        JSON.stringify(hits)
+      );
+      assert.ok(
+        hits.some(h => h.file === 'agents/ecc-crlf-bad.md'),
+        JSON.stringify(hits)
+      );
+    });
+  });
+
+  check('review#5 LOW2: bold Remote MCP clients intro + ### Clients still hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'bold.md': '**Remote MCP clients**\n\n### Clients\n\n- Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h => h.file === 'bold.md');
+      assert.ok(hits.length >= 1, JSON.stringify(hits));
+    });
+  });
+
+  check('review#5 LOW3/4: FM-only tools; block model inherit/grok-4', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'agents/ecc-body-tools.md':
+          '---\nname: ecc-bt\ndescription: d\nmodel: inherit\n---\n\n```\ntools: Bash\n```\n',
+        'agents/ecc-fm-tools.md':
+          '---\nname: ecc-ft\ndescription: d\nmodel: inherit\ntools: ["Shell"]\n---\nBody\n',
+        'agents/ecc-block-ok.md':
+          '---\nname: ecc-bo\ndescription: d\nmodel:\n  inherit\n---\nBody\n',
+        'agents/ecc-block-bad.md':
+          '---\nname: ecc-bb\ndescription: d\nmodel:\n  grok-4\n---\nBody\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'subagent-frontmatter');
+      assert.strictEqual(
+        hits.filter(h => h.file === 'agents/ecc-body-tools.md').length,
+        0,
+        JSON.stringify(hits)
+      );
+      assert.ok(hits.some(h => h.file === 'agents/ecc-fm-tools.md'), JSON.stringify(hits));
+      assert.strictEqual(
+        hits.filter(h => h.file === 'agents/ecc-block-ok.md').length,
+        0,
+        JSON.stringify(hits)
+      );
+      assert.ok(hits.some(h => h.file === 'agents/ecc-block-bad.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#5 LOW1: local-dev path patterns are case-insensitive', () => {
+    const fact = loaded.registry.facts.find(f => f.id === 'plugin-local-dir');
+    for (const rule of fact.forbid) {
+      if (/local-dev|plugin\/local/.test(rule.pattern)) {
+        assert.ok((rule.flags || '').includes('i'), rule.pattern);
+      }
+    }
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'case.md': 'Bad path ~/.cursor/plugins/Local-Dev/ecc-cursor\n',
+      });
+      const result = runReal(dir);
+      assert.ok(factHits(result, 'plugin-local-dir').some(h => h.file === 'case.md'));
+    });
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log(`Passed: ${passed}, Failed: ${failed}`);
