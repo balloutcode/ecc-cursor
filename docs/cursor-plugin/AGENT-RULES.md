@@ -165,6 +165,10 @@ A review **finding** is only:
 4. **Wrong fact `statement` / `source`** in the registry;
 5. **Branch-rule violation** (five trees, install-local, no PR/merge, etc.).
 
+For **harness code and tests** (`scripts/cursor-plugin/`, `scripts/lib/cursor-plugin/`,
+`tests/cursor-plugin/`), use the same **1–5** list: **3** includes a missing
+regression test or corpus `line` case for the reported behavior.
+
 **Not a finding:** a new paraphrase outside the corpus. The reviewer lists it
 under **“corpus proposals”** (does not block merge). A later fix may add it to
 the corpus **by owner decision**.

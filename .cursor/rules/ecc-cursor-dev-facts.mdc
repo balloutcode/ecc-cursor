@@ -7,10 +7,10 @@ alwaysApply: false
 # Facts engine edits (cursor-plugin)
 
 The **corpus** (`tests/cursor-plugin/fixtures/facts-corpus/`) is the shape
-source of truth. A review finding is only categories **a–d** from
-[AGENT-RULES.md](docs/cursor-plugin/AGENT-RULES.md) § Fact-check boundaries
+source of truth. A review finding is only items **1–5** in
+[AGENT-RULES.md](../../docs/cursor-plugin/AGENT-RULES.md) § Fact-check boundaries
 (engine bug, false positive, missed `bad/` case, wrong registry `statement`/`source`,
-or branch-rule violation). Paraphrases outside the corpus are **not** findings —
+branch-rule violation). Paraphrases outside the corpus are **not** findings —
 list them as corpus proposals.
 
 ## Workflow

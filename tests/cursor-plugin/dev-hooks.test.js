@@ -38,13 +38,24 @@ function test(name, fn) {
   }
 }
 
-function runHook(cwd, stdin = '') {
-  return spawnSync(process.execPath, [HOOK], {
-    cwd,
-    input: stdin,
+function git(repo, ...args) {
+  const result = spawnSync('git', args, {
+    cwd: repo,
     encoding: 'utf8',
     env: envWithoutGitConfigOverrides(),
   });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')}: ${result.stderr || result.stdout}`);
+  }
+  return result;
+}
+
+function initTempRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-hook-git-'));
+  git(dir, 'init', '-q');
+  git(dir, 'config', 'user.email', 'ecc-hook@test.local');
+  git(dir, 'config', 'user.name', 'ecc-hook');
+  return dir;
 }
 
 function clearHookState(repoRoot) {
@@ -53,6 +64,52 @@ function clearHookState(repoRoot) {
   } catch {
     /* ignore */
   }
+}
+
+function runHookCli(repoRoot, envExtra = {}, stdin = '', clearState = true) {
+  if (clearState) clearHookState(repoRoot);
+  return spawnSync(process.execPath, [HOOK], {
+    cwd: repoRoot,
+    input: stdin,
+    encoding: 'utf8',
+    env: { ...envWithoutGitConfigOverrides(), ...envExtra },
+  });
+}
+
+function hookStdout(repoRoot, envExtra) {
+  return runHookCli(repoRoot, envExtra).stdout.trim();
+}
+
+function withTempRepo(fn) {
+  const dir = initTempRepo();
+  try {
+    return fn(dir);
+  } finally {
+    clearHookState(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function installSlowGitWrapper(binDir, delayMs) {
+  const which = spawnSync('which', ['git'], { encoding: 'utf8' });
+  const realGit = (which.stdout || 'git').trim() || 'git';
+  const wrapper = path.join(binDir, 'git');
+  const body = `#!/usr/bin/env node
+'use strict';
+const { spawnSync } = require('child_process');
+const args = process.argv.slice(2);
+let i = 0;
+while (i < args.length && args[i] === '-c') i += 2;
+const rest = args.slice(i);
+if (rest[0] === 'status') {
+  const end = Date.now() + ${delayMs};
+  while (Date.now() < end) { /* spin */ }
+}
+const r = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' });
+process.exit(r.status == null ? 1 : r.status);
+`;
+  fs.writeFileSync(wrapper, body);
+  fs.chmodSync(wrapper, 0o755);
 }
 
 function runTests() {
@@ -75,6 +132,12 @@ function runTests() {
     assert.ok(msg && /yarn\.lock/.test(msg));
   });
 
+  check('buildHookMessage: root package.json warning text', () => {
+    const msg = buildHookMessage(['package.json'], scope);
+    assert.ok(msg && /Root package\.json is dirty/.test(msg));
+    assert.ok(/upstream edits are banned/.test(msg));
+  });
+
   check('buildHookMessage: out-of-scope upstream path', () => {
     const msg = buildHookMessage(['README.md'], scope);
     assert.ok(msg && /Out-of-scope/.test(msg));
@@ -86,48 +149,91 @@ function runTests() {
     assert.strictEqual(msg, null);
   });
 
-  check('CLI: clean tree → empty stdout', () => {
-    clearHookState(REPO_ROOT);
-    const result = runHook(REPO_ROOT);
-    assert.strictEqual(result.status, 0, result.stderr);
-    assert.strictEqual(result.stdout.trim(), '');
+  check('buildHookMessage: tmp/ path is not skipped', () => {
+    const msg = buildHookMessage(['tmp/secret.txt'], scope);
+    assert.ok(msg && /tmp\/secret\.txt/.test(msg));
   });
 
-  check('CLI: out-of-scope file → JSON additionalContext', () => {
-    const outside = path.join(REPO_ROOT, 'ecc-dev-hook-fixture-upstream.txt');
-    clearHookState(REPO_ROOT);
-    try {
-      fs.writeFileSync(outside, 'x\n');
-      const first = runHook(REPO_ROOT);
-      assert.strictEqual(first.status, 0, first.stderr);
-      assert.ok(first.stdout.includes('hookSpecificOutput'), first.stdout);
-      assert.ok(first.stdout.includes('additionalContext'), first.stdout);
-      assert.ok(first.stdout.includes('ecc-dev-hook-fixture-upstream.txt'), first.stdout);
-    } finally {
-      fs.rmSync(outside, { force: true });
-      clearHookState(REPO_ROOT);
-    }
+  check('buildHookMessage: rename source out-of-scope is reported', () => {
+    const msg = buildHookMessage(
+      ['docs/cursor-plugin/SKILL.md', 'skills/tdd/SKILL.md'],
+      scope
+    );
+    assert.ok(msg && /skills\/tdd\/SKILL\.md/.test(msg));
   });
 
-  check('CLI: repeat warning suppressed', () => {
-    const outside = path.join(REPO_ROOT, 'ecc-dev-hook-repeat.txt');
-    clearHookState(REPO_ROOT);
-    try {
-      fs.writeFileSync(outside, 'x\n');
-      const first = runHook(REPO_ROOT);
-      assert.ok(first.stdout.length > 0, 'expected first message');
-      const second = runHook(REPO_ROOT);
+  check('CLI temp repo: clean tree → empty stdout', () => {
+    withTempRepo(dir => {
+      git(dir, 'commit', '--allow-empty', '-m', 'init');
+      const out = hookStdout(dir);
+      assert.strictEqual(out, '');
+    });
+  });
+
+  check('CLI temp repo: README dirty → warn; clean → silent; dirty again → warn', () => {
+    withTempRepo(dir => {
+      git(dir, 'commit', '--allow-empty', '-m', 'init');
+      fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
+      const first = hookStdout(dir);
+      assert.ok(first.includes('README.md'), first);
+      fs.rmSync(path.join(dir, 'README.md'));
+      const silent = hookStdout(dir);
+      assert.strictEqual(silent, '');
+      fs.writeFileSync(path.join(dir, 'README.md'), 'y\n');
+      const again = hookStdout(dir);
+      assert.ok(again.includes('README.md'), again);
+    });
+  });
+
+  check('CLI temp repo: repeat same warning suppressed until tree changes', () => {
+    withTempRepo(dir => {
+      git(dir, 'commit', '--allow-empty', '-m', 'init');
+      fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
+      const first = runHookCli(dir);
+      assert.ok(first.stdout.length > 0);
+      const second = runHookCli(dir, {}, '', false);
       assert.strictEqual(second.stdout.trim(), '');
-    } finally {
-      fs.rmSync(outside, { force: true });
-      clearHookState(REPO_ROOT);
-    }
+    });
   });
 
-  check('CLI: garbage stdin does not crash', () => {
-    clearHookState(REPO_ROOT);
-    const result = runHook(REPO_ROOT, 'not-json\x00\x1b');
-    assert.strictEqual(result.status, 0);
+  check('CLI temp repo: git mv from skills/ to docs/ warns on source path', () => {
+    withTempRepo(dir => {
+      fs.mkdirSync(path.join(dir, 'skills', 'tdd'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'skills', 'tdd', 'SKILL.md'), '# t\n');
+      git(dir, 'add', 'skills/tdd/SKILL.md');
+      git(dir, 'commit', '-m', 'skill');
+      fs.mkdirSync(path.join(dir, 'docs', 'cursor-plugin'), { recursive: true });
+      git(dir, 'mv', 'skills/tdd/SKILL.md', 'docs/cursor-plugin/SKILL.md');
+      const out = hookStdout(dir);
+      assert.ok(out.includes('skills/tdd/SKILL.md'), out);
+    });
+  });
+
+  check('CLI temp repo: slow git status still emits warning', () => {
+    withTempRepo(dir => {
+      const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-slow-git-bin-'));
+      try {
+        installSlowGitWrapper(binDir, 1200);
+        git(dir, 'commit', '--allow-empty', '-m', 'init');
+        fs.writeFileSync(path.join(dir, 'README.md'), 'slow\n');
+        const result = runHookCli(dir, {
+          PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
+        });
+        assert.strictEqual(result.status, 0);
+        assert.ok(result.stdout.includes('hookSpecificOutput'), result.stdout);
+        assert.ok(result.stdout.includes('README.md'), result.stdout);
+      } finally {
+        fs.rmSync(binDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  check('CLI temp repo: garbage stdin does not crash', () => {
+    withTempRepo(dir => {
+      git(dir, 'commit', '--allow-empty', '-m', 'init');
+      const result = runHookCli(dir, {}, 'not-json\x00\x1b');
+      assert.strictEqual(result.status, 0);
+    });
   });
 
   check('main(): directory without git → 0', () => {
@@ -150,8 +256,16 @@ function runTests() {
     }
   });
 
-  check('main() returns 0', () => {
-    assert.strictEqual(main(REPO_ROOT), 0);
+  check('main() clears lastMessage when tree becomes clean', () => {
+    withTempRepo(dir => {
+      git(dir, 'commit', '--allow-empty', '-m', 'init');
+      fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
+      assert.ok(main(dir) === 0);
+      assert.ok(loadHookState(dir).lastMessage);
+      fs.rmSync(path.join(dir, 'README.md'));
+      main(dir);
+      assert.strictEqual(loadHookState(dir).lastMessage, null);
+    });
   });
 
   console.log(`\nResults: ${passed} passed, ${failed} failed\n`);

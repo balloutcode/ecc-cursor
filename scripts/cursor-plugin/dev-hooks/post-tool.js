@@ -12,9 +12,9 @@ const os = require('os');
 const path = require('path');
 
 const { REPO_ROOT, loadScope, classifyGitPath } = require('../../lib/cursor-plugin/scope');
-const { runGit, parsePorcelainZ } = require('../../lib/cursor-plugin/git-paths');
+const { runGit, parsePorcelainZAllPaths } = require('../../lib/cursor-plugin/git-paths');
 
-const MAX_MS = 900;
+const GIT_STATUS_TIMEOUT_MS = 3000;
 
 function readStdinDrain() {
   try {
@@ -29,7 +29,6 @@ function isScopeWarningSkipped(filePath) {
   const p = filePath == null ? '' : String(filePath);
   if (!p) return true;
   if (p === 'build' || p.startsWith('build/')) return true;
-  if (p.startsWith('/tmp/') || p.startsWith('tmp/')) return true;
   return false;
 }
 
@@ -55,10 +54,15 @@ function saveHookState(repoRoot, state) {
   }
 }
 
-function collectDirtyPaths(repoRoot) {
-  const result = runGit(['status', '--porcelain', '-z', '-uall'], repoRoot);
+function collectDirtyPaths(repoRoot, gitOptions = {}) {
+  const result = runGit(
+    ['status', '--porcelain', '-z', '-uall'],
+    repoRoot,
+    { timeout: GIT_STATUS_TIMEOUT_MS, ...gitOptions }
+  );
   if (result.status !== 0) return null;
-  return parsePorcelainZ(result.stdout, repoRoot);
+  if (result.error && result.error.code === 'ETIMEDOUT') return null;
+  return parsePorcelainZAllPaths(result.stdout, repoRoot);
 }
 
 /**
@@ -105,14 +109,14 @@ function emitHookJson(message) {
   process.stdout.write(JSON.stringify(payload));
 }
 
-function main(repoRoot = REPO_ROOT) {
-  const started = Date.now();
+function main(repoRoot = null) {
+  const root = path.resolve(repoRoot || process.cwd());
   try {
     readStdinDrain();
     const scope = loadScope();
     let paths = [];
     try {
-      const dirty = collectDirtyPaths(repoRoot);
+      const dirty = collectDirtyPaths(root);
       if (dirty === null) {
         return 0;
       }
@@ -122,14 +126,17 @@ function main(repoRoot = REPO_ROOT) {
     }
 
     const message = buildHookMessage(paths, scope);
-    if (!message) return 0;
+    const state = loadHookState(root);
+    if (!message) {
+      if (state.lastMessage != null) {
+        saveHookState(root, { lastMessage: null });
+      }
+      return 0;
+    }
 
-    const state = loadHookState(repoRoot);
     if (state.lastMessage === message) return 0;
 
-    if (Date.now() - started > MAX_MS) return 0;
-
-    saveHookState(repoRoot, { lastMessage: message });
+    saveHookState(root, { lastMessage: message });
     emitHookJson(message);
     return 0;
   } catch {
@@ -147,6 +154,8 @@ module.exports = {
   stateFilePath,
   loadHookState,
   saveHookState,
+  collectDirtyPaths,
   main,
   emitHookJson,
+  GIT_STATUS_TIMEOUT_MS,
 };

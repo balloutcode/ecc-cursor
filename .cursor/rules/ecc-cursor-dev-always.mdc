@@ -6,14 +6,17 @@ alwaysApply: true
 # ECC cursor-plugin dev (fork)
 
 This repo is the **ecc-cursor** fork. Harness process rules live in
-[docs/cursor-plugin/AGENT-RULES.md](docs/cursor-plugin/AGENT-RULES.md). That file
+[docs/cursor-plugin/AGENT-RULES.md](../../docs/cursor-plugin/AGENT-RULES.md). That file
 **overrides** root `CLAUDE.md` / `AGENTS.md` for work in the cursor-plugin layer.
 
 ## Hard limits
 
-- Edit only the **five cursor-plugin trees** plus these dev-harness paths:
-  `.cursor/rules/ecc-cursor-dev-*.mdc`, `.cursor/skills/ecc-cursor-dev-loop/`,
-  `.claude/settings.json`, and `scripts/cursor-plugin/dev-hooks/`.
+- Edit only the **five cursor-plugin trees** plus these four dev-harness paths
+  (`devHarnessPaths` in `cursor-plugin/maps/scope.json`):
+  `.cursor/rules/ecc-cursor-dev-always.mdc`,
+  `.cursor/rules/ecc-cursor-dev-facts.mdc`,
+  `.cursor/skills/ecc-cursor-dev-loop/SKILL.md`,
+  `.claude/settings.json`.
 - One branch per phase; **no PR** and **no merge** unless the owner asks.
 - Do not edit root `package.json`, root npm scripts, or upstream trees; do not
   touch `.cursor/hooks.json`, other `.cursor/rules/*`, or other `.cursor/skills/*`.
