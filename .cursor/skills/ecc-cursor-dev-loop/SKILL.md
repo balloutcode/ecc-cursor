@@ -17,6 +17,7 @@ changing production code. Fix only listed findings — no drive-by edits.
 ```bash
 node scripts/cursor-plugin/scope-guard.js --base <base>
 node scripts/cursor-plugin/verify.js --base <base>
+node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
 
 **Resilience check** — same `verify.js` command with noisy env (must still PASS
@@ -46,6 +47,9 @@ positive, missed regression/corpus case, wrong fact or rule text, branch-rule
 violation (same section). Branch is **CLEAN** only with zero findings; **LOW**
 still blocks. Paraphrases outside the corpus go under **«Предложения в корпус»**
 and do not block.
+
+Attach output of `node scripts/cursor-plugin/bundle-diff.js --base <base>` when
+the task touches the built plugin surface.
 
 Each finding: `path:line`, reproduction steps, severity. Report sections:
 **1** findings · **1а** corpus proposals · **2** branch rules · **2а** deferred ·

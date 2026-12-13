@@ -89,7 +89,16 @@ Run from repo root:
 
 ```bash
 node scripts/cursor-plugin/verify.js --base <base>
+node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
+
+`bundle-diff` compares the **built** plugin tree at HEAD to the tree built at
+`<base>` (base ref defaults like verify). Use it before a fix/review report to
+see added/removed/changed bundle paths and per-category counts. Phase profiles
+may set `bundleDiff`: `{ "mode": "none" }` (any bundle change fails verify),
+`{ "mode": "allow", "paths": ["skills/foo/**"] }` (only listed globs may
+change), or omit the field for report-only. Child profiles may only **narrow**
+`bundleDiff` (same rule as `allowedRoots`).
 
 Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a
 pass/fail narrative beyond that block. The table below is reference only
@@ -101,6 +110,7 @@ pass/fail narrative beyond that block. The table below is reference only
 | preflight | node engines + `node_modules` modules required by build (`js-yaml`, `ajv`) |
 | scope-guard `--base` | no OUT OF SCOPE |
 | `build.js` | 0 warnings; bundle counters match `verify-baseline.json` |
+| `bundle-diff` (after build) | per phase `bundleDiff` profile; harness uses `mode: none` |
 | **facts** (after build) | `cursor-plugin/maps/bundle-facts.json`: block hits / zero-class >0 / ratchet above baseline / frozen change → FAIL; observe hits are ok but listed |
 | `validate.js` | 0 warnings |
 | `ECC_TEST_ONLY=cursor-plugin` tests | 0 failures |

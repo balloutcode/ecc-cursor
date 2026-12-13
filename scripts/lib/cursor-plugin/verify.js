@@ -28,6 +28,7 @@ const {
   factsHitsForJson,
   DEFAULT_REGISTRY_PATH,
 } = require('./facts');
+const { mergeBundleDiff, runBundleDiffStep } = require('./bundle-diff');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -52,6 +53,7 @@ const CORE_STEP_IDS = Object.freeze([
   'preflight',
   'scope-guard',
   'build',
+  'bundle-diff',
   'facts',
   'validate',
   'tests',
@@ -185,6 +187,9 @@ function loadPhaseProfile(phaseId, options = {}) {
     scope: raw.scope && typeof raw.scope === 'object' ? { ...raw.scope } : {},
     checks: Array.isArray(raw.checks) ? raw.checks.map(c => ({ ...c })) : [],
     acceptance: raw.acceptance == null ? '' : String(raw.acceptance),
+    bundleDiff: raw.bundleDiff && typeof raw.bundleDiff === 'object'
+      ? { ...raw.bundleDiff, paths: raw.bundleDiff.paths ? [...raw.bundleDiff.paths] : undefined }
+      : undefined,
   };
 
   if (!self.extends) return self;
@@ -270,12 +275,19 @@ function mergePhaseProfiles(parent, child) {
     checkIds.add(c.id);
     checks.push({ ...c });
   }
+  let bundleDiff;
+  try {
+    bundleDiff = mergeBundleDiff(parent.bundleDiff, child.bundleDiff, child.id);
+  } catch (err) {
+    throw new PhaseLoadError(err.message, 'BUNDLE_DIFF_ENLARGE');
+  }
   return {
     id: child.id,
     extends: child.extends,
     scope,
     checks,
     acceptance: child.acceptance || parent.acceptance || '',
+    bundleDiff,
   };
 }
 
@@ -1310,6 +1322,30 @@ function runVerify(options = {}) {
     }
   }
 
+  // c2) bundle-diff — after build
+  {
+    const skipped = maybeSkip('bundle-diff');
+    if (!skipped) {
+      const t0 = Date.now();
+      const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
+      const bundleDiffResult = bundleDiffRunner({
+        base,
+        repoRoot,
+        bundleDiffConfig: phaseProfile.bundleDiff,
+        runGit: options.runGit || runGit,
+        spawnNode: options.spawnNode || spawnNode,
+        headBundleRoot: options.bundleRoot
+          || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor'),
+      });
+      mark(createStepResult(
+        'bundle-diff',
+        bundleDiffResult.ok ? 'ok' : 'FAIL',
+        bundleDiffResult.details || bundleDiffResult.error || '',
+        Date.now() - t0
+      ));
+    }
+  }
+
   // d) facts — after build, before validate (core step; not phase-checks)
   let factsReportSection = '';
   let factsHitsJson = [];
@@ -1688,4 +1724,6 @@ module.exports = {
   runBundleFactsStep,
   formatFactsReportSection,
   factsHitsForJson,
+  runBundleDiffStep,
+  mergeBundleDiff,
 };
