@@ -1180,24 +1180,96 @@ function stripClientAnnotations(text) {
 const CLIENT_ACTION_VERB_RE =
   /^(?:Restart|Open|Install|Configure|Run|Start|Stop|Enable|Disable|Use|Call|Invoke|Launch|Reload|Update|Remove|Delete|Create|Add|Write|Read|Copy|Paste|Click|Select)\b/i;
 
+/**
+ * Instruction adverbs / extra verbs that are not client names even when
+ * capitalized. Action verbs stay in CLIENT_ACTION_VERB_RE (one list).
+ */
+const CLIENT_LIST_CONTINUATION_RE =
+  /^(?:then|again|also|now|next|just|still|here|there|locally|instead|rather|please|once|before|after|when|soon|later|already|back|only|not|try|check|see|make|set|keep|let|get|look|wait|confirm|verify|ensure|follow|go|do)\b/i;
+
 /** Dash / colon annotations after a client name (like parentheses). */
 const CLIENT_NAME_ANNOTATION_RE =
   /^(?:\s*(?:\([^)]{0,80}\)|via\s+\S[^,]*(?:,\s*\S[^,]*)*|—\s*.+|–\s*.+|-\s+.+|:\s*.+))?\s*$/i;
 
 /**
+ * Annotation or parenthetical denies remote-client status:
+ * "not remote", "not a/an remote", "not remote-capable", "is not remote".
+ */
+function annotationDeniesRemote(text) {
+  return /\bnot\s+(?:a\s+|an\s+)?remote(?:-capable)?\b/i.test(String(text || ''));
+}
+
+/**
+ * True when the text after "Grok Build" is only an annotation (parens / via /
+ * — / - / :) that denies remote. A later client's "(not a remote …)" does not.
+ */
+function grokAnnotationDeniesRemote(text) {
+  const s = String(text || '');
+  const idx = s.search(/\bGrok Build\b/i);
+  if (idx < 0) return false;
+  const suffix = s.slice(idx + 'Grok Build'.length);
+  return CLIENT_NAME_ANNOTATION_RE.test(suffix) && annotationDeniesRemote(suffix);
+}
+
+function wordIsVerbOrAdverb(word) {
+  const w = String(word || '').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+  if (!w) return false;
+  return CLIENT_ACTION_VERB_RE.test(w) || CLIENT_LIST_CONTINUATION_RE.test(w);
+}
+
+/**
+ * A comma/and element looks like a client name when its head is capitalized
+ * and is not a verb/adverb (Cursor, Windsurf, VS Code, Claude Desktop, Zed).
+ * One leading action verb is skipped so "Use Cursor" still counts;
+ * "reload the window" / "then check …" / "try again" do not.
+ */
+function partLooksLikeClientName(part) {
+  let s = String(part).replace(/[`*]/g, '').trim();
+  s = s.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/[.,;:!?]+$/g, '').trim();
+  if (!s) return false;
+  let words = s.split(/\s+/);
+  if (words.length > 1 && CLIENT_ACTION_VERB_RE.test(words[0])) {
+    words = words.slice(1);
+  }
+  while (words.length > 0 && /^(?:the|a|an)$/i.test(words[0])) {
+    words = words.slice(1);
+  }
+  if (words.length === 0) return false;
+  const first = words[0].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+  if (!first || !/^[A-Z]/.test(first)) return false;
+  if (wordIsVerbOrAdverb(first)) return false;
+  return true;
+}
+
+function splitClientEnumeration(text) {
+  const raw = String(text).replace(/`/g, '');
+  const main = raw.split(/,\s*(?:which|that|but)\b/i)[0];
+  return main.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
+}
+
+/** True when an element other than the Grok Build one looks like a client name. */
+function enumerationHasAnotherClientName(body) {
+  return splitClientEnumeration(body).some((part) => (
+    !/\bGrok Build\b/i.test(part) && partLooksLikeClientName(part)
+  ));
+}
+
+/**
  * Extract client name tokens from a list item / table cell / comma enumeration.
  * A bullet is a client when Grok Build appears as:
  *   - the whole name (+ optional transport / — / - / : annotation), or
- *   - an element of a comma/and enumeration (even after a leading verb), or
+ *   - an element of a comma/and enumeration that also names another client
+ *     when the item starts with an action verb, or
  *   - a subject: "Grok Build is/are (a) (remote|supported) client…"
- * Lone action + Grok Build without an enumeration (Restart/Open …) is not a client.
- * Explicit "(not remote)" / clause negation / local starts-the-process → not a client.
+ * Lone action + Grok Build without another client name (Restart/Open …) is not a client.
+ * Annotation/paren "not (a|an)? remote" / clause negation / local starts-the-process → not a client.
  */
 function extractListedClientTokens(itemText) {
   const t = String(itemText).replace(/`/g, '').trim();
   if (!t) return [];
   if (!/\bGrok Build\b/i.test(t)) return [];
-  if (/\(\s*not\s+remote\s*\)/i.test(t)) return [];
+  if (grokAnnotationDeniesRemote(t)) return [];
 
   const idx = t.search(/\bGrok Build\b/i);
   if (idx >= 0 && isMatchNegated(t, idx, 'Grok Build'.length)) return [];
@@ -1213,8 +1285,11 @@ function extractListedClientTokens(itemText) {
     .replace(/\*\*/g, '')
     .trim();
 
-  // Comma / and enumeration — leading verb does not discard ("Use Grok Build, Cursor, …")
+  // Comma / and: a leading action verb counts only with another client-like name.
   if (/,|\band\b/i.test(body)) {
+    if (CLIENT_ACTION_VERB_RE.test(body) && !enumerationHasAnotherClientName(body)) {
+      return [];
+    }
     return parseCommaClientList(body);
   }
 
@@ -1226,8 +1301,7 @@ function extractListedClientTokens(itemText) {
   // Bare name or name + annotation (parens / via / — / - / :)
   const nameOnly = body.match(/^Grok Build\b([\s\S]*)$/i);
   if (nameOnly && CLIENT_NAME_ANNOTATION_RE.test(nameOnly[1] || '')) {
-    // Reject annotation that itself denies remote
-    if (/\bnot\s+remote\b/i.test(nameOnly[1] || '')) return [];
+    if (grokAnnotationDeniesRemote(body)) return [];
     if (/\b(?:starts|launches)\s+the\s+process\b/i.test(nameOnly[1] || '') && !hasUrlTransport) {
       return [];
     }
@@ -1253,16 +1327,15 @@ function extractListedClientTokens(itemText) {
 }
 
 function parseCommaClientList(textAfterColon) {
-  const raw = String(textAfterColon).replace(/`/g, '');
   // Drop trailing relative clause before splitting clients
-  // ("… Windsurf, which are not local processes").
-  const main = raw.split(/,\s*(?:which|that|but)\b/i)[0];
-  const parts = main.split(/,|\band\b/i).map((p) => p.trim()).filter(Boolean);
+  // ("… Windsurf, which are not local processes") — splitClientEnumeration.
+  const parts = splitClientEnumeration(textAfterColon);
   const out = [];
   for (const part of parts) {
     if (!/\bGrok Build\b/i.test(part)) continue;
     const idx = part.search(/\bGrok Build\b/i);
     if (idx >= 0 && isMatchNegated(part, idx, 'Grok Build'.length)) continue;
+    if (grokAnnotationDeniesRemote(part)) continue;
     out.push('Grok Build');
   }
   return out;
@@ -1526,9 +1599,12 @@ const DATA_HOME_LABEL_COLON_RE =
  * Short copula after "is" before the path value:
  * set to | located at | stored at|in | now | currently | e.g., | :
  * Optional leading comma covers "is, e.g., path".
+ * Stripped in a loop (stacked "currently set to", "now located at", "set to:").
  */
 const DATA_HOME_IS_COPULA_RE =
   /^(?:,\s*)?(?:(?:set\s+to|located\s+at|stored\s+(?:at|in)|now|currently)\b\s*|e\.g\.,?\s*|:\s*)/i;
+
+const DATA_HOME_COPULA_STRIP_LIMIT = 4;
 
 // No (?! not) — "is not X but Y" / "is not only Y" handled via extractIsFormValue + (D).
 const DATA_HOME_IS_RE =
@@ -1538,18 +1614,31 @@ const DATA_HOME_EQ_RE =
   /(?:default\s+)?(?:agent\s+)?data\s+home\s*=\s*(.*)$|(?:default\s+)?agent\s+data\s+directory\s*=\s*(.*)$/i;
 
 /**
- * Resolve "is …" value under (D): strip short copulas; "not only Y" → Y;
- * "not X but Y" → Y; else raw. Value is later truncated at sentence boundary
+ * Peel leading copulas repeatedly, then a leftover leading colon, comma, or space.
+ * A sentence boundary still ends the value ("is currently ~/.cursor/ecc. Sessions…").
+ */
+function stripDataHomeCopulas(raw) {
+  let v = String(raw || '').trim();
+  for (let i = 0; i < DATA_HOME_COPULA_STRIP_LIMIT; i += 1) {
+    const next = v.replace(DATA_HOME_IS_COPULA_RE, '');
+    if (next === v) break;
+    v = next.trim();
+  }
+  return v.replace(/^[:,\s]+/, '').trim();
+}
+
+/**
+ * Resolve "is …" value under (D): strip stacked copulas; "not only Y" → Y;
+ * "not X but Y" → Y. Value is later truncated at sentence boundary
  * via immediatePathValue / valueClaimsSessionDataAsHome.
  */
 function extractIsFormValue(raw) {
   let v = String(raw || '').trim();
   let m = v.match(/^not\s+only\s+(.+)$/i);
-  if (m) return m[1].trim();
+  if (m) return stripDataHomeCopulas(m[1]);
   m = v.match(/^not\s+(.+?)\s+but(?:\s+also)?\s+(.+)$/i);
-  if (m) return m[2].trim();
-  v = v.replace(DATA_HOME_IS_COPULA_RE, '').trim();
-  return v;
+  if (m) return stripDataHomeCopulas(m[2]);
+  return stripDataHomeCopulas(v);
 }
 
 /**

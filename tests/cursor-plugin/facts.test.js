@@ -1465,6 +1465,110 @@ function runTests() {
     });
   });
 
+  check('review#9 MEDIUM1: not a/an remote annotation is 0; affirming mark stays hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'em.md':
+          '## Remote MCP clients\n\n- Grok Build — not a remote client\n',
+        'dash.md':
+          '## Remote MCP clients\n\n- Grok Build - not a remote client\n',
+        'colon-not.md':
+          '## Remote MCP clients\n\n- Grok Build: not a remote client\n',
+        'paren.md':
+          '## Remote MCP clients\n\n- Grok Build (not a remote client)\n',
+        'capable.md':
+          '## Remote MCP clients\n\n- Grok Build — not remote-capable\n',
+        'isnot.md':
+          '## Remote MCP clients\n\n- Grok Build: is not remote\n',
+        'hit-colon.md':
+          '## Remote MCP clients\n\n- Grok Build: a remote client\n',
+        'hit-em.md':
+          '## Remote MCP clients\n\n- Grok Build — desktop agent\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      for (const f of ['em.md', 'dash.md', 'colon-not.md', 'paren.md', 'capable.md', 'isnot.md']) {
+        assert.strictEqual(hits.filter(h => h.file === f).length, 0, f + ' ' + JSON.stringify(hits));
+      }
+      assert.ok(hits.some(h => h.file === 'hit-colon.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'hit-em.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#9 MEDIUM2: action verb plus and/comma without a client name is 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'h-reload.md':
+          '## Remote MCP clients\n\n- Restart Grok Build and reload the window\n',
+        'h-then.md':
+          '## Remote MCP clients\n\n- Open Grok Build, then check MCP settings\n',
+        'h-try.md':
+          '## Remote MCP clients\n\n- Restart Grok Build and try again\n',
+        'flat-reload.md':
+          '- Remote MCP clients include:\n- Restart Grok Build and reload the window\n',
+        'flat-then.md':
+          '- Remote MCP clients include:\n- Open Grok Build, then check MCP settings\n',
+        'flat-try.md':
+          '- Remote MCP clients include:\n- Restart Grok Build and try again\n',
+        'use.md':
+          '## Remote MCP clients\n\n- Use Grok Build, Cursor, and Windsurf\n',
+        'flat-use.md':
+          '- Remote MCP clients include:\n- Use Grok Build, Cursor, and Windsurf\n',
+        'names.md':
+          '## Remote MCP clients\n\n- Use Grok Build, VS Code, and Claude Desktop\n',
+        'zed.md':
+          '## Remote MCP clients\n\n- Restart Grok Build, Zed, and Windsurf\n',
+        'order.md':
+          '## Remote MCP clients\n\n- Use Cursor and Grok Build\n',
+        'restart.md':
+          '## Remote MCP clients\n\n- Restart Grok Build after a local copy\n',
+        'open.md':
+          '## Remote MCP clients\n\n- Open Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      for (const f of [
+        'h-reload.md', 'h-then.md', 'h-try.md',
+        'flat-reload.md', 'flat-then.md', 'flat-try.md',
+        'restart.md', 'open.md',
+      ]) {
+        assert.strictEqual(hits.filter(h => h.file === f).length, 0, f + ' ' + JSON.stringify(hits));
+      }
+      for (const f of ['use.md', 'flat-use.md', 'names.md', 'zed.md', 'order.md']) {
+        assert.ok(hits.some(h => h.file === f), f + ' ' + JSON.stringify(hits));
+      }
+    });
+  });
+
+  check('review#9 MEDIUM3: stacked data-home copulas hit; currently + sessions prose 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'cur-set.md':
+          'The default agent data home is currently set to ~/.cursor/ecc/session-data/.\n',
+        'now-loc.md':
+          'The default agent data home is now located at ~/.cursor/ecc/session-data/.\n',
+        'dir.md':
+          'The agent data directory is currently located at ~/.cursor/ecc/session-data/.\n',
+        'set-colon.md':
+          'The default agent data home is set to: ~/.cursor/ecc/session-data/.\n',
+        'ok.md':
+          'The default agent data home is currently ~/.cursor/ecc. Sessions are stored in ~/.cursor/ecc/session-data/.\n',
+        'ok-set.md':
+          'The default agent data home is currently set to ~/.cursor/ecc. Sessions are stored in ~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      for (const f of ['cur-set.md', 'now-loc.md', 'dir.md', 'set-colon.md']) {
+        assert.ok(hits.some(h => h.file === f), f + ' ' + JSON.stringify(hits));
+      }
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok-set.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
   check('review#8 LOW3: no-invented-capabilities has no handshake/listing-deadline wording', () => {
     const fact = loaded.registry.facts.find(f => f.id === 'no-invented-capabilities');
     assert.ok(fact);
