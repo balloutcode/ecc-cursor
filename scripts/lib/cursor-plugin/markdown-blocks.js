@@ -8,6 +8,9 @@
  * Each block exposes joined text (physical lines joined with a single space),
  * the first physical line number (1-based), and offset→line mapping so hits
  * can point at the real violating line.
+ *
+ * Before segmentation: HTML comments are blanked (line count preserved) and
+ * blockquote "> " prefixes are stripped so quoted lists/headings segment normally.
  */
 
 function isGfmTableSeparator(line) {
@@ -51,6 +54,84 @@ function splitTableCells(line) {
   return trimmed.split('|').map((c) => c.trim()).filter((c, idx, arr) => {
     return !(idx === 0 && c === '') && !(idx === arr.length - 1 && c === '');
   });
+}
+
+/**
+ * Blank HTML comments while keeping the same number of newlines so physical
+ * line numbers of following content stay stable.
+ */
+function stripHtmlCommentsPreserveLines(source) {
+  return String(source == null ? '' : source).replace(/<!--[\s\S]*?-->/g, (match) => {
+    const n = (match.match(/\n/g) || []).length;
+    return '\n'.repeat(n);
+  });
+}
+
+/**
+ * Strip leading blockquote markers (including nested > >) from each line.
+ */
+function stripBlockquotePrefixes(source) {
+  return String(source == null ? '' : source)
+    .split('\n')
+    .map((line) => line.replace(/^([ \t]*>[ \t]?)+/, ''))
+    .join('\n');
+}
+
+/**
+ * Sentence end at [.!?] + whitespace/EOL, excluding paths (.cursor), numbers
+ * (1.5), abbreviations (e.g./i.e./etc.), and version-like dotted forms.
+ */
+function isProseSentenceEndAt(text, i) {
+  const ch = text[i];
+  if (ch !== '.' && ch !== '!' && ch !== '?') return false;
+  const next = i + 1 < text.length ? text[i + 1] : '';
+  if (next && !/\s/.test(next)) return false;
+  if (ch === '.') {
+    const before = text.slice(Math.max(0, i - 4), i + 1);
+    if (/(?:e\.g|i\.e|etc)\.$/i.test(before)) return false;
+    // digit.digit already rejected by next-not-space when next is digit; also
+    // reject when previous char is a digit and we are mid-version with no space.
+    if (i > 0 && /\d/.test(text[i - 1]) && next && /\d/.test(next)) return false;
+  }
+  return true;
+}
+
+/**
+ * Split block text into sentences. Each sentence keeps startOffset in the
+ * block text so callers can map to a physical line via block.offsetToLine.
+ *
+ * @param {string} text
+ * @param {(offset: number) => number} [offsetToLine]
+ * @returns {Array<{ text: string, startOffset: number, endOffset: number, line: number }>}
+ */
+function splitSentences(text, offsetToLine) {
+  const s = String(text == null ? '' : text);
+  const out = [];
+  let start = 0;
+  const push = (from, to) => {
+    const raw = s.slice(from, to);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const lead = raw.match(/^\s*/);
+    const adj = from + (lead ? lead[0].length : 0);
+    out.push({
+      text: trimmed,
+      startOffset: adj,
+      endOffset: to,
+      line: typeof offsetToLine === 'function' ? offsetToLine(adj) : 1,
+    });
+  };
+
+  for (let i = 0; i < s.length; i += 1) {
+    if (!isProseSentenceEndAt(s, i)) continue;
+    push(start, i + 1);
+    let j = i + 1;
+    while (j < s.length && /\s/.test(s[j])) j += 1;
+    start = j;
+    i = j - 1;
+  }
+  if (start < s.length) push(start, s.length);
+  return out;
 }
 
 /**
@@ -131,13 +212,36 @@ function isBlockBoundaryLine(line) {
 /**
  * Segment markdown source into blocks.
  * @param {string} source already BOM/CRLF-normalized preferred
+ * @param {{ skipPreprocess?: boolean, lineOffset?: number }} [opts]
  * @returns {object[]}
  */
-function segmentMarkdown(source) {
-  const text = String(source == null ? '' : source);
+function segmentMarkdown(source, opts = {}) {
+  let text = String(source == null ? '' : source);
+  if (!opts.skipPreprocess) {
+    text = stripHtmlCommentsPreserveLines(text);
+    text = stripBlockquotePrefixes(text);
+  }
   const lines = text.split('\n');
+  const lineOffset = opts.lineOffset != null ? opts.lineOffset : 0;
   const blocks = [];
   let i = 0;
+
+  const shiftBlock = (block) => {
+    if (!lineOffset) return block;
+    const startLine = block.startLine + lineOffset;
+    const endLine = block.endLine + lineOffset;
+    const baseMap = block.offsetToLine;
+    return {
+      ...block,
+      startLine,
+      endLine,
+      offsetToLine: (pos) => baseMap(pos) + lineOffset,
+      segments: (block.segments || []).map((seg) => ({
+        ...seg,
+        lineNum: seg.lineNum + lineOffset,
+      })),
+    };
+  };
 
   // Opening YAML frontmatter only
   if (lines[0] === '---') {
@@ -150,9 +254,9 @@ function segmentMarkdown(source) {
     }
     if (end > 0) {
       const joined = joinPhysicalLines(lines, 0, end + 1);
-      blocks.push(makeBlock('frontmatter', joined, {
+      blocks.push(shiftBlock(makeBlock('frontmatter', joined, {
         body: lines.slice(1, end).join('\n'),
-      }));
+      })));
       i = end + 1;
     }
   }
@@ -172,12 +276,12 @@ function segmentMarkdown(source) {
       const end = j < lines.length ? j + 1 : lines.length;
       const contentLines = lines.slice(i + 1, j < lines.length ? j : lines.length);
       const joined = joinPhysicalLines(lines, i, end);
-      blocks.push(makeBlock('fence', joined, {
+      blocks.push(shiftBlock(makeBlock('fence', joined, {
         fenceInfo: open.info,
         fenceMarker: open.ch.repeat(open.n),
         content: contentLines.join('\n'),
         closed: j < lines.length,
-      }));
+      })));
       i = end;
       continue;
     }
@@ -186,7 +290,7 @@ function segmentMarkdown(source) {
     const lvl = headingLevel(line);
     if (lvl > 0) {
       const joined = joinPhysicalLines(lines, i, i + 1);
-      blocks.push(makeBlock('heading', joined, { level: lvl }));
+      blocks.push(shiftBlock(makeBlock('heading', joined, { level: lvl })));
       i += 1;
       continue;
     }
@@ -201,16 +305,16 @@ function segmentMarkdown(source) {
         j += 1;
       }
       const joined = joinPhysicalLines(lines, i, j);
-      blocks.push(makeBlock('table', joined, {
+      blocks.push(shiftBlock(makeBlock('table', joined, {
         headers,
         rows,
         cells: [headers, ...rows],
-      }));
+      })));
       i = j;
       continue;
     }
 
-    // List item + indented / lazy continuations
+    // List item + indented / lazy continuations (nested list markers end the item)
     if (isListStart(line)) {
       const baseIndent = listMarkerIndent(line);
       let j = i + 1;
@@ -225,12 +329,10 @@ function segmentMarkdown(source) {
           break;
         }
         const indent = raw.match(/^([ \t]*)/)[1].length;
-        // Indented continuation
         if (indent > baseIndent) {
           j += 1;
           continue;
         }
-        // Lazy continuation: non-boundary prose at same/lesser indent
         if (!isBlockBoundaryLine(raw) && indent <= baseIndent) {
           j += 1;
           continue;
@@ -239,10 +341,10 @@ function segmentMarkdown(source) {
       }
       const joined = joinPhysicalLines(lines, i, j, { keepFirstIndent: true });
       const body = joined.text.replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/, '');
-      blocks.push(makeBlock('list_item', joined, {
+      blocks.push(shiftBlock(makeBlock('list_item', joined, {
         markerIndent: baseIndent,
         itemBody: body,
-      }));
+      })));
       i = j;
       continue;
     }
@@ -258,11 +360,10 @@ function segmentMarkdown(source) {
       if (looksLikeTableRow(raw) && j + 1 < lines.length && isGfmTableSeparator(lines[j + 1])) {
         break;
       }
-      // A lone table-looking line without separator stays in the paragraph
       j += 1;
     }
     const joined = joinPhysicalLines(lines, i, j);
-    blocks.push(makeBlock('paragraph', joined));
+    blocks.push(shiftBlock(makeBlock('paragraph', joined)));
     i = j;
   }
 
@@ -276,20 +377,29 @@ function segmentMarkdown(source) {
 function isBoldIntroParagraph(block) {
   if (!block || block.type !== 'paragraph') return false;
   const t = String(block.text).replace(/\*\*/g, '').replace(/`/g, '').trim();
-  // Single short label-like paragraph (no multi-sentence body)
   if (t.length > 120) return false;
   return /^(?:remote(?:\s+MCP)?\s+clients?|clients?)\s*:?\s*$/i.test(t)
     || /^\*\*remote(?:\s+MCP)?\s+clients?\*\*\s*:?\s*$/i.test(String(block.text).trim());
 }
 
 /**
- * Walk sections: a heading or bold/label intro paragraph opens a section that
- * includes following blocks until a heading of the same or higher level
- * (for bold intro: until a heading at level ≤ nearest heading above it).
+ * Intro that ends with include:/clients: expects the next non-empty prose/list
+ * block as its enumeration (even across a blank line / separate paragraph).
+ */
+function introWantsFollowingEnumeration(introText) {
+  const t = String(introText || '').replace(/`/g, '').replace(/\*\*/g, '').trim();
+  return /\b(?:include(?:s)?|clients?)\s*:\s*$/i.test(t);
+}
+
+/**
+ * Walk sections: a heading, paragraph/bold intro, or list-item intro opens a
+ * section until a heading of the same/higher level (for non-heading intros:
+ * until a heading ≤ nearest heading above). Nested list items (greater indent)
+ * belong to a list-item intro. An include:/clients: intro also claims the next
+ * paragraph or list as enumeration.
  *
  * @param {object[]} blocks
  * @param {(block: object, index: number) => boolean} isIntro
- * @returns {Array<{ intro: object, introIndex: number, body: object[], introLevel: number, ceilingLevel: number }>}
  */
 function iterSections(blocks, isIntro) {
   const out = [];
@@ -308,7 +418,12 @@ function iterSections(blocks, isIntro) {
 
     const introLevel = block.type === 'heading' ? (block.level || 0) : 0;
     const ceilingLevel = introLevel > 0 ? introLevel : nearestHeadingLevelAbove(i);
+    const introIndent = block.type === 'list_item' ? (block.markerIndent || 0) : null;
+    const wantsEnum = introWantsFollowingEnumeration(
+      block.type === 'list_item' ? (block.itemBody || block.text) : block.text
+    );
     const body = [];
+    let claimedEnum = false;
 
     for (let j = i + 1; j < list.length; j += 1) {
       const b = list[j];
@@ -323,9 +438,32 @@ function iterSections(blocks, isIntro) {
         body.push(b);
         continue;
       }
-      // Paragraph after a non-heading intro ends that section (blank already
-      // separated blocks; a second prose paragraph is a new topic).
+
+      if (introIndent != null && b.type === 'list_item') {
+        const ind = b.markerIndent != null ? b.markerIndent : 0;
+        if (ind > introIndent) {
+          body.push(b);
+          continue;
+        }
+        // Sibling / outer list item ends the nested section
+        if (!wantsEnum || claimedEnum) break;
+        // include: intro may claim a same-indent list only if somehow nested —
+        // same indent is a sibling → stop
+        break;
+      }
+
+      // include:/clients: intro claims the first following paragraph or list
+      if (wantsEnum && !claimedEnum && (b.type === 'paragraph' || b.type === 'list_item')) {
+        body.push(b);
+        claimedEnum = true;
+        continue;
+      }
+
+      // Paragraph after a non-heading intro ends that section
       if (introLevel === 0 && b.type === 'paragraph') break;
+
+      if (introIndent != null && b.type === 'paragraph') break;
+
       body.push(b);
     }
 
@@ -335,9 +473,32 @@ function iterSections(blocks, isIntro) {
       body,
       introLevel,
       ceilingLevel,
+      introIndent,
     });
   }
   return out;
+}
+
+const MARKDOWN_FENCE_LANGS = new Set(['', 'text', 'markdown', 'md', 'txt', 'none']);
+
+function fenceLang(info) {
+  return String(info || '').trim().split(/\s+/)[0].toLowerCase();
+}
+
+function isMarkdownFenceLang(info) {
+  return MARKDOWN_FENCE_LANGS.has(fenceLang(info));
+}
+
+/**
+ * Re-segment fence body as markdown with physical line numbers relative to
+ * the fence opener (content starts at fence.startLine + 1).
+ */
+function segmentFenceContentAsMarkdown(fenceBlock) {
+  if (!fenceBlock || fenceBlock.type !== 'fence') return [];
+  const content = String(fenceBlock.content || '');
+  return segmentMarkdown(content, {
+    lineOffset: fenceBlock.startLine,
+  });
 }
 
 module.exports = {
@@ -350,4 +511,13 @@ module.exports = {
   splitTableCells,
   isBoldIntroParagraph,
   iterSections,
+  introWantsFollowingEnumeration,
+  stripHtmlCommentsPreserveLines,
+  stripBlockquotePrefixes,
+  splitSentences,
+  isProseSentenceEndAt,
+  isMarkdownFenceLang,
+  fenceLang,
+  segmentFenceContentAsMarkdown,
+  MARKDOWN_FENCE_LANGS,
 };

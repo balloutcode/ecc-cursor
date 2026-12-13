@@ -27,6 +27,9 @@ const {
   isGfmTableSeparator: isGfmTableSeparatorBlock,
   headingLevel: mdHeadingLevel,
   splitTableCells,
+  splitSentences,
+  isMarkdownFenceLang,
+  segmentFenceContentAsMarkdown,
 } = require('./markdown-blocks');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -171,13 +174,60 @@ function matchScope(relPath, scopes) {
   return scopes.some((pattern) => matchGlob(relPath, pattern));
 }
 
-/** Nested quantifiers like (a+)+, (a*)*, (a+){2,} — static ReDoS smell. Optional ? outside is fine. */
+/** True when a regex group body contains + / * / {n, at any nesting depth. */
+function groupBodyHasQuantifier(body) {
+  const src = String(body);
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (src[i] === '[') {
+      // skip character class
+      i += 1;
+      while (i < src.length) {
+        if (src[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (src[i] === ']') break;
+        i += 1;
+      }
+      continue;
+    }
+    if (src[i] === '(') {
+      const end = findMatchingParen(src, i);
+      if (end < 0) break;
+      if (groupBodyHasQuantifier(src.slice(i + 1, end))) return true;
+      i = end;
+      continue;
+    }
+    if (src[i] === '+' || src[i] === '*') return true;
+    if (src[i] === '{' && /^\{[1-9][0-9]*,/.test(src.slice(i))) return true;
+  }
+  return false;
+}
+
+/**
+ * Nested quantifiers at any depth: a quantified group whose body itself
+ * contains a quantifier — e.g. (a+)+, ((a)+)+, (a*){2,}. Outer ? is fine.
+ */
 function hasNestedQuantifiers(pattern) {
   const src = String(pattern);
-  // (…+)+ or (…*)* or (…+)* or (…*)+ — outer must be + or * (not ?)
-  if (/\((?:[^()\\]|\\.)*[+*]\)[+*]/.test(src)) return true;
-  // (…+){2,} / (…*){1,} unbounded-ish repeats
-  if (/\((?:[^()\\]|\\.)*[+*]\)\{[1-9][0-9]*,/.test(src)) return true;
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (src[i] !== '(') continue;
+    const end = findMatchingParen(src, i);
+    if (end < 0) break;
+    const body = src.slice(i + 1, end);
+    const after = src.slice(end + 1);
+    const quantified = /^[+*]/.test(after) || /^\{[1-9][0-9]*,/.test(after);
+    if (quantified && groupBodyHasQuantifier(body)) return true;
+    // continue scanning inside for deeper quantified groups
+  }
   return false;
 }
 
@@ -290,7 +340,37 @@ function probeRegexReDoS(pattern, flags, timeoutMs = REDOS_PROBE_TIMEOUT_MS) {
   });
 }
 
-function compileRegex(pattern, flags, label) {
+const _probeSyncCache = new Map();
+
+/**
+ * Sync ReDoS probe for the verify load path (hard timeout via spawnSync).
+ * Results are cached per pattern+flags for repeated registry loads in tests.
+ */
+function probeRegexReDoSSync(pattern, flags, timeoutMs = REDOS_PROBE_TIMEOUT_MS) {
+  const key = `${flags || ''}::${pattern}`;
+  if (_probeSyncCache.has(key)) return _probeSyncCache.get(key);
+  const runner = `
+    const re = new RegExp(${JSON.stringify(pattern)}, ${JSON.stringify(flags || '')});
+    const strings = ${JSON.stringify([...REDOS_PROBE_STRINGS])};
+    for (const s of strings) re.test(s);
+  `;
+  const res = spawnSync(process.execPath, ['-e', runner], {
+    timeout: timeoutMs,
+    encoding: 'utf8',
+  });
+  let result;
+  if (res.error && (res.error.code === 'ETIMEDOUT' || res.signal === 'SIGTERM')) {
+    result = { ok: false, error: 'ReDoS probe timeout' };
+  } else if (res.status !== 0 && res.status != null) {
+    result = { ok: false, error: (res.stderr || res.stdout || 'probe failed').slice(0, 200) };
+  } else {
+    result = { ok: true };
+  }
+  _probeSyncCache.set(key, result);
+  return result;
+}
+
+function compileRegex(pattern, flags, label, opts = {}) {
   if (typeof pattern !== 'string' || pattern.length === 0) {
     throw new Error(`${label}: pattern must be a non-empty string`);
   }
@@ -299,6 +379,12 @@ function compileRegex(pattern, flags, label) {
   }
   if (hasReDoSRisk(pattern)) {
     throw new Error(`${label}: ReDoS-prone pattern in /${pattern}/`);
+  }
+  if (opts.probeSync) {
+    const probe = probeRegexReDoSSync(pattern, flags || '');
+    if (!probe.ok) {
+      throw new Error(`${label}: ReDoS risk (${probe.error}) in /${pattern}/`);
+    }
   }
   try {
     return new RegExp(pattern, flags || '');
@@ -581,18 +667,20 @@ function loadFactsRegistry(registryPath = DEFAULT_REGISTRY_PATH) {
     const frozenIds = new Set();
     const frozen = doc.frozen.map((f, i) => validateFrozen(f, i, frozenIds));
 
+    // Sync ReDoS worker probe on the verify/load path (hard timeout).
+    const probeSync = true;
     const compiledFacts = facts.map((fact) => ({
       ...fact,
       forbidCompiled: (fact.forbid || []).map((rule) => ({
         ...rule,
         re: rule.pattern != null
-          ? compileRegex(rule.pattern, rule.flags || '', `fact ${fact.id} forbid`)
+          ? compileRegex(rule.pattern, rule.flags || '', `fact ${fact.id} forbid`, { probeSync })
           : null,
       })),
       requireCompiled: (fact.require || []).map((rule) => ({
         ...rule,
         re: rule.pattern != null
-          ? compileRegex(rule.pattern, rule.flags || '', `fact ${fact.id} require`)
+          ? compileRegex(rule.pattern, rule.flags || '', `fact ${fact.id} require`, { probeSync })
           : null,
       })),
     }));
@@ -600,10 +688,10 @@ function loadFactsRegistry(registryPath = DEFAULT_REGISTRY_PATH) {
     const compiledClasses = classes.map((cls) => ({
       ...cls,
       re: cls.pattern
-        ? compileRegex(cls.pattern, cls.flags || '', `class ${cls.id}`)
+        ? compileRegex(cls.pattern, cls.flags || '', `class ${cls.id}`, { probeSync })
         : null,
       excludeRe: cls.excludePattern
-        ? compileRegex(cls.excludePattern, cls.excludeFlags || '', `class ${cls.id} exclude`)
+        ? compileRegex(cls.excludePattern, cls.excludeFlags || '', `class ${cls.id} exclude`, { probeSync })
         : null,
     }));
 
@@ -1089,44 +1177,68 @@ function stripClientAnnotations(text) {
     .trim();
 }
 
+const CLIENT_ACTION_VERB_RE =
+  /^(?:Restart|Open|Install|Configure|Run|Start|Stop|Enable|Disable|Use|Call|Invoke|Launch|Reload|Update|Remove|Delete|Create|Add|Write|Read|Copy|Paste|Click|Select)\b/i;
+
 /**
  * Extract client name tokens from a list item / table cell / comma enumeration.
- * Only those tokens count as "listed clients" — not prose mentions of Grok Build.
- * Transport marks (via SSE / Streamable HTTP / URL) still count as a client row.
- * Explicit "(not remote)" means the item is not listed as a remote client.
- * Trailing ", which are not …" does not extinguish (clause-level negation).
+ * A bullet is a client only when Grok Build appears as:
+ *   - the whole name (+ optional transport mark / via …), or
+ *   - an element of a comma/and enumeration, or
+ *   - a subject: "Grok Build is/are (a) (remote|supported) client…"
+ * Action verbs before Grok Build (Restart/Open/Install/…) are not clients.
+ * Explicit "(not remote)" / clause negation / local starts-the-process → not a client.
  */
 function extractListedClientTokens(itemText) {
   const t = String(itemText).replace(/`/g, '').trim();
   if (!t) return [];
   if (!/\bGrok Build\b/i.test(t)) return [];
-  // Explicit mark: this bullet is not a remote client.
   if (/\(\s*not\s+remote\s*\)/i.test(t)) return [];
 
   const idx = t.search(/\bGrok Build\b/i);
   if (idx >= 0 && isMatchNegated(t, idx, 'Grok Build'.length)) return [];
 
   const hasUrlTransport = URL_TRANSPORT_RE.test(t);
-  // Host-process prose without a URL transport is not a client listing.
   if (/\b(?:starts|launches)\s+the\s+process\b/i.test(t) && !hasUrlTransport) {
     return [];
   }
-  // Item itself denies being remote
   if (/\b(?:is|are)\s+not\s+(?:a\s+|an\s+)?remote\b/i.test(t)) return [];
 
-  const body = t.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '').replace(/\*\*/g, '').trim();
-  // In a remote-clients section, Grok Build as subject / first element counts
-  // at any remainder length (unless local-stdio / negation above).
-  if (/^Grok Build\b/i.test(body)) {
+  const body = t
+    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/, '')
+    .replace(/\*\*/g, '')
+    .trim();
+
+  // Action verb + Grok Build … → not a listed client name
+  if (CLIENT_ACTION_VERB_RE.test(body) && /\bGrok Build\b/i.test(body)) {
+    return [];
+  }
+
+  // Bare name or name + transport annotation
+  if (/^Grok Build\b(?:\s*(?:\([^)]{0,80}\)|via\s+\S[^,]*))?\s*$/i.test(body)) {
     return ['Grok Build'];
   }
 
-  const remainder = stripClientAnnotations(t);
-  if (remainder.length === 0 || hasUrlTransport) return ['Grok Build'];
-  // Short leftover annotation (beta, etc.) still counts.
-  if (remainder.length <= 40 && !/\b(?:starts|launches)\s+the\s+process\b/i.test(remainder)) {
+  // Subject: Grok Build is/are (a|one of the) (supported)? (remote)? client(s)
+  if (
+    /^Grok Build\s+(?:is|are)\s+(?:(?:a|an)\s+|(?:one\s+of\s+(?:the\s+)?))?/i.test(body)
+    && /\b(?:remote|supported)\b/i.test(body)
+    && /\bclients?\b/i.test(body)
+  ) {
     return ['Grok Build'];
   }
+
+  // Comma / and enumeration of client names
+  if (/,|\band\b/i.test(body)) {
+    return parseCommaClientList(body);
+  }
+
+  // URL-transport mark with little else → client row
+  if (hasUrlTransport) {
+    const remainder = stripClientAnnotations(t);
+    if (remainder.length <= 40) return ['Grok Build'];
+  }
+
   return [];
 }
 
@@ -1146,57 +1258,157 @@ function parseCommaClientList(textAfterColon) {
   return out;
 }
 
+function blockIntroRawText(block) {
+  if (!block) return '';
+  if (block.type === 'list_item') return block.itemBody != null ? block.itemBody : block.text;
+  return block.text || '';
+}
+
+function normalizeIntroProse(text) {
+  return String(text).replace(/`/g, '').replace(/\*\*/g, '');
+}
+
 /**
- * Affirming remote-clients intro: heading or paragraph/bold label that
- * mentions remote clients and is not a negating/Unlike/local intro.
+ * Affirming remote-clients intro on a sentence (not the whole block): heading,
+ * paragraph, or list item that mentions remote clients without Unlike/negation.
  */
-function blockIsRemoteClientsIntro(block) {
-  if (!block) return false;
-  if (block.type !== 'heading' && block.type !== 'paragraph') return false;
-  const introNorm = String(block.text).replace(/`/g, '').replace(/\*\*/g, '');
+function sentenceIsRemoteClientsIntro(sentenceText) {
+  const introNorm = normalizeIntroProse(sentenceText);
   if (!lineLooksLikeRemoteClientsIntro(introNorm)) return false;
   if (sectionIntroIsNonRemoteClients(introNorm)) return false;
   return true;
 }
 
 /**
- * Scan remote-client listings via markdown blocks (paragraphs / list items /
- * tables). Tables never glue to headings. Negating intros do not open a section;
- * a heading on another topic closes it.
+ * Block opens a remote-clients section when any sentence (or the heading text)
+ * is an affirming remote-clients intro. List items count as intros too.
  */
-function scanRemoteClientsInBlocks(blocks, window) {
+function blockIsRemoteClientsIntro(block) {
+  if (!block) return false;
+  if (block.type !== 'heading' && block.type !== 'paragraph' && block.type !== 'list_item') {
+    return false;
+  }
+  const raw = blockIntroRawText(block);
+  if (block.type === 'heading') {
+    return sentenceIsRemoteClientsIntro(raw);
+  }
+  const sentences = splitSentences(raw, block.offsetToLine);
+  if (sentences.length === 0) return sentenceIsRemoteClientsIntro(raw);
+  return sentences.some((s) => sentenceIsRemoteClientsIntro(s.text));
+}
+
+function collectInlineRemoteClientHits(block, sentence) {
   const hits = [];
-  const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
-  const sections = iterSections(blocks, (block) => blockIsRemoteClientsIntro(block));
+  const introNorm = normalizeIntroProse(sentence.text);
+  if (/\bclients?\s+for\b/i.test(introNorm)) return hits;
+  if (!sentenceIsRemoteClientsIntro(sentence.text)) return hits;
+  const inlineEnum = introNorm.match(
+    /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
+  );
+  if (!inlineEnum) return hits;
+  // Trailing include: with empty capture → enumeration is in a following block
+  if (!String(inlineEnum[1] || '').trim()) return hits;
+  for (const token of parseCommaClientList(inlineEnum[1])) {
+    const localIdx = String(sentence.text).search(/\bGrok Build\b/i);
+    const abs = localIdx >= 0 ? sentence.startOffset + localIdx : sentence.startOffset;
+    hits.push({
+      line: block.offsetToLine ? block.offsetToLine(abs) : sentence.line,
+      text: sentence.text.trim().slice(0, 200),
+      client: token,
+    });
+  }
+  return hits;
+}
 
-  for (const section of sections) {
-    const intro = section.intro;
-    const introNorm = String(intro.text).replace(/`/g, '').replace(/\*\*/g, '');
-    const maxPhys = intro.startLine + maxLines;
-
-    // Inline enumeration on the (block-joined) intro
-    if (!/\bclients?\s+for\b/i.test(introNorm)) {
-      const inlineEnum = introNorm.match(
-        /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
-      );
-      if (inlineEnum) {
-        for (const token of parseCommaClientList(inlineEnum[1])) {
-          const idx = String(intro.text).search(/\bGrok Build\b/i);
+function collectListOrParagraphClientHits(block) {
+  const hits = [];
+  if (block.type === 'list_item') {
+    const item = block.itemBody != null ? block.itemBody : block.text;
+    for (const token of extractListedClientTokens(item)) {
+      const idx = String(block.text).search(/\bGrok Build\b/i);
+      hits.push({
+        line: idx >= 0 && block.offsetToLine ? block.offsetToLine(idx) : block.startLine,
+        text: block.text.trim().slice(0, 200),
+        client: token,
+      });
+    }
+    // Inline include enumeration inside the list item (sentence-scoped)
+    const raw = blockIntroRawText(block);
+    for (const sent of splitSentences(raw, block.offsetToLine)) {
+      for (const h of collectInlineRemoteClientHits(block, sent)) hits.push(h);
+    }
+    return hits;
+  }
+  if (block.type === 'paragraph') {
+    // Enumeration paragraph claimed by include: intro — treat as comma client list
+    // and/or sentence-level include forms.
+    for (const sent of splitSentences(block.text, block.offsetToLine)) {
+      for (const h of collectInlineRemoteClientHits(block, sent)) hits.push(h);
+      // Bare "Grok Build, Cursor, and Windsurf." after include:
+      if (!lineLooksLikeRemoteClientsIntro(sent.text)) {
+        for (const token of parseCommaClientList(sent.text)) {
+          const localIdx = String(sent.text).search(/\bGrok Build\b/i);
+          const abs = localIdx >= 0 ? sent.startOffset + localIdx : sent.startOffset;
           hits.push({
-            line: idx >= 0 ? intro.offsetToLine(idx) : intro.startLine,
-            text: intro.text.trim().slice(0, 200),
+            line: block.offsetToLine ? block.offsetToLine(abs) : sent.line,
+            text: sent.text.trim().slice(0, 200),
             client: token,
           });
         }
       }
+    }
+  }
+  return hits;
+}
+
+function collectTableClientHits(block) {
+  const hits = [];
+  const headers = block.headers || [];
+  const rows = block.rows || [];
+  rows.forEach((cells, rowIndex) => {
+    cells.forEach((cell, idx) => {
+      const header = headers[idx] || '';
+      if (tableHeaderIsHostOrServer(header)) return;
+      for (const token of extractListedClientTokens(cell)) {
+        hits.push({
+          line: block.startLine + 2 + rowIndex,
+          text: String(cell).trim().slice(0, 200),
+          client: token,
+        });
+      }
+    });
+  });
+  return hits;
+}
+
+/**
+ * Scan remote-client listings via markdown blocks + sentence units.
+ * Negation in sentence 2 cannot extinguish an include hit in sentence 1.
+ * List-item intros and include:/clients: + following enum block are supported.
+ */
+function scanRemoteClientsInBlocks(blocks, window) {
+  const hits = [];
+  const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
+  const expanded = expandBlocksForMcp(blocks);
+  const sections = iterSections(expanded, (block) => blockIsRemoteClientsIntro(block));
+
+  for (const section of sections) {
+    const intro = section.intro;
+    const maxPhys = intro.startLine + maxLines;
+    const raw = blockIntroRawText(intro);
+    const sentences = intro.type === 'heading'
+      ? [{ text: raw, startOffset: 0, endOffset: raw.length, line: intro.startLine }]
+      : splitSentences(raw, intro.offsetToLine);
+
+    for (const sent of sentences) {
+      for (const h of collectInlineRemoteClientHits(intro, sent)) hits.push(h);
     }
 
     for (const b of section.body) {
       if (b.startLine > maxPhys) break;
 
       if (b.type === 'heading') {
-        const hNorm = String(b.text).replace(/`/g, '').replace(/\*\*/g, '');
-        // Another topic (not a remote-clients subheading) closes the section
+        const hNorm = normalizeIntroProse(b.text);
         if (!lineLooksLikeRemoteClientsIntro(hNorm)
           && !/^\s*#+\s*clients?\s*$/i.test(hNorm)
           && section.introLevel > 0
@@ -1207,43 +1419,35 @@ function scanRemoteClientsInBlocks(blocks, window) {
         continue;
       }
 
-      if (b.type === 'list_item') {
-        const item = b.itemBody != null ? b.itemBody : b.text;
-        for (const token of extractListedClientTokens(item)) {
-          const idx = String(b.text).search(/\bGrok Build\b/i);
-          hits.push({
-            line: idx >= 0 ? b.offsetToLine(idx) : b.startLine,
-            text: b.text.trim().slice(0, 200),
-            client: token,
-          });
-        }
+      if (b.type === 'list_item' || b.type === 'paragraph') {
+        for (const h of collectListOrParagraphClientHits(b)) hits.push(h);
         continue;
       }
 
       if (b.type === 'table') {
-        const headers = b.headers || [];
-        const rows = b.rows || [];
-        rows.forEach((cells, rowIndex) => {
-          cells.forEach((cell, idx) => {
-            const header = headers[idx] || '';
-            if (tableHeaderIsHostOrServer(header)) return;
-            for (const token of extractListedClientTokens(cell)) {
-              // Header line + separator + rowIndex
-              const line = b.startLine + 2 + rowIndex;
-              hits.push({
-                line,
-                text: String(cell).trim().slice(0, 200),
-                client: token,
-              });
-            }
-          });
-        });
-        continue;
+        for (const h of collectTableClientHits(b)) hits.push(h);
       }
     }
   }
 
   return hits;
+}
+
+/**
+ * Expand fence bodies for mcp: only markdown/text langs are re-segmented.
+ * HTML comments / quotes already stripped at top-level segmentation.
+ */
+function expandBlocksForMcp(blocks) {
+  const out = [];
+  for (const block of blocks || []) {
+    if (block.type === 'fence' && isMarkdownFenceLang(block.fenceInfo)) {
+      out.push(...segmentFenceContentAsMarkdown(block));
+      continue;
+    }
+    if (block.type === 'fence') continue;
+    out.push(block);
+  }
+  return out;
 }
 
 /**
@@ -1331,35 +1535,166 @@ function nextNonEmptyBlockText(blocks, fromIndex) {
   for (let j = fromIndex; j < blocks.length; j += 1) {
     const b = blocks[j];
     if (!b || b.type === 'fence') continue;
-    const t = normalizePathProse(b.text || '').trim();
+    const t = normalizePathProse(stripListAndQuoteMarkers(b.text || '')).trim();
     if (t) return { index: j, value: t, block: b };
   }
   return { index: blocks.length, value: '', block: null };
 }
 
-function pushDataHomeHit(hits, block, rule, textOverride) {
+/** Strip list markers and leftover quote prefixes before ^-anchored label checks. */
+function stripListAndQuoteMarkers(text) {
+  return String(text)
+    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/, '')
+    .replace(/^(?:[ \t]*>[ \t]?)+/, '')
+    .trim();
+}
+
+function pushDataHomeHit(hits, block, rule, textOverride, lineHint) {
   const text = textOverride != null ? textOverride : block.text;
   const idx = String(text).search(/session-data/i);
+  let line = lineHint;
+  if (line == null) {
+    line = idx >= 0 && block.offsetToLine
+      ? block.offsetToLine(Math.max(0, idx))
+      : block.startLine;
+  }
   hits.push({
-    line: idx >= 0 && block.offsetToLine ? block.offsetToLine(Math.max(0, idx)) : block.startLine,
+    line,
     text: String(text).trim().slice(0, 200),
     rule,
   });
 }
 
+function scanDataHomeOnProseUnit(hits, block, unitText, unitStartOffset, nextValue) {
+  const stripped = stripListAndQuoteMarkers(unitText);
+  const norm = normalizePathProse(stripped);
+  const trimmed = norm.trim();
+  if (!trimmed) return;
+
+  // Degenerate single-line table row
+  if (/^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
+    const cells = splitTableCells(trimmed);
+    for (let c = 0; c + 1 < cells.length; c += 1) {
+      if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
+        pushDataHomeHit(
+          hits,
+          block,
+          'data-home-table',
+          `${cells[c]} | ${cells[c + 1]}`,
+          block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+        );
+      }
+    }
+  }
+
+  const labelColon = trimmed.match(DATA_HOME_LABEL_COLON_RE);
+  if (labelColon) {
+    let val = (labelColon[1] || labelColon[2] || '').trim();
+    if (!val) val = nextValue || '';
+    if (valueClaimsSessionDataAsHome(val)) {
+      pushDataHomeHit(
+        hits,
+        block,
+        'data-home-label',
+        stripped,
+        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+      );
+    }
+  }
+
+  const isForm = trimmed.match(DATA_HOME_IS_RE);
+  if (isForm) {
+    let val = extractIsFormValue(isForm[1] || isForm[2] || '');
+    if (!val) val = extractIsFormValue(nextValue || '');
+    if (valueClaimsSessionDataAsHome(val)) {
+      pushDataHomeHit(
+        hits,
+        block,
+        'data-home-is',
+        stripped,
+        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+      );
+    }
+  }
+
+  const eqForm = trimmed.match(DATA_HOME_EQ_RE);
+  if (eqForm) {
+    let val = (eqForm[1] || eqForm[2] || '').trim();
+    if (!val) val = nextValue || '';
+    if (valueClaimsSessionDataAsHome(val)) {
+      pushDataHomeHit(
+        hits,
+        block,
+        'data-home-eq',
+        stripped,
+        block.offsetToLine ? block.offsetToLine(unitStartOffset) : block.startLine
+      );
+    }
+  }
+}
+
 /**
- * Label → value forms on markdown blocks: table cells, heading (+ next block),
- * "label:" / "is" / "=" on paragraph or list_item text (line wraps already joined).
+ * Expand fences for data-home: markdown/text langs → re-segment; code langs →
+ * treat fence body as prose lines (paths in code are real).
+ */
+function expandBlocksForDataHome(blocks) {
+  const out = [];
+  for (const block of blocks || []) {
+    if (block.type !== 'fence') {
+      out.push(block);
+      continue;
+    }
+    if (isMarkdownFenceLang(block.fenceInfo)) {
+      out.push(...segmentFenceContentAsMarkdown(block));
+      continue;
+    }
+    // Code fence: scan body as a synthetic paragraph per non-empty run, with
+    // physical lines relative to the fence content start.
+    const content = String(block.content || '');
+    const inner = segmentMarkdown(content, {
+      lineOffset: block.startLine,
+      skipPreprocess: false,
+    });
+    // Prefer segmented inner blocks; if empty, fall back to one paragraph
+    if (inner.length > 0) {
+      out.push(...inner);
+    } else if (content.trim()) {
+      out.push({
+        type: 'paragraph',
+        text: content.replace(/\n/g, ' ').trim(),
+        startLine: block.startLine + 1,
+        endLine: block.endLine - (block.closed ? 1 : 0),
+        lines: content.split('\n'),
+        offsetToLine: (pos) => {
+          const lines = content.split('\n');
+          let off = 0;
+          for (let i = 0; i < lines.length; i += 1) {
+            const piece = i === 0 ? lines[i].trim() : lines[i].trim();
+            if (i > 0) off += 1;
+            if (pos < off + piece.length) return block.startLine + 1 + i;
+            off += piece.length;
+          }
+          return block.startLine + 1;
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Label → value forms on sentences inside blocks (and fence expansions).
+ * List/quote markers stripped before ^-anchored label checks. One sentence
+ * cannot extinguish another (correct home in sentence 1, wrong in sentence 2).
  */
 function scanDataHomeMisclaimsInBlocks(blocks) {
   const hits = [];
-  const list = blocks || [];
+  const list = expandBlocksForDataHome(blocks);
 
   for (let bi = 0; bi < list.length; bi += 1) {
     const block = list[bi];
     if (block.type === 'fence') continue;
 
-    // Structured GFM table
     if (block.type === 'table') {
       const rows = [block.headers || [], ...(block.rows || [])];
       rows.forEach((cells) => {
@@ -1372,21 +1707,9 @@ function scanDataHomeMisclaimsInBlocks(blocks) {
       continue;
     }
 
-    const norm = normalizePathProse(block.text || '');
+    const norm = normalizePathProse(stripListAndQuoteMarkers(block.text || ''));
     const trimmed = norm.trim();
 
-    // Single-line pipe row without GFM separator (degenerate table in a paragraph)
-    if ((block.type === 'paragraph' || block.type === 'list_item')
-      && /^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
-      const cells = splitTableCells(trimmed);
-      for (let c = 0; c + 1 < cells.length; c += 1) {
-        if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
-          pushDataHomeHit(hits, block, 'data-home-table');
-        }
-      }
-    }
-
-    // Heading: value after ":" or next non-empty block
     if (block.type === 'heading' && DATA_HOME_LABEL_RE.test(trimmed)) {
       const colonTail = trimmed.match(/:\s*(.+)$/);
       if (colonTail && valueClaimsSessionDataAsHome(colonTail[1])) {
@@ -1404,39 +1727,29 @@ function scanDataHomeMisclaimsInBlocks(blocks) {
       continue;
     }
 
-    // The/Default/Agent data home: path (same block or next)
-    const labelColon = trimmed.match(DATA_HOME_LABEL_COLON_RE);
-    if (labelColon && block.type !== 'heading') {
-      let val = (labelColon[1] || labelColon[2] || '').trim();
-      if (!val) {
-        val = nextNonEmptyBlockText(list, bi + 1).value;
+    const raw = block.type === 'list_item'
+      ? (block.itemBody != null ? block.itemBody : stripListAndQuoteMarkers(block.text))
+      : block.text;
+    const sentences = splitSentences(raw, (off) => {
+      // itemBody offsets are relative to itemBody; map via full block text when possible
+      if (block.type === 'list_item' && block.itemBody != null && block.text) {
+        const markerLen = String(block.text).length - String(block.itemBody).length;
+        const adj = Math.max(0, markerLen) + off;
+        return block.offsetToLine ? block.offsetToLine(adj) : block.startLine;
       }
-      if (valueClaimsSessionDataAsHome(val)) {
-        pushDataHomeHit(hits, block, 'data-home-label');
-      }
-    }
+      return block.offsetToLine ? block.offsetToLine(off) : block.startLine;
+    });
+    const units = sentences.length > 0
+      ? sentences
+      : [{ text: raw, startOffset: 0, endOffset: String(raw).length, line: block.startLine }];
 
-    const isForm = trimmed.match(DATA_HOME_IS_RE);
-    if (isForm) {
-      let val = extractIsFormValue(isForm[1] || isForm[2] || '');
-      if (!val) {
-        val = extractIsFormValue(nextNonEmptyBlockText(list, bi + 1).value);
-      }
-      if (valueClaimsSessionDataAsHome(val)) {
-        pushDataHomeHit(hits, block, 'data-home-is');
-      }
-    }
-
-    const eqForm = trimmed.match(DATA_HOME_EQ_RE);
-    if (eqForm) {
-      let val = (eqForm[1] || eqForm[2] || '').trim();
-      if (!val) {
-        val = nextNonEmptyBlockText(list, bi + 1).value;
-      }
-      if (valueClaimsSessionDataAsHome(val)) {
-        pushDataHomeHit(hits, block, 'data-home-eq');
-      }
-    }
+    const nextVal = nextNonEmptyBlockText(list, bi + 1).value;
+    units.forEach((unit, ui) => {
+      const following = ui + 1 < units.length
+        ? stripListAndQuoteMarkers(units[ui + 1].text)
+        : nextVal;
+      scanDataHomeOnProseUnit(hits, block, unit.text, unit.startOffset, following);
+    });
   }
   return hits;
 }
@@ -1601,16 +1914,28 @@ function lineForForbidMatch(unit, match) {
   if (!block || typeof block.offsetToLine !== 'function') return unit.startLine;
   if (!match) return unit.startLine;
   // Prefer locating the match text in the original block text for a true line.
-  const raw = String(block.text || '');
+  const raw = String(block.text || unit.text || '');
   const needle = match.text || '';
   if (needle) {
     const at = raw.indexOf(needle);
     if (at >= 0) return block.offsetToLine(at);
   }
-  if (typeof match.index === 'number' && !unit.isTableCell) {
+  if (typeof match.index === 'number' && !unit.isTableCell && !unit.isSentence) {
     return block.offsetToLine(match.index);
   }
+  if (unit.isSentence && typeof unit.startOffset === 'number' && typeof match.index === 'number') {
+    return block.offsetToLine(unit.startOffset + match.index);
+  }
   return unit.startLine;
+}
+
+/**
+ * hooks-not-yet: conditional when/if/once/after/until + ≤4 words before the
+ * "hooks are/is …" match is not a claim that hooks already run.
+ */
+function isHooksEnabledConditional(text, matchIndex) {
+  const before = String(text).slice(0, matchIndex);
+  return /(?:^|[^\w])(?:when|if|once|after|until)(?:\s+\S+){0,4}\s+$/i.test(before);
 }
 
 function scanFactHits(fact, textByRel) {
@@ -1663,8 +1988,8 @@ function scanFactHits(fact, textByRel) {
       }
     }
 
-    // Prose forbid rules scan block text (not physical lines), so wraps of any
-    // form are visible to negation and pattern matching.
+    // Prose forbid rules scan sentence units inside blocks (wraps glued, but
+    // one sentence cannot extinguish another).
     if (
       fact.id !== 'rules-globs'
       && fact.id !== 'data-home'
@@ -1673,33 +1998,62 @@ function scanFactHits(fact, textByRel) {
     ) {
       const units = proseUnitsFromBlocks(blocks);
       for (const unit of units) {
-        let unitAllowSpans = null;
-        for (const rule of fact.forbidCompiled || []) {
-          const text = unit.text;
-          const hay = rule.normalizePaths ? normalizePathProse(text) : text;
-          if (!unitAllowSpans) unitAllowSpans = collectAllowSpans(hay, fileAllows);
-          const matches = findRuleMatches(rule, text);
-          let hitMatch = null;
-          for (const match of matches) {
-            const applyNegation = rule.skipIfNegated !== false;
-            if (applyNegation && isMatchNegated(match.hay, match.index, match.length)) {
-              continue;
-            }
-            const ruleKey = rule.pattern || rule.substring || '*';
-            if (coverMatchWithAllow(match, unitAllowSpans, allowCoverCounts, ruleKey)) {
-              continue;
-            }
-            hitMatch = match;
-            break;
-          }
-          if (hitMatch) {
-            hits.push({
-              file: rel,
-              line: lineForForbidMatch(unit, hitMatch),
-              text: String(unit.text).trim().slice(0, 200),
-              rule: rule.pattern || rule.substring,
+        const sentenceUnits = unit.isTableCell || unit.isFenceLine
+          ? [unit]
+          : (() => {
+            const sents = splitSentences(unit.text, (off) => {
+              if (unit.block && unit.block.offsetToLine) {
+                return unit.block.offsetToLine(off);
+              }
+              return unit.startLine;
             });
-            break;
+            if (sents.length === 0) return [unit];
+            return sents.map((s) => ({
+              text: s.text,
+              startLine: s.line,
+              startOffset: s.startOffset,
+              block: unit.block,
+              isTableCell: false,
+              isSentence: true,
+            }));
+          })();
+
+        for (const sUnit of sentenceUnits) {
+          let unitAllowSpans = null;
+          for (const rule of fact.forbidCompiled || []) {
+            const text = sUnit.text;
+            const hay = rule.normalizePaths ? normalizePathProse(text) : text;
+            if (!unitAllowSpans) unitAllowSpans = collectAllowSpans(hay, fileAllows);
+            const matches = findRuleMatches(rule, text);
+            let hitMatch = null;
+            for (const match of matches) {
+              const applyNegation = rule.skipIfNegated !== false;
+              if (applyNegation && isMatchNegated(match.hay, match.index, match.length)) {
+                continue;
+              }
+              if (
+                fact.id === 'hooks-not-yet'
+                && /hooks?\s+(?:are|is)/i.test(match.text || text.slice(match.index, match.index + match.length))
+                && isHooksEnabledConditional(match.hay, match.index)
+              ) {
+                continue;
+              }
+              const ruleKey = rule.pattern || rule.substring || '*';
+              if (coverMatchWithAllow(match, unitAllowSpans, allowCoverCounts, ruleKey)) {
+                continue;
+              }
+              hitMatch = match;
+              break;
+            }
+            if (hitMatch) {
+              hits.push({
+                file: rel,
+                line: lineForForbidMatch(sUnit, hitMatch),
+                text: String(sUnit.text).trim().slice(0, 200),
+                rule: rule.pattern || rule.substring,
+              });
+              break;
+            }
           }
         }
       }
@@ -2402,6 +2756,10 @@ module.exports = {
   hasNestedQuantifiers,
   hasReDoSRisk,
   probeRegexReDoS,
+  probeRegexReDoSSync,
+  splitSentences,
+  isHooksEnabledConditional,
+  stripListAndQuoteMarkers,
   normalizePathProse,
   normalizePathProseFold,
   normalizeBundleText,

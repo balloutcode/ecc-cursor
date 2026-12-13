@@ -30,11 +30,17 @@ const {
   isMatchNegated,
   isSentenceBoundaryAt,
   segmentMarkdown,
+  splitSentences,
+  isHooksEnabledConditional,
   ALLOW_EXTRA_CONTEXT_MIN,
   AGENT_FRONTMATTER_ALLOW,
 } = require('../../scripts/lib/cursor-plugin/facts');
 const { normalizeBundleText } = require('../../scripts/lib/cursor-plugin/bundle-text');
 const { scanUnbalancedMarkdownFences } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const {
+  stripHtmlCommentsPreserveLines,
+  stripBlockquotePrefixes,
+} = require('../../scripts/lib/cursor-plugin/markdown-blocks');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const REGISTRY_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'bundle-facts.json');
@@ -1136,6 +1142,203 @@ function runTests() {
       assert.strictEqual(warnings.length, 0, JSON.stringify(warnings));
       assert.ok(normalizeBundleText(bombed).startsWith('```'));
       assert.ok(!normalizeBundleText(bombed).startsWith('\uFEFF'));
+    });
+  });
+
+  check('review#7 HIGH1: list-item remote-clients intro + nested bullets hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'inline.md':
+          '- Remote MCP clients include Grok Build, Cursor, and Windsurf.\n',
+        'nested.md':
+          '- Remote MCP clients include:\n  - Grok Build\n  - Cursor\n',
+        'ok.md':
+          '- Remote MCP clients include:\n  - Cursor\n  - Windsurf\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'inline.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'nested.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#7 HIGH2: sentence-level include vs negation / unlike', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'hit-neg.md':
+          'Remote MCP clients include Grok Build and Cursor. Grok Build is not a remote MCP client.\n',
+        'hit-unlike.md':
+          'Remote MCP clients include Grok Build and Cursor. Unlike remote HTTP servers, stdio is local.\n',
+        'ok-launch.md':
+          'Remote MCP clients include Cursor and Windsurf. Grok Build launches the stdio process.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'hit-neg.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'hit-unlike.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok-launch.md').length, 0, JSON.stringify(hits));
+      const sents = splitSentences(
+        'Remote MCP clients include Grok Build and Cursor. Grok Build is not a remote MCP client.'
+      );
+      assert.strictEqual(sents.length, 2);
+    });
+  });
+
+  check('review#7 MEDIUM3: include: blank then enumeration paragraph hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'enum.md':
+          'Remote MCP clients include:\n\nGrok Build, Cursor, and Windsurf.\n',
+        'ok.md':
+          'Remote MCP clients include:\n\nCursor, Windsurf, and Cline.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'enum.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#7 MEDIUM4: data-home second sentence hits; sessions prose stays 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'two.md':
+          'The default agent data home is ~/.cursor/ecc. The agent data directory is ~/.cursor/ecc/session-data/.\n',
+        'ok.md':
+          'The default agent data home is ~/.cursor/ecc. Sessions are stored in ~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 'two.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#7 MEDIUM5: list-marker data-home label hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'li.md':
+          '- The default agent data home: ~/.cursor/ecc/session-data/\n',
+        'wrap.md':
+          '- The default agent data home:\n  `~/.cursor/ecc/session-data/`\n',
+        'ok.md':
+          '- The default agent data home: ~/.cursor/ecc\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 'li.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'wrap.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#7 MEDIUM6: fence markdown scanned; code fence data-home yes mcp no', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'dh-md.md':
+          'Intro\n\n```markdown\nThe default agent data home is ~/.cursor/ecc/session-data/\n```\n',
+        'mcp-md.md':
+          '## Remote MCP clients\n\n```text\n- Grok Build\n```\n',
+        'dh-js.md':
+          '```js\nconst home = "~/.cursor/ecc/session-data/";\n// The default agent data home is ~/.cursor/ecc/session-data/\n```\n',
+        'mcp-js.md':
+          '## Remote MCP clients\n\n```js\nconst clients = ["Grok Build"];\n```\n',
+      });
+      const result = runReal(dir);
+      const dh = factHits(result, 'data-home');
+      const mcp = factHits(result, 'mcp-transport');
+      assert.ok(dh.some(h => h.file === 'dh-md.md'), JSON.stringify(dh));
+      assert.ok(mcp.some(h => h.file === 'mcp-md.md'), JSON.stringify(mcp));
+      assert.ok(dh.some(h => h.file === 'dh-js.md'), JSON.stringify(dh));
+      assert.strictEqual(mcp.filter(h => h.file === 'mcp-js.md').length, 0, JSON.stringify(mcp));
+    });
+  });
+
+  check('review#7 LOW7: blockquote list under remote-clients hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'q.md': '## Remote MCP clients\n\n> - Grok Build\n',
+        'ok.md': '## Remote MCP clients\n\n> - Cursor\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'q.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+      assert.ok(!stripBlockquotePrefixes('> - Grok Build\n').startsWith('>'));
+    });
+  });
+
+  check('review#7 LOW8: HTML comment ignored; Restart verb not a client', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'comment.md':
+          '<!--\n## Remote MCP clients\n- Grok Build\n-->\n\n## Using the plugin\n\n- Cursor\n',
+        'restart.md':
+          '## Remote MCP clients\n\n- Restart Grok Build after a local copy\n- Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.strictEqual(hits.filter(h => h.file === 'comment.md').length, 0, JSON.stringify(hits));
+      const restart = hits.filter(h => h.file === 'restart.md');
+      assert.ok(restart.some(h => /^- Grok Build/.test(h.text) || h.text.trim() === 'Grok Build' || /Grok Build$/.test(h.text.trim())), JSON.stringify(restart));
+      assert.ok(!restart.some(h => /Restart Grok Build/i.test(h.text)), JSON.stringify(restart));
+      const stripped = stripHtmlCommentsPreserveLines('a\n<!--\n## H\n-->\nb\n');
+      assert.strictEqual(stripped.split('\n').length, 'a\n<!--\n## H\n-->\nb\n'.split('\n').length);
+    });
+  });
+
+  check('review#7 LOW9: conditional when hooks are enabled is 0; bare claim hits', () => {
+    const whenLine = 'Restart the session when the plugin hooks are enabled.';
+    assert.ok(isHooksEnabledConditional(whenLine, whenLine.search(/\bhooks\b/i)));
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'when.md':
+          'Restart the session when the plugin hooks are enabled.\n',
+        'if.md':
+          'Reload if ECC hooks are active in the project.\n',
+        'bad.md':
+          'Plugin hooks are already active in this build.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'hooks-not-yet');
+      assert.strictEqual(hits.filter(h => h.file === 'when.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'if.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'bad.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#7 LOW10: nested-group ReDoS ^((a)+)+$ rejected on load', () => {
+    assert.strictEqual(hasNestedQuantifiers('^((a)+)+$'), true);
+    assert.strictEqual(hasReDoSRisk('^((a)+)+$'), true);
+    withTempDir((dir) => {
+      const p = path.join(dir, 'nested.json');
+      fs.writeFileSync(p, JSON.stringify({
+        version: 1,
+        facts: [{
+          id: 'x',
+          statement: 's',
+          source: 't',
+          status: 'verified',
+          mode: 'observe',
+          forbid: [{ pattern: '^((a)+)+$', flags: '' }],
+          allow: [],
+        }],
+        classes: [],
+        frozen: [],
+      }));
+      const l = loadFactsRegistry(p);
+      assert.strictEqual(l.ok, false, l.summary);
+      assert.ok(/ReDoS/i.test(l.error || l.summary), l.summary);
     });
   });
 
