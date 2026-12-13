@@ -209,6 +209,41 @@ function stripAllowlisted(line, entries) {
   }, line);
 }
 
+/**
+ * Bare `$ECC_PLUGIN_ROOT` or `${ECC_PLUGIN_ROOT}` without `:-`. The agent shell
+ * does not set ECC_PLUGIN_ROOT, so these expand empty. Does not match
+ * `${ECC_PLUGIN_ROOT:-...}` or `process.env.ECC_PLUGIN_ROOT`.
+ */
+function lineHasBareEccPluginRoot(line) {
+  const text = String(line);
+  if (/\$ECC_PLUGIN_ROOT(?![A-Za-z0-9_])/.test(text)) return true;
+  if (/\$\{ECC_PLUGIN_ROOT\}/.test(text)) return true;
+  return false;
+}
+
+/** Bundle gate: bare ECC plugin-root shell forms that should have been rewritten. */
+function scanBarePluginRoot(root) {
+  const warnings = [];
+  for (const file of walkBundleFiles(root)) {
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (rel.includes('__pycache__') || rel.endsWith('.pyc')) continue;
+    let text;
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      warnings.push(`bare-plugin-root unreadable: ${rel}: ${err.message}`);
+      continue;
+    }
+    text.split(/\n/).forEach((line, index) => {
+      if (lineHasBareEccPluginRoot(line)) {
+        warnings.push(`bare-plugin-root: ${rel}:${index + 1}: ${line.trim().slice(0, 180)}`);
+      }
+    });
+  }
+  warnings.sort();
+  return warnings;
+}
+
 function scanClaudeBundle(root, allowlist) {
   const entries = Array.isArray(allowlist && allowlist.entries) ? allowlist.entries : [];
   const words = Array.isArray(allowlist && allowlist.words) ? allowlist.words : [];
@@ -324,8 +359,10 @@ module.exports = {
   lineHasMarker,
   lineHasBareClaudeWord,
   lineHasBashToolName,
+  lineHasBareEccPluginRoot,
   textHasSplitHeadless,
   textHasMultilineVariableCli,
   stripAllowlisted,
+  scanBarePluginRoot,
   scanClaudeBundle,
 };

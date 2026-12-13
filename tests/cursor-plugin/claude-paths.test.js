@@ -12,7 +12,16 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { scanClaudeBundle, walkBundleFiles, lineHasMarker, lineHasBareClaudeWord, lineHasBashToolName } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const {
+  scanClaudeBundle,
+  scanBarePluginRoot,
+  walkBundleFiles,
+  lineHasMarker,
+  lineHasBareClaudeWord,
+  lineHasBashToolName,
+  lineHasBareEccPluginRoot,
+} = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const T = require('../../scripts/lib/cursor-plugin/transforms');
 const { claudeScanExitCode } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -64,6 +73,23 @@ function runTests() {
 
   t('bundle scan matches the allowlist by file, substring, and count', () => {
     assert.deepStrictEqual(scan.warnings, []);
+  });
+
+  t('bare ECC_PLUGIN_ROOT shell forms are warnings and absent from the build', () => {
+    assert.strictEqual(lineHasBareEccPluginRoot('bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh'), true);
+    assert.strictEqual(lineHasBareEccPluginRoot('"$ECC_PLUGIN_ROOT"/commands'), true);
+    assert.strictEqual(lineHasBareEccPluginRoot('echo ${ECC_PLUGIN_ROOT}'), true);
+    assert.strictEqual(lineHasBareEccPluginRoot(`node "${T.PLUGIN_ROOT_SHELL_RESOLVER}/scripts/x.js"`), false);
+    assert.strictEqual(lineHasBareEccPluginRoot('process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT'), false);
+    assert.deepStrictEqual(scanBarePluginRoot(OUT_ROOT), []);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bare-plugin-root-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'note.md'), 'bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh\n');
+      const warnings = scanBarePluginRoot(dir);
+      assert.ok(warnings.some(warning => warning.startsWith('bare-plugin-root:')), warnings.join('\n'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   t('bare Claude is a warning the path gate does not raise', () => {

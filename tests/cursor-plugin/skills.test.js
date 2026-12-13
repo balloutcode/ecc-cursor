@@ -119,12 +119,12 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 305 upstream skills, 68 lang skills with paths, 49 path rules, 1 allowlisted', () => {
+  t('report.skills: 305 upstream skills, 68 lang skills with paths, 53 path rules, 1 allowlisted', () => {
     assert.strictEqual(report.skills.total, 305);
     assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
-    assert.strictEqual(report.skills.pathMapRules, 49);
+    assert.strictEqual(report.skills.pathMapRules, 53);
     assert.strictEqual(report.skills.allowlisted.length, 1);
     assert.strictEqual(report.skills.allowedToolsRestated, 2); // inherit-legacy-style, videodb
     assert.ok(report.skills.pathRewrites > 0, 'no path rewrites recorded');
@@ -219,6 +219,28 @@ function runTests() {
     const executable = stock.split('\n').filter(line => /bash |RESULTS_JSON=|<<< /.test(line));
     for (const line of executable) {
       assert.ok(!line.includes('<ECC_AGENT_DATA_HOME>'), `angle brackets in executable stocktake line: ${line.trim().slice(0, 140)}`);
+    }
+  });
+
+  t('bare ECC_PLUGIN_ROOT shell forms get the three-tier resolver', () => {
+    const rules = S.compilePathRules(S.loadPathMap(REPO_ROOT), new Set(['my-skill']));
+    const full = T.PLUGIN_ROOT_SHELL_RESOLVER;
+    const cases = [
+      ['bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh', `bash ${full}/skills/x/scripts/a.sh`],
+      ['"$ECC_PLUGIN_ROOT"/commands \\', `"${full}"/commands \\`],
+      ['echo ${ECC_PLUGIN_ROOT}', `echo ${full}`],
+      [`node "${full}/scripts/x.js"`, `node "${full}/scripts/x.js"`],
+      [
+        'process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT',
+        'process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT',
+      ],
+      [
+        'node "${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/scripts/x.js"',
+        `node "${full}/scripts/x.js"`,
+      ],
+    ];
+    for (const [input, expected] of cases) {
+      assert.strictEqual(S.applyPathRulesToLine(input, rules).out, expected, input);
     }
   });
 

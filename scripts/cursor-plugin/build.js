@@ -45,7 +45,7 @@ const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
-const { scanClaudeBundle } = require('../lib/cursor-plugin/claude-bundle-scan');
+const { scanClaudeBundle, scanBarePluginRoot } = require('../lib/cursor-plugin/claude-bundle-scan');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 
@@ -426,7 +426,10 @@ function collectHooks(hookMap, hooksSrc = path.join(LAYER_ROOT, 'hooks-src')) {
 // script require-closure
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs))\b/gm;
-const SHELL_ROOT_SCRIPT_RE = /\$(?:ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const SHELL_ROOT_SCRIPT_RE = new RegExp(
+  `(?:\\$(?:ECC_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+  'g'
+);
 const CONCAT_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
 const REQUIRE_RE = /require\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
 
@@ -1009,6 +1012,8 @@ function build() {
 
   const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
   warnings.push(...claudeScan.warnings);
+  const barePluginRootWarnings = scanBarePluginRoot(OUT_ROOT);
+  warnings.push(...barePluginRootWarnings);
 
   const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (mcpJson ? 1 : 0);
   const totalFiles = allOps.length + rawFiles;

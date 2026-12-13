@@ -340,7 +340,10 @@ function runTests() {
       return candidates.find(candidate => fs.existsSync(path.join(OUT_ROOT, candidate))) || null;
     };
     for (const file of walkMd(commandsDir)) {
-      const shellVarRe = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+      const shellVarRe = new RegExp(
+        `(?:\\$(ECC_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+        'g'
+      );
       const concatRe = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
       const plainRe = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/g;
       const content = fs.readFileSync(file, 'utf8');
@@ -348,7 +351,9 @@ function runTests() {
       const note = (label, rel) => {
         if (!resolveBuilt(rel)) missing.push(`${label} ${rel} <- ${base}`);
       };
-      for (const matched of content.matchAll(shellVarRe)) note(`$${matched[1]}`, matched[2]);
+      for (const matched of content.matchAll(shellVarRe)) {
+        note(matched[1] ? `$${matched[1]}` : 'plugin-root', matched[2]);
+      }
       for (const matched of content.matchAll(concatRe)) note('require(_r)', matched[1]);
       for (const matched of content.matchAll(plainRe)) {
         let rel = matched[1];

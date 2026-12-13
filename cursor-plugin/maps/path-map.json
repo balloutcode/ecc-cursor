@@ -134,20 +134,20 @@
       "regex": "~/\\.claude/skills/([a-z0-9-]+)",
       "replace": "$ECC_PLUGIN_ROOT/skills/$1",
       "builtSkillsOnly": true,
-      "note": "References to an installed ECC skill's own files (scripts, hooks) resolve inside the installed plugin. Names not in the build fall through to user-skills-dir.",
+      "note": "References to an installed ECC skill's own files (scripts, hooks) resolve inside the installed plugin. Names not in the build fall through to user-skills-dir. The bare $ECC_PLUGIN_ROOT form is upgraded by plugin-root-ecc-bare-dollar.",
       "example": {
         "in": "bash ~/.claude/skills/my-skill/scripts/scan.sh",
-        "out": "bash $ECC_PLUGIN_ROOT/skills/my-skill/scripts/scan.sh"
+        "out": "bash ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/skills/my-skill/scripts/scan.sh"
       }
     },
     {
       "id": "user-rule-file",
       "regex": "~/\\.claude/rules/([\\w-]+)/([\\w-]+)\\.md(?![\\w-])",
       "replace": "$ECC_PLUGIN_ROOT/rules/$1-$2.mdc",
-      "note": "Installed ECC rules are the plugin's flattened .mdc files (phase-2 naming).",
+      "note": "Installed ECC rules are the plugin's flattened .mdc files (phase-2 naming). The bare $ECC_PLUGIN_ROOT form is upgraded by plugin-root-ecc-bare-dollar.",
       "example": {
         "in": "uv run python -m scripts.run ~/.claude/rules/common/testing.md",
-        "out": "uv run python -m scripts.run $ECC_PLUGIN_ROOT/rules/common-testing.mdc"
+        "out": "uv run python -m scripts.run ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/rules/common-testing.mdc"
       }
     },
     {
@@ -490,10 +490,10 @@
       "match": "CLAUDE_SKILL_DIR",
       "replace": "ECC_PLUGIN_ROOT",
       "marker": true,
-      "note": "Skill files resolve from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT. Per-skill overrides add the skill directory first.",
+      "note": "Skill files resolve from ECC_PLUGIN_ROOT, then CURSOR_PLUGIN_ROOT. Per-skill overrides add the skill directory first. Braced ${ECC_PLUGIN_ROOT} is upgraded by plugin-root-ecc-bare-braced.",
       "example": {
         "in": "echo ${CLAUDE_SKILL_DIR}",
-        "out": "echo ${ECC_PLUGIN_ROOT}"
+        "out": "echo ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}"
       }
     },
     {
@@ -505,6 +505,50 @@
       "example": {
         "in": "if CLAUDE_PLUGIN_ROOT is unset",
         "out": "if ECC_PLUGIN_ROOT is unset"
+      }
+    },
+    {
+      "id": "plugin-root-ecc-bare-dollar",
+      "match": "$ECC_PLUGIN_ROOT",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "marker": true,
+      "note": "Bare $ECC_PLUGIN_ROOT (including inside quotes) expands empty in the agent shell. Use the three-tier resolver. Does not match ${ECC_PLUGIN_ROOT:-...} or process.env.ECC_PLUGIN_ROOT.",
+      "example": {
+        "in": "bash $ECC_PLUGIN_ROOT/skills/x/scripts/a.sh",
+        "out": "bash ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/skills/x/scripts/a.sh"
+      }
+    },
+    {
+      "id": "plugin-root-ecc-bare-braced",
+      "match": "${ECC_PLUGIN_ROOT}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "marker": true,
+      "note": "Braced ${ECC_PLUGIN_ROOT} without :- also expands empty. Exact ${ECC_PLUGIN_ROOT} does not match forms that already have :-.",
+      "example": {
+        "in": "echo ${ECC_PLUGIN_ROOT}",
+        "out": "echo ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}"
+      }
+    },
+    {
+      "id": "plugin-root-cursor-bare-dollar",
+      "match": "$CURSOR_PLUGIN_ROOT",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "marker": true,
+      "note": "Bare $CURSOR_PLUGIN_ROOT is also unset in the agent shell. Prefer the same three-tier resolver. After plugin-root-short-fallback so ${ECC_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT} is already upgraded.",
+      "example": {
+        "in": "node \"$CURSOR_PLUGIN_ROOT/scripts/x.js\"",
+        "out": "node \"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}/scripts/x.js\""
+      }
+    },
+    {
+      "id": "plugin-root-cursor-bare-braced",
+      "match": "${CURSOR_PLUGIN_ROOT}",
+      "replace": "${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}",
+      "marker": true,
+      "note": "Braced ${CURSOR_PLUGIN_ROOT} without :- gets the three-tier resolver. Exact match does not touch ${CURSOR_PLUGIN_ROOT:-...}.",
+      "example": {
+        "in": "echo ${CURSOR_PLUGIN_ROOT}",
+        "out": "echo ${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}"
       }
     }
   ],
@@ -571,8 +615,8 @@
       {
         "id": "er-marketplace",
         "match": "\"$HOME\"/.claude/plugins/marketplaces/ecc/commands \\",
-        "replace": "\"$ECC_PLUGIN_ROOT\"/commands \\",
-        "note": "ECC commands live in the installed plugin on Cursor."
+        "replace": "\"${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}\"/commands \\",
+        "note": "ECC commands live in the installed plugin on Cursor. Three-tier plugin-root resolver; bare $ECC_PLUGIN_ROOT expands empty in the agent shell."
       },
       {
         "id": "er-cache",

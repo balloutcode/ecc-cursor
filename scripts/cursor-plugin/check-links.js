@@ -51,8 +51,14 @@ function tokenize(content) {
 }
 
 const SCRIPT_REF_RE = /(?:^|[\s"'`(=])((?:\.{1,2}\/)?scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))\b/gm;
-const PLUGIN_SKILL_SCRIPT_RE = /\$ECC_PLUGIN_ROOT\/skills\/([a-z0-9-]+)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
-const SHELL_VAR_SCRIPT_RE = /\$(ECC_ROOT|PLUGIN_ROOT|ECC_PLUGIN_ROOT)\/(scripts\/[\w@+.,~/-]+\.(?:js|cjs|mjs|py|sh))/g;
+const PLUGIN_SKILL_SCRIPT_RE = new RegExp(
+  `${T.PLUGIN_ROOT_SHELL_PATTERN}\\/skills\\/([a-z0-9-]+)\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+  'g'
+);
+const SHELL_VAR_SCRIPT_RE = new RegExp(
+  `(?:\\$(ECC_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+  'g'
+);
 const CONCAT_LIB_REQUIRE_RE = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
 const WORKFLOW_REF_RE = /(?<![\w.-])workflows\/([\w.-]+\.workflow\.js)\b/g;
 const WORKFLOW_GLOB_RE = /(?<![\w.-])workflows\/\*\.workflow\.js\b/g;
@@ -174,7 +180,7 @@ function scanPathRefs(content, file, ctx) {
       continue;
     }
     if (!fs.existsSync(path.join(PLUGIN_ROOT, 'skills', skill, relScript))) {
-      ctx.add('scripts', `$ECC_PLUGIN_ROOT/skills/${skill}/${relScript}`, file);
+      ctx.add('scripts', `${T.PLUGIN_ROOT_SHELL_RESOLVER}/skills/${skill}/${relScript}`, file);
     }
   }
 
@@ -182,7 +188,8 @@ function scanPathRefs(content, file, ctx) {
   while ((m = SHELL_VAR_SCRIPT_RE.exec(content)) !== null) {
     const variable = m[1];
     const ref = m[2];
-    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `$${variable}/${ref}`, file);
+    const label = variable ? `$${variable}` : T.PLUGIN_ROOT_SHELL_RESOLVER;
+    if (!builtScriptExists(ref, ctx.builtScripts)) ctx.add('scripts', `${label}/${ref}`, file);
   }
 
   CONCAT_LIB_REQUIRE_RE.lastIndex = 0;
