@@ -1106,7 +1106,7 @@ function runTests() {
         args: {
           base: 'HEAD',
           phase: 'harness',
-          skip: ['preflight', 'scope-guard', 'build', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
           allowDirty: true,
         },
         baseline: {
@@ -1137,6 +1137,50 @@ function runTests() {
       assert.strictEqual(capturedEnv.ECC_TEST_SERIAL, undefined);
       const testsStep = result.steps.find(s => s.id === 'tests');
       assert.strictEqual(testsStep.status, 'ok');
+    });
+  });
+
+  check('bundle-diff skipped when build FAILs (no comparison)', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({ counts: {}, warnings: [1] }));
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phase: 'harness',
+          skip: ['preflight', 'scope-guard', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+          fast: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('build.js')) {
+            return { status: 1, stdout: '', stderr: 'build failed', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        runBundleDiffStep: (ctx) => {
+          if (ctx.buildOk) {
+            throw new Error('bundle-diff must not compare when build failed');
+          }
+          return require('../../scripts/lib/cursor-plugin/bundle-diff').runBundleDiffStep(ctx);
+        },
+      });
+      const bd = result.steps.find(s => s.id === 'bundle-diff');
+      assert.ok(bd);
+      assert.strictEqual(bd.status, 'FAIL');
+      assert.strictEqual(bd.details, 'build failed, bundle-diff not run');
     });
   });
 
@@ -1219,6 +1263,10 @@ function runTests() {
         runSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
         runChangedJsSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
         collectDirtyPaths: () => [],
+        runBundleDiffStep: () => ({
+          ok: true,
+          details: '+0 -0 ~0 (mode none)',
+        }),
       });
       assert.strictEqual(result.exitCode, 1);
       assert.ok(result.summary.includes('| tests | SKIPPED |'));

@@ -35,6 +35,11 @@ Restore `yarn.lock` if dirty; after `npm ci` / `yarn install`, run `git status` 
 `git checkout -- <path>` on any changed upstream file (including mode-only diffs).
 Bundle tree must match base (`diff -rq build/cursor-plugin/ecc-cursor`).
 
+**Temp / cache / parallelism (bundle-diff):** full-sha cache keys + manifest
+integrity; atomic tmp+rename publish; unique worktree/HEAD snapshot paths per
+process; verify `worktree remove` + prune; binary Buffer reads; extend
+`verify.test.js` when adding verify steps (skip or mock `bundle-diff`).
+
 Report: commit hash, push confirmation (no PR), per-finding before/after (built
 bundle when relevant), numeric check results, `## SUMMARY` verbatim.
 

@@ -19,6 +19,7 @@ const {
   formatListOutput,
   bundleDiffToJson,
   spawnNodeBuild,
+  snapshotHeadBundle,
 } = require('../lib/cursor-plugin/bundle-diff');
 
 function parseArgs(argv) {
@@ -49,6 +50,7 @@ Options:
 
 function main() {
   let args;
+  let headSnap = null;
   try {
     args = parseArgs(process.argv);
   } catch (err) {
@@ -63,40 +65,47 @@ function main() {
     return;
   }
 
-  const base = args.base || resolveDefaultBase(REPO_ROOT);
-  const headBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
-  const build = spawnNodeBuild(REPO_ROOT);
-  if (build.status !== 0) {
-    console.error(build.stderr || build.stdout || 'build failed');
-    process.exit(1);
-    return;
-  }
+  try {
+    const base = args.base || resolveDefaultBase(REPO_ROOT);
+    const liveBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
+    const build = spawnNodeBuild(REPO_ROOT);
+    if (build.status !== 0) {
+      console.error(build.stderr || build.stdout || 'build failed');
+      process.exit(1);
+      return;
+    }
+    headSnap = snapshotHeadBundle(liveBundle);
 
-  const baseMat = ensureBaseBundle(base, { repoRoot: REPO_ROOT });
-  if (!baseMat.ok) {
-    console.error(baseMat.error);
-    process.exit(1);
-    return;
-  }
+    const baseMat = ensureBaseBundle(base, { repoRoot: REPO_ROOT });
+    if (!baseMat.ok) {
+      console.error(baseMat.error);
+      process.exit(1);
+      return;
+    }
 
-  const diff = compareBundleTrees(baseMat.bundleRoot, headBundle);
-  if (args.json) {
-    console.log(JSON.stringify(bundleDiffToJson(diff, {
-      base,
-      baseSha: baseMat.sha,
-      fromCache: baseMat.fromCache,
-    }), null, 2));
+    const diff = compareBundleTrees(baseMat.bundleRoot, headSnap.bundleRoot);
+    if (args.json) {
+      console.log(JSON.stringify(bundleDiffToJson(diff, {
+        base,
+        baseSha: baseMat.sha,
+        fromCache: baseMat.fromCache,
+      }), null, 2));
+      process.exit(0);
+      return;
+    }
+
+    console.log(formatBundleDiffHeadline(diff));
+    console.log(formatCategoryTable(diff));
+    if (args.list) {
+      console.log('');
+      console.log(formatListOutput(diff));
+    }
     process.exit(0);
-    return;
+  } finally {
+    if (headSnap && typeof headSnap.cleanup === 'function') {
+      headSnap.cleanup();
+    }
   }
-
-  console.log(formatBundleDiffHeadline(diff));
-  console.log(formatCategoryTable(diff));
-  if (args.list) {
-    console.log('');
-    console.log(formatListOutput(diff));
-  }
-  process.exit(0);
 }
 
 if (require.main === module) {

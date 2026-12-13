@@ -28,7 +28,13 @@ const {
   factsHitsForJson,
   DEFAULT_REGISTRY_PATH,
 } = require('./facts');
-const { mergeBundleDiff, runBundleDiffStep } = require('./bundle-diff');
+const {
+  mergeBundleDiff,
+  runBundleDiffStep,
+  snapshotHeadBundle,
+  validateBundleDiffConfig,
+  DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
+} = require('./bundle-diff');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -191,6 +197,14 @@ function loadPhaseProfile(phaseId, options = {}) {
       ? { ...raw.bundleDiff, paths: raw.bundleDiff.paths ? [...raw.bundleDiff.paths] : undefined }
       : undefined,
   };
+
+  if (self.bundleDiff) {
+    try {
+      validateBundleDiffConfig(self.bundleDiff, phaseId);
+    } catch (err) {
+      throw new PhaseLoadError(err.message, 'INVALID_BUNDLE_DIFF');
+    }
+  }
 
   if (!self.extends) return self;
 
@@ -1278,6 +1292,9 @@ function runVerify(options = {}) {
   // c) build
   let buildCounts = null;
   let buildWarnings = null;
+  let buildStepOk = false;
+  let headBundleSnapshotRoot = null;
+  let releaseHeadBundleSnapshot = null;
   {
     const skipped = maybeSkip('build');
     if (!skipped) {
@@ -1313,12 +1330,21 @@ function runVerify(options = {}) {
         : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
       const warnOk = buildWarnings === 0;
       const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
+      buildStepOk = ok;
       const parts = [
         `exit ${result.status}`,
         `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
         countCmp.details,
       ];
       mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
+      if (ok) {
+        const liveBundle = options.bundleRoot
+          || path.join(repoRoot, BUNDLE_DIFF_DEFAULT_REL);
+        const snapFn = options.snapshotHeadBundle || snapshotHeadBundle;
+        const snap = snapFn(liveBundle, options.headSnapshotOptions || {});
+        headBundleSnapshotRoot = snap.bundleRoot;
+        releaseHeadBundleSnapshot = snap.cleanup;
+      }
     }
   }
 
@@ -1327,15 +1353,21 @@ function runVerify(options = {}) {
     const skipped = maybeSkip('bundle-diff');
     if (!skipped) {
       const t0 = Date.now();
+      const buildStep = steps.find(s => s.id === 'build');
+      const buildOk = buildStep
+        ? buildStep.status === 'ok'
+        : buildStepOk;
       const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
       const bundleDiffResult = bundleDiffRunner({
         base,
         repoRoot,
+        buildOk,
         bundleDiffConfig: phaseProfile.bundleDiff,
         runGit: options.runGit || runGit,
         spawnNode: options.spawnNode || spawnNode,
-        headBundleRoot: options.bundleRoot
-          || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor'),
+        headBundleRoot: options.headBundleSnapshotRoot != null
+          ? options.headBundleSnapshotRoot
+          : headBundleSnapshotRoot,
       });
       mark(createStepResult(
         'bundle-diff',
@@ -1635,6 +1667,12 @@ function runVerify(options = {}) {
   const overall = { ok, failCount, totalMs };
   const summary = formatSummaryBlock(steps, overall);
 
+  if (typeof releaseHeadBundleSnapshot === 'function') {
+    try {
+      releaseHeadBundleSnapshot();
+    } catch (_) { /* ignore */ }
+  }
+
   return {
     ok,
     exitCode: ok ? 0 : (exitCode || 1),
@@ -1726,4 +1764,5 @@ module.exports = {
   factsHitsForJson,
   runBundleDiffStep,
   mergeBundleDiff,
+  snapshotHeadBundle,
 };

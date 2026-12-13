@@ -93,12 +93,27 @@ node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
 
 `bundle-diff` compares the **built** plugin tree at HEAD to the tree built at
-`<base>` (base ref defaults like verify). Use it before a fix/review report to
-see added/removed/changed bundle paths and per-category counts. Phase profiles
-may set `bundleDiff`: `{ "mode": "none" }` (any bundle change fails verify),
-`{ "mode": "allow", "paths": ["skills/foo/**"] }` (only listed globs may
-change), or omit the field for report-only. Child profiles may only **narrow**
-`bundleDiff` (same rule as `allowedRoots`).
+`<base>` (base ref defaults like verify). Verify snapshots HEAD immediately
+after a successful build (not the live `build/` tree) so parallel `build.js`
+runs cannot cause false diffs. Use before a fix/review report to see
+added/removed/changed paths and per-category counts. Phase profiles set
+`bundleDiff`: `{ "mode": "none" }` (any change fails verify),
+`{ "mode": "allow", "paths": ["rules/**"] }` (only paths matching listed globs
+may change — child `allow` masks must each be **covered** by a parent mask, e.g.
+child `rules/foo/**` under parent `rules/**`), or omit for report-only. Modes
+are only `none` and `allow` (`allow` requires non-empty `paths`). Child
+profiles may only **narrow** (`none` stricter than `allow`; allow masks cannot
+widen).
+
+**Temp files, caches, parallelism (bundle-diff / base build):** cache keys use
+the **full** git sha; each cache carries a `manifest.json` (sha, file count,
+entries hash) verified before reuse; publish via unique staging dir + atomic
+rename (losers drop their staging and use the winner). Worktree and HEAD
+snapshot paths are **unique per process** (`pid` + random). Always check
+`worktree remove` status; on failure `rmSync` the directory and `git worktree
+prune`. Bundle files are read as **Buffer** (CRLF→LF only for valid UTF-8 text
+without NUL; symlinks hashed by target). New verify steps must not break existing
+`runVerify` unit tests (mock `bundle-diff` or add it to `--skip`).
 
 Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a
 pass/fail narrative beyond that block. The table below is reference only
