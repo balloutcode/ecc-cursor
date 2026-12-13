@@ -16,3 +16,4 @@
 - Базовая линия `npm test` на Windows для `3f14a103`: 41 падение из 10015 в 10 файлах (command-plugin-root, ecc-statusline-late, orchestrate-codex-worker, observe-entrypoint-allowlist, check-spec-freshness, continuous-learning-observe-runner, plugin-hook-bootstrap, grok-canonical-install, npmscan-workflow, antigravity-lifecycle). Базовую линию не чиним.
 - После merge upstream прогнать verify и обновить verify-baseline.json осознанно.
 - После merge upstream прогнать `node scripts/cursor-plugin/verify.js` и обновить якоря фактов/ratchet в `cursor-plugin/maps/bundle-facts.json` (baselines классов, allow-count, frozen sha256), если счётчики или замороженные поля реально сдвинулись — только осознанной правкой guard-файла.
+- Native dev-harness (не upstream): `.cursor/rules/ecc-cursor-dev-*.mdc`, `.cursor/skills/ecc-cursor-dev-loop/`, `.claude/settings.json` — см. AGENT-RULES § Native dev harness.

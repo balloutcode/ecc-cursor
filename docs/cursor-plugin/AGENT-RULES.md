@@ -178,6 +178,29 @@ Capitalized word).
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
 
+## Native dev harness
+
+Variant **B** (owner-approved): four repo-root paths outside the five trees are
+writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
+
+- `.cursor/rules/ecc-cursor-dev-always.mdc` — always-on process limits (marker
+  `ECC-NATIVE-A1`).
+- `.cursor/rules/ecc-cursor-dev-facts.mdc` — fact-engine edit boundaries (marker
+  `ECC-NATIVE-F1`).
+- `.cursor/skills/ecc-cursor-dev-loop/SKILL.md` — Fixer / Reviewer loop (marker
+  `ECC-NATIVE-S1`).
+- `.claude/settings.json` — `PostToolUse` hook →
+  `scripts/cursor-plugin/dev-hooks/post-tool.js`.
+
+Cloud agents load project `.cursor/rules/*.mdc` and `.cursor/skills/*` from
+**main at session start**; these surfaces take effect after merge to `main`.
+The PostToolUse hook runs from the working copy and may emit
+`hookSpecificOutput.additionalContext` (stdout JSON only; stderr / exit 2 are
+not visible to the agent).
+
+After each harness review/fix pass, **retro**: finding → rule bullet, skill step,
+verify check, or corpus case (`line` field).
+
 ## Scope profiles
 
 `cursor-plugin/maps/scope.json` defines the core writable surface.

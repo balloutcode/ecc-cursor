@@ -90,6 +90,32 @@ function runTests() {
     assert.strictEqual(classifyPath('.github/workflows/ci.yml', scope), 'out_of_scope');
   });
 
+  check('dev harness paths are allowed', () => {
+    const devPaths = [
+      '.cursor/rules/ecc-cursor-dev-always.mdc',
+      '.cursor/rules/ecc-cursor-dev-facts.mdc',
+      '.cursor/skills/ecc-cursor-dev-loop/SKILL.md',
+      '.claude/settings.json',
+    ];
+    for (const p of devPaths) {
+      assert.strictEqual(classifyPath(p, scope), 'allowed', p);
+      assert.strictEqual(classifyGitPath(p, scope), 'allowed', p);
+    }
+  });
+
+  check('neighbors of dev harness paths stay out of scope', () => {
+    const blocked = [
+      '.cursor/rules/other.mdc',
+      '.cursor/rules/ecc-cursor-dev-always.md',
+      '.cursor/skills/ecc-cursor-dev-loop/other.md',
+      '.claude/other.json',
+      '.cursor/hooks.json',
+    ];
+    for (const p of blocked) {
+      assert.strictEqual(classifyPath(p, scope), 'out_of_scope', p);
+    }
+  });
+
   check('root AGENTS.md is out of scope; nested AGENTS.md is allowed/guard', () => {
     assert.strictEqual(classifyPath('AGENTS.md', scope), 'out_of_scope');
     assert.strictEqual(classifyPath('cursor-plugin/AGENTS.md', scope), 'allowed');

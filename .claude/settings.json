@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/cursor-plugin/dev-hooks/post-tool.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
