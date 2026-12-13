@@ -75,6 +75,8 @@ function main() {
         })),
         summary: result.summary,
         guardFilesChanged: result.guardFilesChanged || '',
+        factsReport: result.factsReportSection || '',
+        factsHits: result.factsHits || [],
         error: result.error || null,
       }, null, 2));
     } else {

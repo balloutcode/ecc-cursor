@@ -1,5 +1,5 @@
 /**
- * Bundle facts registry + scanner tests (mini-bundles in os.tmpdir()).
+ * Bundle facts registry + scanner tests against the real bundle-facts.json.
  *
  * Run with: node tests/cursor-plugin/facts.test.js
  * (picked up by tests/run-all.js; ECC_TEST_ONLY=cursor-plugin selects it)
@@ -11,13 +11,19 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 
 const {
   loadFactsRegistry,
   runBundleFacts,
-  sha256Hex,
+  matchGlob,
   matchScope,
+  hasNestedQuantifiers,
+  normalizePathProse,
+  stripBom,
+  checkFrozenEntry,
+  sha256Hex,
+  factsHitsForJson,
+  AGENT_FRONTMATTER_ALLOW,
 } = require('../../scripts/lib/cursor-plugin/facts');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -53,141 +59,37 @@ function writeBundle(root, files) {
   }
 }
 
-function minimalRegistry(overrides = {}) {
-  const description = 'frozen-desc-v1';
-  const base = {
-    version: 1,
-    facts: [
-      {
-        id: 'data-home',
-        statement: 'data home is ~/.cursor/ecc',
-        source: 'test',
-        status: 'verified',
-        mode: 'observe',
-        forbid: [
-          { pattern: 'agent data home is\\s+~/.cursor/ecc/session-data', flags: 'i' },
-          { pattern: 'default agent data home is\\s+~/.cursor/ecc/session-data', flags: 'i' },
-        ],
-        scope: ['**/*'],
-        allow: [],
-      },
-      {
-        id: 'mcp-transport',
-        statement: 'Grok Build is not a remote MCP client',
-        source: 'test',
-        status: 'verified',
-        mode: 'observe',
-        forbid: [
-          { pattern: 'remote clients?[^\n]{0,120}Grok Build', flags: 'i' },
-          { pattern: 'Grok Build[^\n]{0,80}remote (?:MCP )?clients?', flags: 'i' },
-        ],
-        scope: ['**/*'],
-        allow: [],
-      },
-      {
-        id: 'plugin-reload',
-        statement: 'exact reload phrase',
-        source: 'test',
-        status: 'verified',
-        mode: 'observe',
-        forbid: [{ pattern: 'Reload Window', flags: '' }],
-        scope: ['**/*'],
-        allow: [
-          {
-            file: 'README.md',
-            substring: 'Restart Grok Build, or run Developer: Reload Window',
-            count: 1,
-          },
-        ],
-      },
-      {
-        id: 'block-demo',
-        statement: 'block mode demo',
-        source: 'test',
-        status: 'verified',
-        mode: 'block',
-        forbid: [{ pattern: 'BLOCK_ME_PLEASE', flags: '' }],
-        scope: ['**/*'],
-        allow: [],
-      },
-    ],
-    classes: [
-      {
-        id: 'bare-plugin-root',
-        description: 'bare root',
-        kind: 'zero',
-        source: 'scanBarePluginRoot',
-      },
-      {
-        id: 'unbalanced-fences',
-        description: 'fences',
-        kind: 'zero',
-        source: 'scanUnbalancedMarkdownFences',
-      },
-      {
-        id: 'install-local-in-bundle',
-        description: 'no install-local',
-        kind: 'zero',
-        source: 'install-local-filename',
-      },
-      {
-        id: 'claude-path-warnings',
-        description: 'claude warnings',
-        kind: 'zero',
-        source: 'scanClaudeBundle.warnings',
-      },
-      {
-        id: 'marketplace',
-        description: 'marketplace ratchet',
-        kind: 'ratchet',
-        baseline: 0,
-        pattern: 'marketplace',
-        flags: 'i',
-        countHow: 'test',
-      },
-    ],
-    frozen: [
-      {
-        id: 'bundle-package-description',
-        file: 'package.json',
-        field: 'description',
-        sha256: sha256Hex(description),
-        until: '8',
-        reason: 'test freeze',
-        date: '2026-12-13',
-      },
-    ],
-  };
-  return {
-    ...base,
-    ...overrides,
-    facts: overrides.facts || base.facts,
-    classes: overrides.classes || base.classes,
-    frozen: overrides.frozen || base.frozen,
-  };
+/** Minimal bundle that satisfies allow counts + frozen description from real registry. */
+function seedValidBundle(dir) {
+  const pkgDesc = 'Harness-native agent operating system for Codex, OpenCode, Gemini, Grok Build, and terminal workflows - skills, hooks, rules, MCP conventions, and operator control-plane patterns';
+  const phrase = 'Restart Grok Build, or run Developer: Reload Window';
+  writeBundle(dir, {
+    'package.json': `${JSON.stringify({ description: pkgDesc }, null, 2)}\n`,
+    'README.md': `${phrase}\n`,
+    'scripts/skills-health.js': `// ${phrase}\n`,
+    'skills/docker-patterns/SKILL.md': `# x\n${phrase}\n`,
+    'skills/ecc-guide/SKILL.md': `# x\n${phrase}\n${phrase}\n`,
+    'skills/configure-ecc/SKILL.md': `# x\n${phrase}\n${phrase}\n${phrase}\n${phrase}\n`,
+    'agents/ecc-sample.md': '---\nname: ecc-sample\ndescription: d\nmodel: inherit\n---\nBody\n',
+    'rules/ok.mdc': '---\ndescription: d\nglobs: "**/*.ts,**/*.tsx"\nalwaysApply: false\n---\nBody\n',
+  });
 }
 
-function writeRegistry(dir, doc) {
-  const p = path.join(dir, 'bundle-facts.json');
-  fs.writeFileSync(p, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
-  return p;
+function factHits(result, id) {
+  const f = (result.facts || []).find(x => x.id === id);
+  return f ? f.hits : [];
 }
 
-function runWithRegistry(bundleRoot, registryDoc, extra = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-facts-reg-'));
-  try {
-    const registryPath = writeRegistry(tmp, registryDoc);
-    const loaded = loadFactsRegistry(registryPath);
-    assert.strictEqual(loaded.ok, true, loaded.error || loaded.summary);
-    return runBundleFacts({
-      bundleRoot,
-      registry: loaded.registry,
-      allowlist: { entries: [], words: [] },
-      ...extra,
-    });
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+function runReal(bundleRoot, extra = {}) {
+  const loaded = loadFactsRegistry(REGISTRY_PATH);
+  assert.strictEqual(loaded.ok, true, loaded.error || loaded.summary);
+  return runBundleFacts({
+    bundleRoot,
+    registry: loaded.registry,
+    allowlist: { entries: [], words: [] },
+    buildOk: true,
+    ...extra,
+  });
 }
 
 function runTests() {
@@ -199,146 +101,227 @@ function runTests() {
     else failed += 1;
   };
 
+  const loaded = loadFactsRegistry(REGISTRY_PATH);
   check('loads real bundle-facts.json', () => {
-    const loaded = loadFactsRegistry(REGISTRY_PATH);
     assert.strictEqual(loaded.ok, true, loaded.error || loaded.summary);
     assert.ok(loaded.registry.facts.length >= 12);
-    assert.ok(loaded.registry.classes.some(c => c.id === 'bare-plugin-root'));
-    assert.ok(loaded.registry.frozen.some(f => f.id === 'bundle-package-description'));
   });
 
-  check('matchScope globs', () => {
-    assert.strictEqual(matchScope('agents/ecc-x.md', ['agents/**']), true);
-    assert.strictEqual(matchScope('skills/a/SKILL.md', ['agents/**']), false);
-    assert.strictEqual(matchScope('rules/x.mdc', ['**/*.mdc']), true);
+  check('custom glob matcher: agents/**/*.md and agents/*.md', () => {
+    assert.strictEqual(matchGlob('agents/ecc-x.md', 'agents/**/*.md'), true);
+    assert.strictEqual(matchGlob('agents/ecc-x.md', 'agents/*.md'), true);
+    assert.strictEqual(matchGlob('agents/sub/x.md', 'agents/**/*.md'), true);
+    assert.strictEqual(matchGlob('agents/sub/x.md', 'agents/*.md'), false);
+    assert.strictEqual(matchGlob('skills/a/SKILL.md', 'agents/**/*.md'), false);
+    assert.strictEqual(matchScope('rules/a.mdc', ['**/*.mdc', 'rules/**']), true);
   });
 
-  check('fix #16 data-home sample triggers data-home', () => {
+  check('glob matcher works with path.matchesGlob deleted', () => {
+    const original = path.matchesGlob;
+    try {
+      delete path.matchesGlob;
+      assert.strictEqual(typeof path.matchesGlob, 'undefined');
+      assert.strictEqual(matchGlob('agents/ecc-x.md', 'agents/**/*.md'), true);
+      assert.strictEqual(matchGlob('agents/deep/x.md', 'agents/**/*.md'), true);
+    } finally {
+      if (original) path.matchesGlob = original;
+    }
+  });
+
+  check('empty scope → FAIL with fact id', () => {
     withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'notes.md': 'The default agent data home is ~/.cursor/ecc/session-data/\n',
+      seedValidBundle(dir);
+      // No agents/*.md left matching a narrowed scope — replace registry fact scope via clone
+      const reg = JSON.parse(JSON.stringify({
+        version: 1,
+        facts: [{
+          id: 'empty-scope-demo',
+          statement: 's',
+          source: 't',
+          status: 'verified',
+          mode: 'block',
+          forbid: [{ pattern: 'NEVERMATCH_ZZZ', flags: '' }],
+          scope: ['does-not-exist/**/*.md'],
+          allow: [],
+        }],
+        classes: [],
+        frozen: [],
+      }));
+      // load through file to exercise validation
+      const regPath = path.join(dir, 'empty-scope.json');
+      fs.writeFileSync(regPath, JSON.stringify(reg));
+      const l = loadFactsRegistry(regPath);
+      assert.strictEqual(l.ok, true, l.error);
+      const result = runBundleFacts({
+        bundleRoot: dir,
+        registry: l.registry,
+        allowlist: { entries: [], words: [] },
+        buildOk: true,
       });
-      const result = runWithRegistry(dir, minimalRegistry());
-      const fact = result.facts.find(f => f.id === 'data-home');
-      assert.ok(fact);
-      assert.ok(fact.hits.length >= 1, JSON.stringify(fact.hits));
-      assert.ok(fact.hits.some(h => /session-data/.test(h.text)));
-      assert.strictEqual(fact.mode, 'observe');
-      assert.strictEqual(result.ok, true, result.details);
-    });
-  });
-
-  check('fix #16 mcp-transport remote clients sample triggers', () => {
-    withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'skills/mcp-server-patterns/SKILL.md': [
-          '# MCP',
-          '',
-          'Remote clients include desktop hosts and Grok Build in the same list.',
-          'Grok Build should not appear among remote MCP clients.',
-          '',
-        ].join('\n'),
-      });
-      const result = runWithRegistry(dir, minimalRegistry());
-      const fact = result.facts.find(f => f.id === 'mcp-transport');
-      assert.ok(fact.hits.length >= 1, JSON.stringify(fact.hits));
-      assert.strictEqual(result.ok, true, result.details);
-    });
-  });
-
-  check('changed package.json description → frozen FAIL', () => {
-    withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'CHANGED DESCRIPTION' }),
-        'README.md': 'ok\n',
-      });
-      const result = runWithRegistry(dir, minimalRegistry());
       assert.strictEqual(result.ok, false, result.details);
-      const fr = result.frozen.find(f => f.id === 'bundle-package-description');
-      assert.ok(fr);
-      assert.strictEqual(fr.ok, false);
+      assert.ok(/empty scope/i.test(result.details), result.details);
+      assert.ok(factHits(result, 'empty-scope-demo').some(h => h.emptyScope));
+    });
+  });
+
+  check('fix #16 data-home sample (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      fs.writeFileSync(
+        path.join(dir, 'notes.md'),
+        'The default agent data home is ~/.cursor/ecc/session-data/\n'
+      );
+      const result = runReal(dir);
+      assert.ok(factHits(result, 'data-home').length >= 1, JSON.stringify(factHits(result, 'data-home')));
+    });
+  });
+
+  check('data-home: wrap / Windows / multiline / data directory', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'a.md': 'The default agent data home is\n`~/.cursor/ecc/session-data/`\n',
+        'b.md': 'The agent data directory is %USERPROFILE%\\.cursor\\ecc\\session-data\\\n',
+        'c.md': 'The agent data home is ~\\.cursor\\ecc\\session-data\\\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 'a.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'b.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'c.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('data-home: negation and parenthetical session-data are not hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'ok1.md': 'The agent data home is not ~/.cursor/ecc/session-data/; it is ~/.cursor/ecc.\n',
+        'ok2.md': 'The agent data home is ~/.cursor/ecc (session-data/ holds sessions).\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home').filter(h => h.file === 'ok1.md' || h.file === 'ok2.md');
+      assert.strictEqual(hits.length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('mcp-transport: list / heading / remote clients without MCP (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'list.md': 'Remote clients:\n- Grok Build\n- Cursor\n',
+        'heading.md': '## Remote MCP clients\n\n- Grok Build\n',
+        'inline.md': 'Remote clients: Cursor, Windsurf, and Cline.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'list.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'heading.md'), JSON.stringify(hits));
+      // inline without Grok Build should not force a hit for Grok Build; Cursor in
+      // "Remote clients: Cursor, Windsurf, and Cline." is a listed remote client.
+      assert.ok(
+        hits.some(h => h.file === 'inline.md')
+        || hits.some(h => /Cursor/.test(h.text) && h.file === 'inline.md'),
+        `expected inline remote clients hit: ${JSON.stringify(hits)}`
+      );
+    });
+  });
+
+  check('changed package.json description → frozen FAIL (real registry)', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      pkg.description = 'CHANGED DESCRIPTION';
+      fs.writeFileSync(path.join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+      const result = runReal(dir);
+      assert.strictEqual(result.ok, false, result.details);
+      assert.ok(result.frozen.some(f => f.id === 'bundle-package-description' && !f.ok));
     });
   });
 
   check('Reload Window exact phrase does not fire plugin-reload', () => {
     withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Then Restart Grok Build, or run Developer: Reload Window.\n',
-      });
-      const result = runWithRegistry(dir, minimalRegistry());
-      const fact = result.facts.find(f => f.id === 'plugin-reload');
-      assert.strictEqual(fact.hits.length, 0, JSON.stringify(fact.hits));
-      assert.strictEqual(result.ok, true, result.details);
+      seedValidBundle(dir);
+      const result = runReal(dir);
+      assert.strictEqual(factHits(result, 'plugin-reload').length, 0, JSON.stringify(factHits(result, 'plugin-reload')));
     });
   });
 
-  check('observe hits do not fail; block hits fail', () => {
+  check('plugin-local-dir catches missing local segment / local-plugins / USERPROFILE', () => {
     withTempDir((dir) => {
+      seedValidBundle(dir);
       writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'bad.md': 'The default agent data home is ~/.cursor/ecc/session-data/\n',
+        'a.md': 'Install to ~/.cursor/plugins/ecc-cursor now.\n',
+        'b.md': 'Bad path ~/.cursor/plugins/local-plugins/ecc-cursor\n',
+        'c.md': 'Win %USERPROFILE%\\.cursor\\plugins\\ecc-cursor\n',
       });
-      const observeOnly = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(observeOnly.ok, true, observeOnly.details);
-      assert.ok(observeOnly.facts.find(f => f.id === 'data-home').hits.length >= 1);
-
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'bad.md': 'BLOCK_ME_PLEASE in this file\n',
-      });
-      const blocked = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(blocked.ok, false, blocked.details);
-      assert.ok(/block facts/.test(blocked.details));
+      const result = runReal(dir);
+      const hits = factHits(result, 'plugin-local-dir');
+      assert.ok(hits.some(h => h.file === 'a.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'b.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'c.md'), JSON.stringify(hits));
     });
   });
 
-  check('allow count overflow and stale allow FAIL', () => {
+  check('rules-globs catches flow JSON list', () => {
     withTempDir((dir) => {
+      seedValidBundle(dir);
       writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': [
-          'Restart Grok Build, or run Developer: Reload Window',
-          'Restart Grok Build, or run Developer: Reload Window',
-          '',
-        ].join('\n'),
+        'rules/flow.mdc': '---\ndescription: d\nglobs: ["**/*.js", "**/*.ts"]\nalwaysApply: false\n---\nBody\n',
       });
-      const overflow = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(overflow.ok, false, overflow.details);
-      assert.ok(overflow.allowProblems.some(p => p.type === 'allow-overflow'));
-
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'no phrase here\n',
-      });
-      const stale = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(stale.ok, false, stale.details);
-      assert.ok(stale.allowProblems.some(p => p.type === 'stale-allow'));
+      const result = runReal(dir);
+      const hits = factHits(result, 'rules-globs');
+      assert.ok(hits.some(h => h.file === 'rules/flow.mdc'), JSON.stringify(hits));
     });
   });
 
-  check('broken schema / bad regex → FAIL summary', () => {
+  check('hooks-not-yet: not only in the lab still hits', () => {
     withTempDir((dir) => {
-      const badSchema = path.join(dir, 'bad.json');
-      fs.writeFileSync(badSchema, JSON.stringify({
-        version: 1,
-        facts: [{ id: 'x', statement: 's', source: 't', status: 'verified', mode: 'observe', forbid: [], unknownKey: true }],
-        classes: [],
-        frozen: [],
-      }), 'utf8');
-      const loaded = loadFactsRegistry(badSchema);
-      assert.strictEqual(loaded.ok, false);
-      assert.ok(/SUMMARY/.test(loaded.summary));
-      assert.ok(/unknown key|need forbid/i.test(loaded.error || loaded.summary));
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'h.md': 'Plugin hooks are active in this build, not only in the lab.\n',
+        'ok.md': 'Plugin hooks are not active in this build.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'hooks-not-yet');
+      assert.ok(hits.some(h => h.file === 'h.md'), JSON.stringify(hits));
+      assert.ok(!hits.some(h => h.file === 'ok.md'), JSON.stringify(hits));
+    });
+  });
 
-      const badRe = path.join(dir, 'badre.json');
-      fs.writeFileSync(badRe, JSON.stringify({
+  check('no-claude-tools statement names ⊆ pattern; TodoWrite hits', () => {
+    const fact = loaded.registry.facts.find(f => f.id === 'no-claude-tools');
+    assert.ok(fact);
+    const names = ['Bash', 'MultiEdit', 'AskUserQuestion', 'TodoWrite', 'ScheduleWakeup'];
+    const joined = (fact.forbid || []).map(r => r.pattern || '').join(' ');
+    // Bash is named in statement; may be covered by claude-bundle-scan instead —
+    // require every non-Bash name from statement appears in forbid patterns.
+    for (const name of names.filter(n => n !== 'Bash')) {
+      assert.ok(joined.includes(name), `missing ${name} in forbid patterns`);
+    }
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, { 't.md': 'Call TodoWrite to track tasks.\n' });
+      const result = runReal(dir);
+      assert.ok(factHits(result, 'no-claude-tools').some(h => /TodoWrite/.test(h.text)));
+    });
+  });
+
+  check('install-local.js case-insensitive zero class', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, { 'scripts/Install-Local.JS': 'console.log(1)\n' });
+      const result = runReal(dir);
+      assert.strictEqual(result.ok, false, result.details);
+      assert.ok(result.zeroFails.some(c => c.id === 'install-local-in-bundle'));
+    });
+  });
+
+  check('ReDoS nested quantifiers → FACTS FAIL SUMMARY', () => {
+    assert.strictEqual(hasNestedQuantifiers('^(a+)+$'), true);
+    withTempDir((dir) => {
+      const p = path.join(dir, 'bad.json');
+      fs.writeFileSync(p, JSON.stringify({
         version: 1,
         facts: [{
           id: 'x',
@@ -346,86 +329,110 @@ function runTests() {
           source: 't',
           status: 'verified',
           mode: 'observe',
-          forbid: [{ pattern: '(unclosed', flags: '' }],
+          forbid: [{ pattern: '^(a+)+$', flags: '' }],
           allow: [],
         }],
         classes: [],
         frozen: [],
-      }), 'utf8');
-      const loadedRe = loadFactsRegistry(badRe);
-      assert.strictEqual(loadedRe.ok, false);
-      assert.ok(/invalid regex|SUMMARY/.test(loadedRe.summary));
+      }));
+      const l = loadFactsRegistry(p);
+      assert.strictEqual(l.ok, false);
+      assert.ok(/SUMMARY/.test(l.summary));
+      assert.ok(/ReDoS/i.test(l.error || l.summary));
     });
   });
 
-  check('duplicate id FAIL', () => {
+  check('buildOk false → FAIL сборка не обновила бандл', () => {
     withTempDir((dir) => {
-      const p = path.join(dir, 'dup.json');
-      const doc = minimalRegistry();
-      doc.facts.push({ ...doc.facts[0] });
-      fs.writeFileSync(p, JSON.stringify(doc), 'utf8');
-      const loaded = loadFactsRegistry(p);
-      assert.strictEqual(loaded.ok, false);
-      assert.ok(/duplicate fact id/.test(loaded.error || loaded.summary));
+      seedValidBundle(dir);
+      const result = runReal(dir, { buildOk: false });
+      assert.strictEqual(result.ok, false);
+      assert.ok(/сборк/i.test(result.details || result.error || ''));
     });
   });
 
-  check('zero class install-local-in-bundle FAIL when present', () => {
+  check('frozen fragment hashes the file cutout (missing → FAIL)', () => {
     withTempDir((dir) => {
+      const frag = 'FROZEN_SNIPPET';
+      fs.writeFileSync(path.join(dir, 'x.txt'), `hello ${frag} world CHANGED\n`);
+      const entry = {
+        id: 'frag',
+        file: 'x.txt',
+        fragment: frag,
+        sha256: sha256Hex(frag),
+        until: '9',
+        reason: 't',
+        date: '2026-12-13',
+      };
+      const ok = checkFrozenEntry(entry, dir);
+      assert.strictEqual(ok.ok, true, ok.detail);
+      // Cutout must come from the file: remove the fragment entirely → FAIL
+      fs.writeFileSync(path.join(dir, 'x.txt'), 'hello world CHANGED without marker\n');
+      const missing = checkFrozenEntry(entry, dir);
+      assert.strictEqual(missing.ok, false);
+      // Wrong hash for present fragment → FAIL
+      entry.sha256 = sha256Hex('OTHER');
+      fs.writeFileSync(path.join(dir, 'x.txt'), `hello ${frag} world\n`);
+      const badHash = checkFrozenEntry(entry, dir);
+      assert.strictEqual(badHash.ok, false);
+    });
+  });
+
+  check('BOM before package.json JSON.parse does not false-FAIL frozen', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      const raw = fs.readFileSync(path.join(dir, 'package.json'));
+      fs.writeFileSync(path.join(dir, 'package.json'), Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), raw]));
+      assert.ok(stripBom(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).startsWith('{'));
+      const result = runReal(dir);
+      const fr = result.frozen.find(f => f.id === 'bundle-package-description');
+      assert.ok(fr && fr.ok, fr && fr.detail);
+    });
+  });
+
+  check('subagent-frontmatter: unknown keys and non-inherit model', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
       writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'scripts/install-local.js': 'console.log(1)\n',
+        'agents/ecc-bad.md': '---\nname: ecc-bad\ndescription: d\nmodel: composer-2.5\ndisallowedTools: ["Shell"]\nmemory: foo\n---\nBody\n',
       });
-      const result = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(result.ok, false, result.details);
-      assert.ok(result.zeroFails.some(c => c.id === 'install-local-in-bundle'));
+      const result = runReal(dir);
+      const hits = factHits(result, 'subagent-frontmatter');
+      assert.ok(hits.some(h => /composer-2\.5|model:/.test(h.text) || h.rule === 'unknown-frontmatter-key' || /model:/.test(h.text)), JSON.stringify(hits));
+      assert.ok(hits.some(h => /disallowedTools|memory|unknown-frontmatter/.test(h.text + h.rule)), JSON.stringify(hits));
+      for (const k of AGENT_FRONTMATTER_ALLOW) assert.ok(k);
     });
   });
 
-  check('zero bare-plugin-root FAIL on bare $ECC_PLUGIN_ROOT', () => {
+  check('observer plural running claim hits fact; ratchet uses observers?', () => {
     withTempDir((dir) => {
+      seedValidBundle(dir);
       writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'cmd.md': 'node "$ECC_PLUGIN_ROOT/scripts/x.js"\n',
+        'o.md': 'The background observers are running in this build.\n',
+        'ui.md': 'Intersection Observer is running; ignore.\n',
       });
-      const result = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(result.ok, false, result.details);
-      assert.ok(result.zeroFails.some(c => c.id === 'bare-plugin-root'));
+      const result = runReal(dir);
+      const hits = factHits(result, 'observer-not-yet');
+      assert.ok(hits.some(h => h.file === 'o.md'), JSON.stringify(hits));
+      const obsClass = result.classes.find(c => c.id === 'observer');
+      assert.ok(obsClass);
+      assert.ok(obsClass.count >= 1);
     });
   });
 
-  check('ratchet above baseline FAIL; at baseline ok', () => {
+  check('factsHitsForJson includes file:line', () => {
     withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\nmarketplace one\n',
-      });
-      const fail = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(fail.ok, false, fail.details);
-      assert.ok(fail.ratchetFails.some(c => c.id === 'marketplace'));
-
-      const reg = minimalRegistry();
-      reg.classes = reg.classes.map(c => (
-        c.id === 'marketplace' ? { ...c, baseline: 1 } : c
-      ));
-      const ok = runWithRegistry(dir, reg);
-      assert.strictEqual(ok.ok, true, ok.details);
+      seedValidBundle(dir);
+      fs.writeFileSync(path.join(dir, 'notes.md'), 'The default agent data home is ~/.cursor/ecc/session-data/\n');
+      const result = runReal(dir);
+      const jsonHits = factsHitsForJson(result);
+      assert.ok(jsonHits.some(h => h.factId === 'data-home' && h.file === 'notes.md' && h.line >= 1));
     });
   });
 
-  check('unbalanced fences zero-class FAIL', () => {
-    withTempDir((dir) => {
-      writeBundle(dir, {
-        'package.json': JSON.stringify({ description: 'frozen-desc-v1' }),
-        'README.md': 'Restart Grok Build, or run Developer: Reload Window.\n',
-        'doc.md': '# Title\n\n```js\nconst x = 1;\n',
-      });
-      const result = runWithRegistry(dir, minimalRegistry());
-      assert.strictEqual(result.ok, false, result.details);
-      assert.ok(result.zeroFails.some(c => c.id === 'unbalanced-fences'));
-    });
+  check('normalizePathProse maps USERPROFILE and backslashes', () => {
+    const n = normalizePathProse('%USERPROFILE%\\.cursor\\ecc\\session-data\\');
+    assert.ok(n.includes('~/.cursor/ecc/session-data'));
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

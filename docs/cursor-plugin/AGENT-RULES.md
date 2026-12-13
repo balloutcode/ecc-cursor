@@ -118,6 +118,10 @@ Also compare bundle trees when the phase must not change the shippable plugin
 `cursor-plugin/maps/bundle-facts.json` is a **guard file**. Edits show up in
 scope-guard as GUARD FILES CHANGED.
 
+Facts are heuristic stretch-guards for realistic error shapes (line wraps,
+lists/tables/headings, Windows paths, markdown wraps, case), not proofs and
+not endless paraphrase coverage.
+
 - **facts** — truths about Grok Build (`forbid` / `require`, `scope`, `allow`
   with exact `count` like the Claude allowlist). `mode: observe` reports hits
   without failing verify; `mode: block` fails on any hit. New facts start in

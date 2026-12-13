@@ -24,6 +24,7 @@ const {
 const {
   runBundleFacts,
   formatFactsReportSection,
+  factsHitsForJson,
   DEFAULT_REGISTRY_PATH,
 } = require('./facts');
 
@@ -1306,10 +1307,13 @@ function runVerify(options = {}) {
 
   // d) facts — after build, before validate (core step; not phase-checks)
   let factsReportSection = '';
+  let factsHitsJson = [];
   {
     const skipped = maybeSkip('facts');
     if (!skipped) {
       const t0 = Date.now();
+      const buildStep = steps.find(s => s.id === 'build');
+      const buildOk = Boolean(buildStep && buildStep.status === 'ok');
       const bundleRoot = options.bundleRoot
         || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor');
       const factsResult = (options.runBundleFacts || runBundleFacts)({
@@ -1318,8 +1322,10 @@ function runVerify(options = {}) {
         allowlistPath: options.factsAllowlistPath,
         allowlist: options.factsAllowlist,
         registry: options.factsRegistry,
+        buildOk: options.factsBuildOk != null ? options.factsBuildOk : buildOk,
       });
       factsReportSection = formatFactsReportSection(factsResult);
+      factsHitsJson = factsHitsForJson(factsResult);
       mark(createStepResult(
         'facts',
         factsResult.ok ? 'ok' : 'FAIL',
@@ -1597,6 +1603,7 @@ function runVerify(options = {}) {
     base,
     guardFilesChanged,
     factsReportSection,
+    factsHits: factsHitsJson,
     totalMs,
     baseline,
   };
@@ -1673,4 +1680,5 @@ module.exports = {
   createStepResult,
   runBundleFacts,
   formatFactsReportSection,
+  factsHitsForJson,
 };
