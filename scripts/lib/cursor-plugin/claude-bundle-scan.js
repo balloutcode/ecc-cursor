@@ -33,6 +33,7 @@
 const fs = require('fs');
 const path = require('path');
 const { lineHasBashToolName } = require('./tool-map');
+const { normalizeBundleText } = require('./bundle-text');
 
 const LITERAL_MARKERS = [
   '.claude',
@@ -229,7 +230,7 @@ function scanBarePluginRoot(root) {
     if (rel.includes('__pycache__') || rel.endsWith('.pyc')) continue;
     let text;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      text = normalizeBundleText(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       warnings.push(`bare-plugin-root unreadable: ${rel}: ${err.message}`);
       continue;
@@ -259,7 +260,7 @@ function scanUnbalancedMarkdownFences(root) {
     if (!/\.(md|mdc)$/i.test(rel)) continue;
     let text;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      text = normalizeBundleText(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       warnings.push(`markdown-fence unreadable: ${rel}: ${err.message}`);
       continue;
@@ -312,7 +313,7 @@ function scanClaudeBundle(root, allowlist) {
     if (rel.includes('__pycache__') || rel.endsWith('.pyc')) continue;
     let text;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      text = normalizeBundleText(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       warnings.push(`claude-path unreadable: ${rel}: ${err.message}`);
       continue;

@@ -20,6 +20,14 @@ const {
   scanUnbalancedMarkdownFences,
   scanClaudeBundle,
 } = require('./claude-bundle-scan');
+const { stripBom, normalizeBundleText } = require('./bundle-text');
+const {
+  segmentMarkdown,
+  iterSections,
+  isGfmTableSeparator: isGfmTableSeparatorBlock,
+  headingLevel: mdHeadingLevel,
+  splitTableCells,
+} = require('./markdown-blocks');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const DEFAULT_REGISTRY_PATH = path.join(
@@ -538,11 +546,6 @@ function validateFrozen(entry, index, seenIds) {
   return entry;
 }
 
-function stripBom(text) {
-  if (typeof text !== 'string') return text;
-  return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
-}
-
 /**
  * Load and strictly validate the registry. Async when probing ReDoS.
  * Sync wrapper loadFactsRegistry still works for schema+static ReDoS;
@@ -653,17 +656,6 @@ async function loadFactsRegistryAsync(registryPath = DEFAULT_REGISTRY_PATH) {
   }
 }
 
-/**
- * (V) Normalize bundle text once at read: strip BOM, CRLF/CR → LF.
- * All facts/classes/frontmatter scans use this. Frozen hashing still reads
- * the raw file field via checkFrozenEntry (unchanged).
- */
-function normalizeBundleText(raw) {
-  let text = stripBom(String(raw));
-  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  return text;
-}
-
 function readBundleTextMap(bundleRoot) {
   const map = new Map();
   for (const file of walkBundleFiles(bundleRoot)) {
@@ -673,69 +665,17 @@ function readBundleTextMap(bundleRoot) {
     try {
       text = normalizeBundleText(fs.readFileSync(file, 'utf8'));
     } catch (err) {
-      map.set(rel, { error: err.message, text: null, lines: [] });
+      map.set(rel, { error: err.message, text: null, lines: [], blocks: [] });
       continue;
     }
-    map.set(rel, { text, lines: text.split(/\n/), error: null });
+    map.set(rel, {
+      text,
+      lines: text.split(/\n/),
+      blocks: segmentMarkdown(text),
+      error: null,
+    });
   }
   return map;
-}
-
-/**
- * (G) Logical lines for list/paragraph wraps.
- * - Indented continuation of a list item joins the item (not a new item/heading/blank).
- * - A line ending with include/includes/clients:/and/, joins the next non-empty line.
- * Report line numbers use the first physical line of each logical line.
- */
-function joinLogicalLines(physicalLines) {
-  const out = [];
-  const lines = physicalLines || [];
-  let i = 0;
-  while (i < lines.length) {
-    const startLine = i + 1;
-    let text = String(lines[i]);
-    i += 1;
-
-    // Soft-wrap join: ends with include(s) / clients: / and / ,
-    const joinNext = () => {
-      const t = text.replace(/\s+$/, '');
-      return /(?:\binclude(?:s)?|\bclients?:|\band|,)\s*$/i.test(t);
-    };
-    while (joinNext() && i < lines.length) {
-      // skip blank lines between soft wraps? user said next non-empty
-      while (i < lines.length && !String(lines[i]).trim()) i += 1;
-      if (i >= lines.length) break;
-      text = `${text.replace(/\s+$/, '')} ${String(lines[i]).trim()}`;
-      i += 1;
-    }
-
-    // List item + indented continuations
-    const trimmedStart = text.trim();
-    const isListItem = /^[-*+]\s+/.test(trimmedStart) || /^\d+\.\s+/.test(trimmedStart);
-    if (isListItem) {
-      while (i < lines.length) {
-        const raw = String(lines[i]);
-        const tr = raw.trim();
-        if (!tr) break;
-        if (markdownHeadingLevel(tr) > 0) break;
-        if (/^[-*+]\s+/.test(tr) || /^\d+\.\s+/.test(tr)) break;
-        // Indented continuation (at least one leading space/tab on physical line)
-        if (!/^[ \t]+/.test(raw)) break;
-        text = `${text.replace(/\s+$/, '')} ${tr}`;
-        i += 1;
-        // Soft-wrap may also apply after continuation
-        while (joinNext() && i < lines.length) {
-          while (i < lines.length && !String(lines[i]).trim()) i += 1;
-          if (i >= lines.length) break;
-          text = `${text.replace(/\s+$/, '')} ${String(lines[i]).trim()}`;
-          i += 1;
-        }
-      }
-    }
-
-    out.push({ text, line: startLine });
-  }
-  return out;
 }
 
 function countSubstring(text, substring) {
@@ -822,13 +762,30 @@ const DATA_HOME_LABEL_RE =
   /(?:default\s+)?(?:agent\s+)?data\s+home\b|(?:default\s+)?agent\s+data\s+directory\b/i;
 
 /**
+ * Hard sentence enders (. ; ! ?) — used when deciding whether a colon cuts a
+ * clause that began with do not / don't / never.
+ */
+function isHardSentenceBoundaryAt(text, i) {
+  const ch = text[i];
+  if (ch !== '.' && ch !== ';' && ch !== '!' && ch !== '?') return false;
+  const next = i + 1 < text.length ? text[i + 1] : '';
+  if (next && !/\s/.test(next)) return false;
+  if (ch === '.') {
+    const before = text.slice(Math.max(0, i - 4), i + 1);
+    if (/(?:e\.g|i\.e|etc)\.$/i.test(before)) return false;
+  }
+  return true;
+}
+
+/**
  * True when text[i] is a clause/sentence ender that is not inside a path,
  * number, abbrev, drive letter, URL scheme, or data-home "label: value".
  * (D) extends (A) with colon-as-boundary rules.
+ * A colon does not cut a clause begun by real do not / don't / never.
  */
 function isSentenceBoundaryAt(text, i) {
   const ch = text[i];
-  if (ch === ':' ) {
+  if (ch === ':') {
     // C:\ or C:/
     if (i > 0 && /[A-Za-z]/.test(text[i - 1])
       && i + 1 < text.length && (text[i + 1] === '\\' || text[i + 1] === '/')) {
@@ -841,19 +798,19 @@ function isSentenceBoundaryAt(text, i) {
     const lineStart = text.lastIndexOf('\n', i - 1) + 1;
     const beforeColon = text.slice(lineStart, i).replace(/^\s*#+\s*/, '').replace(/\*\*/g, '');
     if (DATA_HOME_LABEL_RE.test(beforeColon)) return false;
+    // Do not / don't / never … to: path — colon stays inside the negated clause
+    let clauseStart = 0;
+    for (let j = i - 1; j >= 0; j -= 1) {
+      if (isHardSentenceBoundaryAt(text, j)) {
+        clauseStart = j + 1;
+        break;
+      }
+    }
+    const clauseBefore = stripVacuousNegationPhrases(text.slice(clauseStart, i));
+    if (/\b(?:do\s+not|don't|never)\b/i.test(clauseBefore)) return false;
     return true;
   }
-  if (ch !== '.' && ch !== ';' && ch !== '!' && ch !== '?') return false;
-  const next = i + 1 < text.length ? text[i + 1] : '';
-  if (next && !/\s/.test(next)) {
-    // ".cursor", "1.5", "e.g.foo" — not a sentence end
-    return false;
-  }
-  if (ch === '.') {
-    const before = text.slice(Math.max(0, i - 4), i + 1);
-    if (/(?:e\.g|i\.e|etc)\.$/i.test(before)) return false;
-  }
-  return true;
+  return isHardSentenceBoundaryAt(text, i);
 }
 
 const TRAILING_CLAUSE_RE = /,\s*(?:which|that|but|and)\b/gi;
@@ -917,7 +874,7 @@ function stripVacuousNegationPhrases(before) {
   let b = String(before);
   b = b.replace(/\bnot\s+only\b/gi, ' ');
   b = b.replace(
-    /\b(?:do\s+not|don't|does\s+not|did\s+not)\s+(?:forget|skip|miss)(?:\s+to)?\b/gi,
+    /\b(?:do\s+not|don't|does\s+not|did\s+not)\s+(?:forget|skip|miss|wait)(?:\s+(?:to|for))?\b/gi,
     ' '
   );
   b = b.replace(
@@ -1080,8 +1037,7 @@ function ruleMatchesText(rule, text, fileAllows, coverCounts, sharedAllowSpans) 
 }
 
 function markdownHeadingLevel(line) {
-  const m = String(line).match(/^(#{1,6})\s+/);
-  return m ? m[1].length : 0;
+  return mdHeadingLevel(line);
 }
 
 function lineLooksLikeRemoteClientsIntro(line) {
@@ -1089,6 +1045,11 @@ function lineLooksLikeRemoteClientsIntro(line) {
   return /\bremote(?:\s+MCP)?\s+clients?\b/i.test(norm);
 }
 
+/**
+ * Intros that mention remote clients but do not open a listing section:
+ * Unlike / local-stdio / negating "is not a remote client" claims.
+ * Only affirming intros/headings about remote clients open a section.
+ */
 function sectionIntroIsNonRemoteClients(introNorm) {
   const t = String(introNorm);
   // Unlike / local-stdio intros are not remote-client listings (clause-level).
@@ -1097,6 +1058,17 @@ function sectionIntroIsNonRemoteClients(introNorm) {
   if (/\blocal(?:\s+MCP)?\s+clients?\b/i.test(t)) return true;
   if (/\bthese\s+are\s+local\b/i.test(t)) return true;
   if (/\brather\s+than\b/i.test(t) && /\bremote\b/i.test(t)) return true;
+  // Negating claim about being a remote client — like Unlike, does not open a section
+  if (/\b(?:is|are|was|were)\s+not\s+(?:a\s+|an\s+)?remote(?:\s+MCP)?\s+clients?\b/i.test(t)) {
+    return true;
+  }
+  if (/\b(?:isn't|aren't|wasn't|weren't)\s+(?:a\s+|an\s+)?remote(?:\s+MCP)?\s+clients?\b/i.test(t)) {
+    return true;
+  }
+  if (/\bnot\s+(?:a\s+|an\s+)?remote(?:\s+MCP)?\s+client\b/i.test(t)
+    && !/\binclude(?:s)?\s+not\s+only\b/i.test(t)) {
+    return true;
+  }
   return false;
 }
 
@@ -1139,6 +1111,15 @@ function extractListedClientTokens(itemText) {
   if (/\b(?:starts|launches)\s+the\s+process\b/i.test(t) && !hasUrlTransport) {
     return [];
   }
+  // Item itself denies being remote
+  if (/\b(?:is|are)\s+not\s+(?:a\s+|an\s+)?remote\b/i.test(t)) return [];
+
+  const body = t.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '').replace(/\*\*/g, '').trim();
+  // In a remote-clients section, Grok Build as subject / first element counts
+  // at any remainder length (unless local-stdio / negation above).
+  if (/^Grok Build\b/i.test(body)) {
+    return ['Grok Build'];
+  }
 
   const remainder = stripClientAnnotations(t);
   if (remainder.length === 0 || hasUrlTransport) return ['Grok Build'];
@@ -1165,135 +1146,126 @@ function parseCommaClientList(textAfterColon) {
   return out;
 }
 
-function nearestHeadingLevelAbove(lines, index) {
-  for (let i = index - 1; i >= 0; i -= 1) {
-    const lvl = markdownHeadingLevel(String(lines[i] || ''));
-    if (lvl > 0) return lvl;
-  }
-  return 0;
+/**
+ * Affirming remote-clients intro: heading or paragraph/bold label that
+ * mentions remote clients and is not a negating/Unlike/local intro.
+ */
+function blockIsRemoteClientsIntro(block) {
+  if (!block) return false;
+  if (block.type !== 'heading' && block.type !== 'paragraph') return false;
+  const introNorm = String(block.text).replace(/`/g, '').replace(/\*\*/g, '');
+  if (!lineLooksLikeRemoteClientsIntro(introNorm)) return false;
+  if (sectionIntroIsNonRemoteClients(introNorm)) return false;
+  return true;
 }
 
 /**
- * After a "remote (MCP) clients" intro/heading (or bold intro), read the section.
- * Uses (G) logical lines. Bold intro (introLevel 0) does not end on deeper
- * headings; ends on heading ≤ nearest heading above, blank+non-list paragraph,
- * or REMOTE_CLIENTS_SECTION_MAX_LINES.
+ * Scan remote-client listings via markdown blocks (paragraphs / list items /
+ * tables). Tables never glue to headings. Negating intros do not open a section;
+ * a heading on another topic closes it.
  */
-function scanRemoteClientsBlock(physicalLines, startIndex, window) {
+function scanRemoteClientsInBlocks(blocks, window) {
   const hits = [];
-  const lines = physicalLines || [];
-  const introPhys = lines[startIndex] || '';
-  // Build logical view of the whole file, find logical entry for startIndex
-  const logical = joinLogicalLines(lines);
-  const logStart = logical.findIndex((L) => L.line === startIndex + 1);
-  if (logStart < 0) return hits;
-
-  const intro = logical[logStart].text;
-  const introNorm = intro.replace(/`/g, '').replace(/\*\*/g, '');
-  if (!lineLooksLikeRemoteClientsIntro(introNorm)) return hits;
-  if (sectionIntroIsNonRemoteClients(introNorm)) return hits;
-
-  const introLevel = markdownHeadingLevel(introPhys.trim()) || 0;
-  const ceilingLevel = introLevel > 0
-    ? introLevel
-    : nearestHeadingLevelAbove(lines, startIndex);
   const maxLines = window != null ? window : REMOTE_CLIENTS_SECTION_MAX_LINES;
-  const maxPhys = startIndex + 1 + maxLines;
+  const sections = iterSections(blocks, (block) => blockIsRemoteClientsIntro(block));
 
-  // Inline enumeration on the (possibly soft-wrapped) intro
-  if (!/\bclients?\s+for\b/i.test(introNorm)) {
-    const inlineEnum = introNorm.match(
-      /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
-    );
-    if (inlineEnum) {
-      for (const token of parseCommaClientList(inlineEnum[1])) {
-        hits.push({
-          line: logical[logStart].line,
-          text: intro.trim().slice(0, 200),
-          client: token,
-        });
-      }
-    }
-  }
+  for (const section of sections) {
+    const intro = section.intro;
+    const introNorm = String(intro.text).replace(/`/g, '').replace(/\*\*/g, '');
+    const maxPhys = intro.startLine + maxLines;
 
-  let tableHeaders = null;
-  let blankSeen = false;
-
-  for (let li = logStart + 1; li < logical.length; li += 1) {
-    const { text, line: reportLine } = logical[li];
-    if (reportLine > maxPhys) break;
-    const trimmed = text.trim();
-    if (!trimmed) {
-      blankSeen = true;
-      continue;
-    }
-
-    const lvl = markdownHeadingLevel(trimmed);
-    if (lvl > 0) {
-      // Bold intro (introLevel 0): break only on heading ≤ ceiling above intro
-      if (introLevel === 0) {
-        if (ceilingLevel > 0 && lvl <= ceilingLevel) break;
-        if (ceilingLevel === 0 && lvl <= 2) break; // no parent heading: stop at ##+
-        // deeper than ceiling: stay in section
-      } else if (lvl <= introLevel) {
-        break;
-      }
-      if (sectionIntroIsNonRemoteClients(trimmed.replace(/`/g, '').replace(/\*\*/g, ''))) {
-        break;
-      }
-      blankSeen = false;
-      continue;
-    }
-
-    const isList = /^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
-    const isTable = trimmed.includes('|') && !isGfmTableSeparator(trimmed)
-      && /^\|/.test(trimmed);
-
-    // Blank then a non-list/non-table paragraph ends a bold-intro section
-    if (blankSeen && introLevel === 0 && !isList && !isTable) {
-      break;
-    }
-    blankSeen = false;
-
-    if (isList) {
-      const item = trimmed.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '');
-      for (const token of extractListedClientTokens(item)) {
-        hits.push({
-          line: reportLine,
-          text: text.trim().slice(0, 200),
-          client: token,
-        });
-      }
-      continue;
-    }
-
-    if (isTable) {
-      const cells = trimmed.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
-      const nextLog = li + 1 < logical.length ? logical[li + 1].text.trim() : '';
-      if (isGfmTableSeparator(nextLog)) {
-        tableHeaders = cells;
-        continue;
-      }
-      // Current row might itself be a separator mistakenly — skip
-      if (isGfmTableSeparator(trimmed)) continue;
-      cells.forEach((cell, idx) => {
-        if (tableHeaders) {
-          const header = tableHeaders[idx] || '';
-          if (tableHeaderIsHostOrServer(header)) return;
-        }
-        for (const token of extractListedClientTokens(cell)) {
+    // Inline enumeration on the (block-joined) intro
+    if (!/\bclients?\s+for\b/i.test(introNorm)) {
+      const inlineEnum = introNorm.match(
+        /\bremote(?:\s+MCP)?\s+clients?\s*(?::\s*|\s+include(?:s)?\s*:?\s+)(.+)$/i
+      );
+      if (inlineEnum) {
+        for (const token of parseCommaClientList(inlineEnum[1])) {
+          const idx = String(intro.text).search(/\bGrok Build\b/i);
           hits.push({
-            line: reportLine,
-            text: text.trim().slice(0, 200),
+            line: idx >= 0 ? intro.offsetToLine(idx) : intro.startLine,
+            text: intro.text.trim().slice(0, 200),
             client: token,
           });
         }
-      });
-      continue;
+      }
+    }
+
+    for (const b of section.body) {
+      if (b.startLine > maxPhys) break;
+
+      if (b.type === 'heading') {
+        const hNorm = String(b.text).replace(/`/g, '').replace(/\*\*/g, '');
+        // Another topic (not a remote-clients subheading) closes the section
+        if (!lineLooksLikeRemoteClientsIntro(hNorm)
+          && !/^\s*#+\s*clients?\s*$/i.test(hNorm)
+          && section.introLevel > 0
+          && (b.level || 0) <= section.introLevel) {
+          break;
+        }
+        if (sectionIntroIsNonRemoteClients(hNorm)) break;
+        continue;
+      }
+
+      if (b.type === 'list_item') {
+        const item = b.itemBody != null ? b.itemBody : b.text;
+        for (const token of extractListedClientTokens(item)) {
+          const idx = String(b.text).search(/\bGrok Build\b/i);
+          hits.push({
+            line: idx >= 0 ? b.offsetToLine(idx) : b.startLine,
+            text: b.text.trim().slice(0, 200),
+            client: token,
+          });
+        }
+        continue;
+      }
+
+      if (b.type === 'table') {
+        const headers = b.headers || [];
+        const rows = b.rows || [];
+        rows.forEach((cells, rowIndex) => {
+          cells.forEach((cell, idx) => {
+            const header = headers[idx] || '';
+            if (tableHeaderIsHostOrServer(header)) return;
+            for (const token of extractListedClientTokens(cell)) {
+              // Header line + separator + rowIndex
+              const line = b.startLine + 2 + rowIndex;
+              hits.push({
+                line,
+                text: String(cell).trim().slice(0, 200),
+                client: token,
+              });
+            }
+          });
+        });
+        continue;
+      }
     }
   }
 
   return hits;
+}
+
+/**
+ * Compatibility wrapper: physical lines → segment → remote-client hits.
+ * When startIndex is set, only return hits from the section whose intro
+ * starts on that physical line (1-based = startIndex+1).
+ */
+function scanRemoteClientsBlock(physicalLines, startIndex, window) {
+  const lines = physicalLines || [];
+  const blocks = segmentMarkdown(lines.join('\n'));
+  const all = scanRemoteClientsInBlocks(blocks, window);
+  if (startIndex == null) return all;
+  const introLine = startIndex + 1;
+  const sections = iterSections(blocks, (block) => blockIsRemoteClientsIntro(block));
+  const sec = sections.find((s) => s.intro.startLine === introLine);
+  if (!sec) return [];
+  const bodyLines = new Set();
+  for (let L = sec.intro.startLine; L <= sec.intro.endLine; L += 1) bodyLines.add(L);
+  for (const b of sec.body) {
+    for (let L = b.startLine; L <= b.endLine; L += 1) bodyLines.add(L);
+  }
+  return all.filter((h) => bodyLines.has(h.line));
 }
 
 const SESSION_DATA_PATH_RE = /^~\/\.cursor\/ecc\/session-data\/?/i;
@@ -1355,73 +1327,92 @@ function extractIsFormValue(raw) {
   return v;
 }
 
-function nextNonEmptyNormalized(lines, fromIndex) {
-  let j = fromIndex;
-  while (j < lines.length && !String(lines[j]).trim()) j += 1;
-  if (j >= lines.length) return { index: j, value: '' };
-  return { index: j, value: normalizePathProse(lines[j]).trim() };
+function nextNonEmptyBlockText(blocks, fromIndex) {
+  for (let j = fromIndex; j < blocks.length; j += 1) {
+    const b = blocks[j];
+    if (!b || b.type === 'fence') continue;
+    const t = normalizePathProse(b.text || '').trim();
+    if (t) return { index: j, value: t, block: b };
+  }
+  return { index: blocks.length, value: '', block: null };
+}
+
+function pushDataHomeHit(hits, block, rule, textOverride) {
+  const text = textOverride != null ? textOverride : block.text;
+  const idx = String(text).search(/session-data/i);
+  hits.push({
+    line: idx >= 0 && block.offsetToLine ? block.offsetToLine(Math.max(0, idx)) : block.startLine,
+    text: String(text).trim().slice(0, 200),
+    rule,
+  });
 }
 
 /**
- * Label → value forms: table cell, heading (+ colon tail or next line),
- * "label:" (value on this or next non-empty line), and "… is|/|= …".
- * Operates on (G) logical lines; reported line = first physical line.
+ * Label → value forms on markdown blocks: table cells, heading (+ next block),
+ * "label:" / "is" / "=" on paragraph or list_item text (line wraps already joined).
  */
-function scanDataHomeMisclaims(physicalLines) {
+function scanDataHomeMisclaimsInBlocks(blocks) {
   const hits = [];
-  const logical = joinLogicalLines(physicalLines);
-  // Map logical index → next physical lines for "next non-empty" lookups
-  const phys = physicalLines || [];
+  const list = blocks || [];
 
-  for (let li = 0; li < logical.length; li += 1) {
-    const { text: logText, line: reportLine } = logical[li];
-    const norm = normalizePathProse(logText);
-    const trimmed = norm.trim();
-    // Physical index of this logical line's start (0-based)
-    const physIndex = reportLine - 1;
+  for (let bi = 0; bi < list.length; bi += 1) {
+    const block = list[bi];
+    if (block.type === 'fence') continue;
 
-    // Table: | Default agent data home | `~/.cursor/ecc/session-data/` |
-    if (/^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
-      const cells = trimmed.split('|').map((c) => c.trim()).filter((c, idx, arr) => {
-        return !(idx === 0 && c === '') && !(idx === arr.length - 1 && c === '');
+    // Structured GFM table
+    if (block.type === 'table') {
+      const rows = [block.headers || [], ...(block.rows || [])];
+      rows.forEach((cells) => {
+        for (let c = 0; c + 1 < cells.length; c += 1) {
+          if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
+            pushDataHomeHit(hits, block, 'data-home-table', `${cells[c]} | ${cells[c + 1]}`);
+          }
+        }
       });
+      continue;
+    }
+
+    const norm = normalizePathProse(block.text || '');
+    const trimmed = norm.trim();
+
+    // Single-line pipe row without GFM separator (degenerate table in a paragraph)
+    if ((block.type === 'paragraph' || block.type === 'list_item')
+      && /^\|/.test(trimmed) && !isGfmTableSeparator(trimmed)) {
+      const cells = splitTableCells(trimmed);
       for (let c = 0; c + 1 < cells.length; c += 1) {
         if (DATA_HOME_LABEL_RE.test(cells[c]) && valueClaimsSessionDataAsHome(cells[c + 1])) {
-          hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-table' });
+          pushDataHomeHit(hits, block, 'data-home-table');
         }
       }
     }
 
-    // Heading: value may be after ":" on the same line, or the next non-empty line
-    if (markdownHeadingLevel(trimmed) > 0 && DATA_HOME_LABEL_RE.test(trimmed)) {
+    // Heading: value after ":" or next non-empty block
+    if (block.type === 'heading' && DATA_HOME_LABEL_RE.test(trimmed)) {
       const colonTail = trimmed.match(/:\s*(.+)$/);
       if (colonTail && valueClaimsSessionDataAsHome(colonTail[1])) {
-        hits.push({
-          line: reportLine,
-          text: logText.trim().slice(0, 200),
-          rule: 'data-home-heading',
-        });
+        pushDataHomeHit(hits, block, 'data-home-heading');
       } else {
-        const next = nextNonEmptyNormalized(phys, physIndex + 1);
+        const next = nextNonEmptyBlockText(list, bi + 1);
         if (next.value && valueClaimsSessionDataAsHome(next.value)) {
-          hits.push({
-            line: reportLine,
-            text: logText.trim().slice(0, 200),
-            rule: 'data-home-heading',
-          });
+          pushDataHomeHit(hits, block, 'data-home-heading');
         }
       }
+      continue;
     }
 
-    // The/Default/Agent data home: path (same line or next non-empty)
+    if (block.type !== 'paragraph' && block.type !== 'list_item' && block.type !== 'frontmatter') {
+      continue;
+    }
+
+    // The/Default/Agent data home: path (same block or next)
     const labelColon = trimmed.match(DATA_HOME_LABEL_COLON_RE);
-    if (labelColon && markdownHeadingLevel(trimmed) === 0) {
+    if (labelColon && block.type !== 'heading') {
       let val = (labelColon[1] || labelColon[2] || '').trim();
       if (!val) {
-        val = nextNonEmptyNormalized(phys, physIndex + 1).value;
+        val = nextNonEmptyBlockText(list, bi + 1).value;
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-label' });
+        pushDataHomeHit(hits, block, 'data-home-label');
       }
     }
 
@@ -1429,10 +1420,10 @@ function scanDataHomeMisclaims(physicalLines) {
     if (isForm) {
       let val = extractIsFormValue(isForm[1] || isForm[2] || '');
       if (!val) {
-        val = extractIsFormValue(nextNonEmptyNormalized(phys, physIndex + 1).value);
+        val = extractIsFormValue(nextNonEmptyBlockText(list, bi + 1).value);
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-is' });
+        pushDataHomeHit(hits, block, 'data-home-is');
       }
     }
 
@@ -1440,19 +1431,24 @@ function scanDataHomeMisclaims(physicalLines) {
     if (eqForm) {
       let val = (eqForm[1] || eqForm[2] || '').trim();
       if (!val) {
-        val = nextNonEmptyNormalized(phys, physIndex + 1).value;
+        val = nextNonEmptyBlockText(list, bi + 1).value;
       }
       if (valueClaimsSessionDataAsHome(val)) {
-        hits.push({ line: reportLine, text: logText.trim().slice(0, 200), rule: 'data-home-eq' });
+        pushDataHomeHit(hits, block, 'data-home-eq');
       }
     }
   }
   return hits;
 }
 
+/** Physical-lines wrapper for unit callers; prefers block segmentation. */
+function scanDataHomeMisclaims(physicalLines) {
+  return scanDataHomeMisclaimsInBlocks(segmentMarkdown((physicalLines || []).join('\n')));
+}
+
 /** GFM table separator: | --- |, | :--- |, |:---|, |:---:|, optional outer pipes. */
 function isGfmTableSeparator(line) {
-  return /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(String(line).trim());
+  return isGfmTableSeparatorBlock(line);
 }
 
 /**
@@ -1549,6 +1545,74 @@ function scanBrokenRulesGlobs(text, rel) {
   return hits;
 }
 
+/**
+ * Prose scan units from markdown blocks for general forbid rules.
+ * Structural scanners (mcp-transport / data-home) skip fences; general forbid
+ * rules still see fence text so allow phrases inside documented code comments
+ * keep cover counts (same as the former physical-line pass).
+ * Tables yield per-cell texts.
+ */
+function proseUnitsFromBlocks(blocks) {
+  const units = [];
+  for (const block of blocks || []) {
+    if (block.type === 'table') {
+      const headers = block.headers || [];
+      const rows = block.rows || [];
+      rows.forEach((cells, rowIndex) => {
+        cells.forEach((cell, idx) => {
+          units.push({
+            text: String(cell),
+            startLine: block.startLine + 2 + rowIndex,
+            block,
+            header: headers[idx] || '',
+            isTableCell: true,
+          });
+        });
+      });
+      continue;
+    }
+    if (block.type === 'fence') {
+      // Scan fence body lines individually so allow spans align with file text
+      // and Reload Window inside a bash comment stays coverable.
+      const bodyLines = String(block.content || '').split('\n');
+      bodyLines.forEach((line, i) => {
+        units.push({
+          text: line,
+          startLine: block.startLine + 1 + i,
+          block,
+          isTableCell: false,
+          isFenceLine: true,
+        });
+      });
+      continue;
+    }
+    units.push({
+      text: block.text,
+      startLine: block.startLine,
+      block,
+      isTableCell: false,
+    });
+  }
+  return units;
+}
+
+function lineForForbidMatch(unit, match) {
+  const block = unit.block;
+  if (!block || typeof block.offsetToLine !== 'function') return unit.startLine;
+  if (!match) return unit.startLine;
+  // Prefer locating the match text in the original block text for a true line.
+  const raw = String(block.text || '');
+  const needle = match.text || '';
+  if (needle) {
+    const at = raw.indexOf(needle);
+    if (at >= 0) return block.offsetToLine(at);
+  }
+  if (typeof match.index === 'number' && !unit.isTableCell) {
+    return block.offsetToLine(match.index);
+  }
+  return unit.startLine;
+}
+
 function scanFactHits(fact, textByRel) {
   const hits = [];
   const allowByFile = new Map();
@@ -1566,31 +1630,23 @@ function scanFactHits(fact, textByRel) {
     if (!matchScope(rel, fact.scope)) continue;
     scopedFiles += 1;
     const fileAllows = (allowByFile.get(rel) || []).map((e) => ({ ...e, file: rel }));
-    const lines = file.lines;
+    const blocks = file.blocks || segmentMarkdown(file.text);
 
-    // mcp-transport: section scanner (list/table/comma enum only)
+    // mcp-transport: section scanner over markdown blocks
     if (fact.id === 'mcp-transport') {
-      for (let i = 0; i < lines.length; i += 1) {
-        if (!lineLooksLikeRemoteClientsIntro(lines[i])) continue;
-        const blockHits = scanRemoteClientsBlock(
-          lines,
-          i,
-          REMOTE_CLIENTS_SECTION_MAX_LINES
-        );
-        for (const bh of blockHits) {
-          hits.push({
-            file: rel,
-            line: bh.line,
-            text: bh.text,
-            rule: `remote-clients-block:${bh.client || 'client'}`,
-          });
-        }
+      for (const bh of scanRemoteClientsInBlocks(blocks, REMOTE_CLIENTS_SECTION_MAX_LINES)) {
+        hits.push({
+          file: rel,
+          line: bh.line,
+          text: bh.text,
+          rule: `remote-clients-block:${bh.client || 'client'}`,
+        });
       }
     }
 
-    // data-home: label → immediate value (table / heading / label: / is|=)
+    // data-home: label → value on blocks (paragraph / list / table / heading)
     if (fact.id === 'data-home') {
-      for (const dh of scanDataHomeMisclaims(lines)) {
+      for (const dh of scanDataHomeMisclaimsInBlocks(blocks)) {
         hits.push({
           file: rel,
           line: dh.line,
@@ -1607,38 +1663,47 @@ function scanFactHits(fact, textByRel) {
       }
     }
 
-    lines.forEach((line, index) => {
-      // Dedicated scanners / frontmatter-only facts skip body-line forbid passes.
-      if (fact.id === 'rules-globs') return;
-      if (fact.id === 'data-home') return;
-      if (fact.id === 'mcp-transport') return;
-      if (fact.id === 'subagent-frontmatter') return;
-
-      // One allow occurrence covers at most one forbid match across rules on this line.
-      let lineAllowSpans = null;
-      for (const rule of fact.forbidCompiled || []) {
-        const window = rule.window != null ? rule.window : 0;
-        let text = line;
-        if (window > 0 || rule.kind === 'block') {
-          const slice = [line];
-          for (let w = 1; w <= (window || 6); w += 1) {
-            if (index + w < lines.length) slice.push(lines[index + w]);
+    // Prose forbid rules scan block text (not physical lines), so wraps of any
+    // form are visible to negation and pattern matching.
+    if (
+      fact.id !== 'rules-globs'
+      && fact.id !== 'data-home'
+      && fact.id !== 'mcp-transport'
+      && fact.id !== 'subagent-frontmatter'
+    ) {
+      const units = proseUnitsFromBlocks(blocks);
+      for (const unit of units) {
+        let unitAllowSpans = null;
+        for (const rule of fact.forbidCompiled || []) {
+          const text = unit.text;
+          const hay = rule.normalizePaths ? normalizePathProse(text) : text;
+          if (!unitAllowSpans) unitAllowSpans = collectAllowSpans(hay, fileAllows);
+          const matches = findRuleMatches(rule, text);
+          let hitMatch = null;
+          for (const match of matches) {
+            const applyNegation = rule.skipIfNegated !== false;
+            if (applyNegation && isMatchNegated(match.hay, match.index, match.length)) {
+              continue;
+            }
+            const ruleKey = rule.pattern || rule.substring || '*';
+            if (coverMatchWithAllow(match, unitAllowSpans, allowCoverCounts, ruleKey)) {
+              continue;
+            }
+            hitMatch = match;
+            break;
           }
-          text = slice.join('\n');
-        }
-        const hay = rule.normalizePaths ? normalizePathProse(text) : text;
-        if (!lineAllowSpans) lineAllowSpans = collectAllowSpans(hay, fileAllows);
-        if (ruleMatchesText(rule, text, fileAllows, allowCoverCounts, lineAllowSpans)) {
-          hits.push({
-            file: rel,
-            line: index + 1,
-            text: line.trim().slice(0, 200),
-            rule: rule.pattern || rule.substring,
-          });
-          break;
+          if (hitMatch) {
+            hits.push({
+              file: rel,
+              line: lineForForbidMatch(unit, hitMatch),
+              text: String(unit.text).trim().slice(0, 200),
+              rule: rule.pattern || rule.substring,
+            });
+            break;
+          }
         }
       }
-    });
+    }
 
     // subagent-frontmatter: only inside YAML frontmatter (not body code fences)
     if (fact.id === 'subagent-frontmatter' && /\.md$/i.test(rel)) {
@@ -2340,7 +2405,6 @@ module.exports = {
   normalizePathProse,
   normalizePathProseFold,
   normalizeBundleText,
-  joinLogicalLines,
   checkAllowCounts,
   checkFrozenEntry,
   sha256Hex,
@@ -2349,7 +2413,9 @@ module.exports = {
   lineMatchesObserverRatchet,
   stripUiObserverPhrases,
   scanRemoteClientsBlock,
+  scanRemoteClientsInBlocks,
   scanDataHomeMisclaims,
+  scanDataHomeMisclaimsInBlocks,
   scanBrokenRulesGlobs,
   scanUnknownAgentFrontmatterKeys,
   scanSubagentFrontmatter,
@@ -2362,4 +2428,7 @@ module.exports = {
   ALLOW_EXTRA_CONTEXT_MIN,
   stripBom,
   failSummary,
+  segmentMarkdown,
+  blockIsRemoteClientsIntro,
+  sectionIntroIsNonRemoteClients,
 };

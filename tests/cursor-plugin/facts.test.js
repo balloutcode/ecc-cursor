@@ -28,9 +28,13 @@ const {
   stripUiObserverPhrases,
   lineMatchesObserverRatchet,
   isMatchNegated,
+  isSentenceBoundaryAt,
+  segmentMarkdown,
   ALLOW_EXTRA_CONTEXT_MIN,
   AGENT_FRONTMATTER_ALLOW,
 } = require('../../scripts/lib/cursor-plugin/facts');
+const { normalizeBundleText } = require('../../scripts/lib/cursor-plugin/bundle-text');
+const { scanUnbalancedMarkdownFences } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const REGISTRY_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'bundle-facts.json');
@@ -971,6 +975,167 @@ function runTests() {
       });
       const result = runReal(dir);
       assert.ok(factHits(result, 'plugin-local-dir').some(h => h.file === 'case.md'));
+    });
+  });
+
+  check('review#6 HIGH: include: wrap and include-not-only wrap hit; legal 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'inc-colon.md': 'Remote MCP clients include:\nGrok Build, Cursor, and Windsurf.\n',
+        'inc-only.md':
+          'Remote MCP clients include not only\nGrok Build, but also Cursor.\n',
+        'ok-inc.md': 'Remote MCP clients include:\nCursor, Windsurf, and Cline.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'inc-colon.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'inc-only.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok-inc.md').length, 0, JSON.stringify(hits));
+      const blocks = segmentMarkdown('Remote MCP clients include:\nGrok Build, Cursor, and Windsurf.\n');
+      assert.strictEqual(blocks.filter(b => b.type === 'paragraph').length, 1);
+      assert.ok(/Grok Build/.test(blocks[0].text));
+    });
+  });
+
+  check('review#6 MEDIUM1: remote clients phrase on continuation line hits', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'cont.md':
+          'Local servers are started by the host, and\nremote MCP clients include Grok Build, Cursor, and Windsurf.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport').filter(h => h.file === 'cont.md');
+      assert.ok(hits.some(h => /Grok Build/.test(h.text)), JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 MEDIUM2: data-home not-but / not-only wraps hit; legal 0', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'but.md':
+          'The default agent data home is not ~/.cursor/ecc but\n~/.cursor/ecc/session-data/.\n',
+        'only.md':
+          'The default agent data home is not only\n~/.cursor/ecc/session-data/.\n',
+        'ticks.md':
+          'The default agent data home is not only\n`~/.cursor/ecc/session-data/`.\n',
+        'ok.md':
+          'The default agent data home is ~/.cursor/ecc, not\n~/.cursor/ecc/session-data/.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'data-home');
+      assert.ok(hits.some(h => h.file === 'but.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'only.md'), JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'ticks.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 MEDIUM3: heading+blank+table never glued; Host 0 / Client hit', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'host.md':
+          '## Remote MCP clients:\n\n| Client | Host |\n| :--- | :--- |\n| Cursor | Grok Build |\n',
+        'bare.md':
+          'Remote MCP clients:\n\n| Client | Host |\n| :--- | :--- |\n| Cursor | Grok Build |\n',
+        'client.md':
+          '## Remote MCP clients:\n\n| Client | Host |\n| :--- | :--- |\n| Grok Build | Cursor |\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.strictEqual(hits.filter(h => h.file === 'host.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'bare.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'client.md'), JSON.stringify(hits));
+      const blocks = segmentMarkdown(
+        '## Remote MCP clients:\n\n| Client | Host |\n| :--- | :--- |\n| Cursor | Grok Build |\n'
+      );
+      assert.ok(blocks.some(b => b.type === 'heading'));
+      assert.ok(blocks.some(b => b.type === 'table'));
+      assert.ok(!blocks.some(b => b.type === 'heading' && /Client/.test(b.text)));
+    });
+  });
+
+  check('review#6 MEDIUM4: negating remote-client intro does not open section', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'neg.md':
+          'Grok Build is not a remote MCP client.\n\n## Using the plugin\n\n- Restart Grok Build after a local copy\n',
+        'ok-list.md':
+          '## Remote MCP clients\n\n- Grok Build\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.strictEqual(hits.filter(h => h.file === 'neg.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'ok-list.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 MEDIUM5: do-not colon and wrap stay legal; does-not-change stays hit', () => {
+    const colonLine = 'Do not install to: ~/.cursor/plugins/ecc-cursor. Use ~/.cursor/plugins/local/ecc-cursor.';
+    const pathIdx = colonLine.indexOf('~/.cursor/plugins/ecc-cursor');
+    assert.strictEqual(isSentenceBoundaryAt(colonLine, colonLine.indexOf(':')), false);
+    assert.strictEqual(isMatchNegated(colonLine, pathIdx, '~/.cursor/plugins/ecc-cursor'.length), true);
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'colon.md': `${colonLine}\n`,
+        'wrap.md':
+          'Do not install the plugin under\n`~/.cursor/plugins/ecc-cursor`.\n',
+        'change.md':
+          'This does not change the directory: install under ~/.cursor/plugins/ecc-cursor.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'plugin-local-dir');
+      assert.strictEqual(hits.filter(h => h.file === 'colon.md').length, 0, JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'wrap.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'change.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 LOW1: long subject list item Grok Build still a client', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'long.md':
+          '## Remote MCP clients\n\n- Grok Build is one of the supported remote clients in this plugin\n',
+        'local.md':
+          '## Remote MCP clients\n\n- Grok Build starts the process locally without a URL\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'mcp-transport');
+      assert.ok(hits.some(h => h.file === 'long.md'), JSON.stringify(hits));
+      assert.strictEqual(hits.filter(h => h.file === 'local.md').length, 0, JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 legal: when ECC hooks are enabled wrap stays 0 hooks-not-yet', () => {
+    withTempDir((dir) => {
+      seedValidBundle(dir);
+      writeBundle(dir, {
+        'ok.md':
+          'No separate Hookify plugin or Python installation is required when ECC hooks are\nenabled.\n',
+        'bad.md': 'Plugin hooks are enabled in this build.\n',
+      });
+      const result = runReal(dir);
+      const hits = factHits(result, 'hooks-not-yet');
+      assert.strictEqual(hits.filter(h => h.file === 'ok.md').length, 0, JSON.stringify(hits));
+      assert.ok(hits.some(h => h.file === 'bad.md'), JSON.stringify(hits));
+    });
+  });
+
+  check('review#6 LOW2: BOM before fence does not false-fail unbalanced-fences', () => {
+    withTempDir((dir) => {
+      // BOM immediately before the opening fence (false zero-fail without normalize)
+      const bombed = '\uFEFF```js\nconsole.log(1)\n```\n';
+      fs.writeFileSync(path.join(dir, 'fenced.md'), bombed, 'utf8');
+      const warnings = scanUnbalancedMarkdownFences(dir);
+      assert.strictEqual(warnings.length, 0, JSON.stringify(warnings));
+      assert.ok(normalizeBundleText(bombed).startsWith('```'));
+      assert.ok(!normalizeBundleText(bombed).startsWith('\uFEFF'));
     });
   });
 
