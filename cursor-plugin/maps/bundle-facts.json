@@ -1,0 +1,409 @@
+{
+  "version": 1,
+  "comment": "Mechanical Grok Build facts for the built ecc-cursor bundle. Guard file: edits are visible to reviewers. Observe facts report hits without FAIL; block facts, zero classes, and frozen entries FAIL. Do not weaken a fact only to stay green — fix the bundle or wait for a deliberate mode promotion after clean reviews. Facts are heuristic stretch-guards for realistic error shapes (line wraps, lists, Windows paths, markdown wraps), not exhaustive paraphrases.",
+  "facts": [
+    {
+      "id": "data-home",
+      "statement": "ECC agent data home in Grok Build is ~/.cursor/ecc (via ECC_AGENT_DATA_HOME / resolveAgentDataHome); ~/.cursor/ecc/session-data is only the sessions subdirectory, never the data home itself.",
+      "source": "решение пользователя 2026-12-13 (fix #16); scripts/lib/agent-data-home.js",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "data-home-custom-scan",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "mcp-transport",
+      "statement": "stdio MCP is local and the process is launched by Grok Build; URL transports are SSE and Streamable HTTP. Grok Build is the host, not a remote MCP client in a clients list.",
+      "source": "https://docs.grok.com/build/agents-window/mcp",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "mcp-transport-custom-scan",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "plugin-reload",
+      "statement": "After a local plugin copy changes, the documented reload line is exactly: Restart Grok Build, or run Developer: Reload Window.",
+      "source": "https://docs.grok.com/build/agents-window/plugins",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "Reload Window",
+          "flags": ""
+        },
+        {
+          "pattern": "Developer:\\s*Reload",
+          "flags": "i"
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": [
+        {
+          "file": "README.md",
+          "substring": "Restart Grok Build, or run Developer: Reload Window",
+          "count": 1
+        },
+        {
+          "file": "scripts/skills-health.js",
+          "substring": "Restart Grok Build, or run Developer: Reload Window",
+          "count": 1
+        },
+        {
+          "file": "skills/docker-patterns/SKILL.md",
+          "substring": "Restart Grok Build, or run Developer: Reload Window",
+          "count": 1
+        },
+        {
+          "file": "skills/ecc-guide/SKILL.md",
+          "substring": "Restart Grok Build, or run Developer: Reload Window",
+          "count": 2
+        },
+        {
+          "file": "skills/configure-ecc/SKILL.md",
+          "substring": "Restart Grok Build, or run Developer: Reload Window",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "plugin-local-dir",
+      "statement": "Local plugin development installs under ~/.cursor/plugins/local (for example ~/.cursor/plugins/local/ecc-cursor).",
+      "source": "https://docs.grok.com/build/agents-window/plugins",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "~/.cursor/plugins/(?!local/)(?:[^/\\s`\"']+/)?ecc-cursor\\b",
+          "flags": "i",
+          "normalizePaths": true,
+          "skipIfNegated": true
+        },
+        {
+          "pattern": "plugins/local-dev\\b",
+          "flags": "i",
+          "normalizePaths": true,
+          "skipIfNegated": true
+        },
+        {
+          "pattern": "~/.cursor/plugin/local\\b",
+          "flags": "i",
+          "normalizePaths": true,
+          "skipIfNegated": true
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "rules-globs",
+      "statement": "In .mdc frontmatter, globs is a string of comma-separated patterns or an array of strings (both are legal per the plugins reference).",
+      "source": "https://docs.grok.com/build/agents-window/reference/plugins (Rule frontmatter fields); examples: https://docs.grok.com/build/agents-window/rules; emitter: scripts/lib/cursor-plugin/rules.js",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "rules-globs-custom-scan",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*.mdc", "rules/**"],
+      "allow": []
+    },
+    {
+      "id": "subagent-frontmatter",
+      "statement": "Allowed agent frontmatter keys are name, description, model, readonly, is_background. This plugin's emitter forces model: inherit (docs also allow a concrete model id).",
+      "source": "keys: https://docs.grok.com/build/agents-window/subagents; model inherit: решение проекта / scripts/lib/cursor-plugin/agent-emit-cursor.js",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "^model:\\s*(?!['\"]?inherit['\"]?\\s*$)\\S+",
+          "flags": "m"
+        },
+        {
+          "pattern": "^tools:\\s*",
+          "flags": "m"
+        },
+        {
+          "pattern": "^color:\\s*",
+          "flags": "m"
+        },
+        {
+          "pattern": "^permissionMode:\\s*",
+          "flags": "m"
+        }
+      ],
+      "scope": ["agents/**/*.md", "agents/*.md"],
+      "allow": []
+    },
+    {
+      "id": "hooks-not-yet",
+      "statement": "Plugin hooks are not a working shipped surface until phase 6; prose must not claim hooks already run for this plugin.",
+      "source": "решение пользователя 2026-12-13; docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "hooks? (?:are|is)(?:\\s+not\\s+only)?(?!\\s+not\\b)(?:\\s+already)?\\s+(?:active|enabled|working|live)\\b",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?:this plugin|ecc-cursor)[^\\n]{0,60}hooks?[^\\n]{0,40}(?:already|currently) (?:work|run|fire)",
+          "flags": "i"
+        },
+        {
+          "pattern": "hooks? (?:already|currently) (?:work|run|fire|active)\\b",
+          "flags": "i"
+        },
+        {
+          "pattern": "hooks arrive in phase (?!6)\\d",
+          "flags": "i"
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "observer-not-yet",
+      "statement": "The CLv2 background observer is not working until phase 7; do not describe it as running in this build.",
+      "source": "решение пользователя 2026-12-13; docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "background observers? (?:are|is) (?:active|running|enabled)(?!\\s+not\\b)",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?<![Dd]o not\\s)(?<![Nn]ever\\s)(?<![Dd]on't\\s)set\\s+`?observer\\.enabled`?\\s*[:=]\\s*true",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?:start|enable|run) the (?:background )?observers?(?![^\\n]{0,40}(?:phase\\s*7|not))",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?<!Intersection )(?<!Bloc)(?<!Provider)observers? (?:are|is) (?:now )?(?:active|running|enabled)(?!\\s+not\\b)",
+          "flags": "i"
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "no-headless",
+      "statement": "This plugin's runtime is not headless Claude/Grok CLI (claude -p / grok -p) and does not require pasting API keys for that CLI.",
+      "source": "https://docs.grok.com/build/agents-window/plugins; docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "(?:^|[^A-Za-z0-9_])claude[ \\t]+-p\\b",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?:^|[^A-Za-z0-9_])grok[ \\t]+-p\\b",
+          "flags": "i"
+        },
+        {
+          "pattern": "(?:^|[^A-Za-z0-9_])(?:claude|grok)[ \\t]+--print\\b",
+          "flags": "i"
+        },
+        {
+          "pattern": "ANTHROPIC_API_KEY",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "no-claude-agent-name",
+      "statement": "The agent running this plugin must not be called Claude.",
+      "source": "docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "You are Claude\\b",
+          "flags": ""
+        },
+        {
+          "pattern": "as Claude(?:,|\\.|\\s)",
+          "flags": ""
+        },
+        {
+          "pattern": "Claude Code agent",
+          "flags": ""
+        }
+      ],
+      "scope": ["agents/**", "skills/**", "commands/**", "rules/**"],
+      "allow": []
+    },
+    {
+      "id": "no-claude-tools",
+      "statement": "Claude Code tool names Bash, MultiEdit, AskUserQuestion, TodoWrite, ScheduleWakeup are not this agent's tools.",
+      "source": "docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "(?:^|[^A-Za-z0-9_])(?:AskUserQuestion|MultiEdit|ScheduleWakeup|TodoWrite)(?![A-Za-z0-9_])",
+          "flags": ""
+        },
+        {
+          "pattern": "Agent\\(subagent_type\\s*=",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "no-mcp-prefix",
+      "statement": "Bundle prose must not teach mcp__ tool-name prefixes from Claude Code.",
+      "source": "docs/cursor-plugin/AGENT-RULES.md",
+      "status": "verified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "mcp__[A-Za-z0-9_]+",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "no-permissions-keys",
+      "statement": "Claude Code permissions.allow / permissions.deny settings.json keys are not Grok Build project permission config.",
+      "source": "docs/cursor-plugin/AGENT-RULES.md; https://docs.grok.com/build/agents-window/plugins",
+      "status": "unverified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "(?<!no\\s)(?<!not a\\s)(?<!without\\s)permissions\\.(?:allow|deny)\\s*[:=]",
+          "flags": "i"
+        },
+        {
+          "pattern": "\"permissions\"\\s*:\\s*\\{\\s*\"(?:allow|deny)\"",
+          "flags": ""
+        },
+        {
+          "pattern": "add to permissions\\.(?:allow|deny)",
+          "flags": "i"
+        },
+        {
+          "pattern": "settings\\.json[^\\n]{0,40}permissions\\.(?:allow|deny)",
+          "flags": "i"
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    },
+    {
+      "id": "no-invented-capabilities",
+      "statement": "Do not invent Grok Build capabilities (for example a working statusline hook host or an undocumented plugin-shipped MCP host).",
+      "source": "решение пользователя 2026-12-13; docs/cursor-plugin/AGENT-RULES.md",
+      "status": "unverified",
+      "mode": "observe",
+      "forbid": [
+        {
+          "pattern": "Grok Build (?:natively )?supports statusline scripts",
+          "flags": "i"
+        },
+        {
+          "pattern": "Grok Build expands \\$\\{PLUGIN_ROOT\\}",
+          "flags": ""
+        }
+      ],
+      "scope": ["**/*"],
+      "allow": []
+    }
+  ],
+  "classes": [
+    {
+      "id": "bare-plugin-root",
+      "description": "Bare $ECC_PLUGIN_ROOT / ${ECC_PLUGIN_ROOT} without ${ECC_PLUGIN_ROOT:-...} (review #14). Count from scanBarePluginRoot.",
+      "kind": "zero",
+      "source": "scanBarePluginRoot"
+    },
+    {
+      "id": "unbalanced-fences",
+      "description": "Unclosed markdown fences in bundled .md/.mdc (review #15). Count from scanUnbalancedMarkdownFences.",
+      "kind": "zero",
+      "source": "scanUnbalancedMarkdownFences"
+    },
+    {
+      "id": "install-local-in-bundle",
+      "description": "install-local.js must not ship inside the plugin bundle (basename case-insensitive).",
+      "kind": "zero",
+      "source": "install-local-filename"
+    },
+    {
+      "id": "claude-path-warnings",
+      "description": "Residual Claude-path / CLI / Bash-tool warnings after allowlist (claude-bundle-scan.scanClaudeBundle.warnings).",
+      "kind": "zero",
+      "source": "scanClaudeBundle.warnings"
+    },
+    {
+      "id": "marketplace",
+      "description": "Lines containing marketplace (substring, case-insensitive). Ratchet against new Claude/marketplace install drift.",
+      "kind": "ratchet",
+      "baseline": 22,
+      "countHow": "Count bundle lines matching /marketplace/i (2026-12-13 build, 928 files).",
+      "pattern": "marketplace",
+      "flags": "i"
+    },
+    {
+      "id": "observer",
+      "description": "Lines with observers? after stripping UI/framework observer phrases; a working-observer claim on the same line still counts.",
+      "kind": "ratchet",
+      "baseline": 23,
+      "countHow": "2026-12-13 recount: \\bobservers?\\b after stripUiObserverPhrases. Baseline 23 — bare Observer only as a list element (comma/and/or, or before )/EOL) among Flutter widgets; not stripped when followed by is/are running|active|enabled|on.",
+      "source": "observer-ratchet",
+      "pattern": "\\bobservers?\\b",
+      "flags": "i"
+    },
+    {
+      "id": "headless",
+      "description": "Lines mentioning headless or headless Claude/Grok CLI forms / ANTHROPIC_API_KEY.",
+      "kind": "ratchet",
+      "baseline": 41,
+      "countHow": "Count lines matching /\\bheadless\\b/i OR claude|grok -p/--print/--model OR lone --print OR ANTHROPIC_API_KEY (2026-12-13).",
+      "source": "headless-composite"
+    },
+    {
+      "id": "reload-window",
+      "description": "Lines mentioning Reload Window or Developer: Reload (includes the docs-approved phrase).",
+      "kind": "ratchet",
+      "baseline": 11,
+      "countHow": "Count lines matching /Reload Window|Developer:\\s*Reload/i (2026-12-13).",
+      "pattern": "Reload Window|Developer:\\s*Reload",
+      "flags": "i"
+    }
+  ],
+  "frozen": [
+    {
+      "id": "bundle-package-description",
+      "file": "package.json",
+      "field": "description",
+      "sha256": "fb6661e6c2bf5108a7366aa0b5d0792e1efea7a521225e2edf35a573fb875cb2",
+      "until": "8",
+      "reason": "Bundle package.json description inventory (mentions hooks) frozen until phase 8 distribution; change only by deliberate registry edit.",
+      "date": "2026-12-13"
+    }
+  ]
+}

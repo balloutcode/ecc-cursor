@@ -21,6 +21,13 @@ const {
   normalizeGitPath,
   parsePorcelainZ,
 } = require('./git-paths');
+const {
+  runBundleFacts,
+  runBundleFactsStep,
+  formatFactsReportSection,
+  factsHitsForJson,
+  DEFAULT_REGISTRY_PATH,
+} = require('./facts');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -45,6 +52,7 @@ const CORE_STEP_IDS = Object.freeze([
   'preflight',
   'scope-guard',
   'build',
+  'facts',
   'validate',
   'tests',
   'syntax-check',
@@ -1298,7 +1306,39 @@ function runVerify(options = {}) {
     }
   }
 
-  // d) validate
+  // d) facts — after build, before validate (core step; not phase-checks)
+  let factsReportSection = '';
+  let factsHitsJson = [];
+  {
+    const skipped = maybeSkip('facts');
+    if (!skipped) {
+      const t0 = Date.now();
+      const buildStep = steps.find(s => s.id === 'build');
+      const buildOk = Boolean(buildStep && buildStep.status === 'ok');
+      const bundleRoot = options.bundleRoot
+        || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor');
+      const factsRunner = options.runBundleFacts || runBundleFactsStep;
+      const factsResult = factsRunner({
+        bundleRoot,
+        registryPath: options.factsRegistryPath || DEFAULT_REGISTRY_PATH,
+        allowlistPath: options.factsAllowlistPath,
+        allowlist: options.factsAllowlist,
+        registry: options.factsRegistry,
+        buildOk: options.factsBuildOk != null ? options.factsBuildOk : buildOk,
+      });
+      factsReportSection = formatFactsReportSection(factsResult);
+      factsHitsJson = factsHitsForJson(factsResult);
+      mark(createStepResult(
+        'facts',
+        factsResult.ok ? 'ok' : 'FAIL',
+        factsResult.details || factsResult.error || '',
+        Date.now() - t0,
+        { factsResult }
+      ));
+    }
+  }
+
+  // e) validate
   {
     const skipped = maybeSkip('validate');
     if (!skipped) {
@@ -1564,6 +1604,8 @@ function runVerify(options = {}) {
     phaseProfile,
     base,
     guardFilesChanged,
+    factsReportSection,
+    factsHits: factsHitsJson,
     totalMs,
     baseline,
   };
@@ -1574,6 +1616,10 @@ function renderFullReport(result) {
   if (result.guardFilesChanged) {
     parts.push('');
     parts.push(result.guardFilesChanged);
+  }
+  if (result.factsReportSection) {
+    parts.push('');
+    parts.push(result.factsReportSection);
   }
   if (result.phaseProfile && result.phaseProfile.acceptance) {
     parts.push('');
@@ -1634,4 +1680,8 @@ module.exports = {
   runVerify,
   renderFullReport,
   createStepResult,
+  runBundleFacts,
+  runBundleFactsStep,
+  formatFactsReportSection,
+  factsHitsForJson,
 };

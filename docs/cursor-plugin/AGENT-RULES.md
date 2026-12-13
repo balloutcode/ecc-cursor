@@ -101,6 +101,7 @@ pass/fail narrative beyond that block. The table below is reference only
 | preflight | node engines + `node_modules` modules required by build (`js-yaml`, `ajv`) |
 | scope-guard `--base` | no OUT OF SCOPE |
 | `build.js` | 0 warnings; bundle counters match `verify-baseline.json` |
+| **facts** (after build) | `cursor-plugin/maps/bundle-facts.json`: block hits / zero-class >0 / ratchet above baseline / frozen change → FAIL; observe hits are ok but listed |
 | `validate.js` | 0 warnings |
 | `ECC_TEST_ONLY=cursor-plugin` tests | 0 failures |
 | `node --check` | bundle `.js/.mjs/.cjs` + changed JS in the five trees |
@@ -111,6 +112,66 @@ pass/fail narrative beyond that block. The table below is reference only
 
 Also compare bundle trees when the phase must not change the shippable plugin
 (**bundle must be identical** aside from possible `report.json` timestamps).
+
+## Bundle facts registry
+
+`cursor-plugin/maps/bundle-facts.json` is a **guard file**. Edits show up in
+scope-guard as GUARD FILES CHANGED.
+
+Facts are heuristic stretch-guards for realistic error shapes (line wraps,
+lists/tables/headings, Windows paths, markdown wraps, case), not proofs and
+not endless paraphrase coverage.
+
+- **facts** — truths about Grok Build (`forbid` / `require`, `scope`, `allow`
+  with exact `count` like the Claude allowlist). `mode: observe` reports hits
+  without failing verify; `mode: block` fails on any hit. New facts start in
+  `observe` until two clean reviews promote them.
+- **scope** — `scope: []` (empty array) means the **whole bundle** (same as
+  omitting a restrictive list). Prefer an explicit `["**/*"]` in new facts for
+  readability; empty is kept as “scan everything,” not a validator error, so
+  existing registries stay valid.
+- **rules `globs`** — per the plugins reference, `.mdc` frontmatter `globs` may
+  be a **comma-separated string** or a **string array** (flow `globs: ["a"]` or
+  block `globs:` / `- "a"`). Both are legal; the upstream emitter writes a YAML
+  block list. Facts only flag broken shapes (empty value, `[]`, empty/`non-string`
+  items, `globs` outside frontmatter) — not legal arrays.
+- **classes** — `kind: zero` must stay at 0; `kind: ratchet` must not grow past
+  `baseline` (a drop is ok and hints to lower the baseline). Zero classes wrap
+  `claude-bundle-scan` helpers (bare plugin root, fences, Claude warnings) plus
+  `install-local.js` absence.
+- **frozen** — pinned field/fragment hashes until a named phase (e.g. package
+  `description` until phase 8). Changing the frozen value without updating the
+  registry fails verify.
+
+Do **not** weaken a fact, raise a ratchet baseline, or unfreeze an entry only
+to stay green. Fix the bundle in a dedicated fix branch, or wait for a
+deliberate registry edit that reviewers can see.
+
+## Fact-check boundaries (границы проверки фактов)
+
+Facts are **stretch-guards for known error shapes**, not a full English parser
+and not endless paraphrase coverage. Ten review rounds showed that chasing
+“any rephrase” with regexes is an infinite game. The canonical shape set lives
+in `tests/cursor-plugin/fixtures/facts-corpus/` (`bad/` → must hit, `good/` →
+0). One test in `facts.test.js` runs the whole corpus against the loaded
+registry and prints a clear diff on mismatch.
+
+A review **finding** is only:
+
+1. **Engine bug** — wrong hit line, crash, timeout, or bypass of allow /
+   frozen / ratchet / zero;
+2. **False positive** on the real bundle or on the `good/` corpus;
+3. **`bad/` corpus case missed** (expected hit, got 0);
+4. **Wrong fact `statement` / `source`** in the registry;
+5. **Branch-rule violation** (five trees, install-local, no PR/merge, etc.).
+
+**Not a finding:** a new paraphrase outside the corpus. The reviewer lists it
+under **“corpus proposals”** (does not block merge). A later fix may add it to
+the corpus **by owner decision**.
+
+Known MCP client names for post-verb enumerations are
+`KNOWN_MCP_CLIENT_NAMES` in `scripts/lib/cursor-plugin/facts.js` (not any
+Capitalized word).
 
 ## Deferred (not findings)
 

@@ -1,0 +1,763 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "data-home-wrap-Windows-multiline-data-directory__a-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: wrap / Windows / multiline / data directory",
+      "text": "The default agent data home is\n`~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "data-home-wrap-Windows-multiline-data-directory__b-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: wrap / Windows / multiline / data directory",
+      "text": "The agent data directory is %USERPROFILE%\\\\.cursor\\\\ecc\\\\session-data\\\\\n"
+    },
+    {
+      "id": "data-home-wrap-Windows-multiline-data-directory__c-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: wrap / Windows / multiline / data directory",
+      "text": "The agent data home is ~\\\\.cursor\\\\ecc\\\\session-data\\\\\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__t-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "| Default agent data home | `~/.cursor/ecc/session-data/` |\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__h-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "## Default agent data home\n\n`~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__l-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "**Agent data home:** `~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__the-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "The default agent data home: `~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__next-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "Agent data home:\n`~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "data-home-table-heading-label-forms-real-registry__hcolon-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: table / heading / label forms (real registry)",
+      "text": "## Agent data home: ~/.cursor/ecc/session-data/\n"
+    },
+    {
+      "id": "data-home-markdown-wraps-and-case-folded-paths-hit-real-registry__star-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: markdown wraps and case-folded paths hit (real registry)",
+      "text": "The default agent data home is *~/.cursor/ecc/session-data/*\n"
+    },
+    {
+      "id": "data-home-markdown-wraps-and-case-folded-paths-hit-real-registry__under-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: markdown wraps and case-folded paths hit (real registry)",
+      "text": "The default agent data home is _~/.cursor/ecc/session-data/_\n"
+    },
+    {
+      "id": "data-home-markdown-wraps-and-case-folded-paths-hit-real-registry__case-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "data-home: markdown wraps and case-folded paths hit (real registry)",
+      "text": "The default agent data home is ~/.Cursor/ecc/session-data/\n"
+    },
+    {
+      "id": "mcp-transport-list-heading-remote-clients-without-MCP-real-registry__list-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: list / heading / remote clients without MCP (real registry)",
+      "text": "Remote clients:\n- Grok Build\n- Cursor\n"
+    },
+    {
+      "id": "mcp-transport-list-heading-remote-clients-without-MCP-real-registry__heading-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: list / heading / remote clients without MCP (real registry)",
+      "text": "## Remote MCP clients\n\n- Grok Build\n"
+    },
+    {
+      "id": "mcp-transport-list-heading-remote-clients-without-MCP-real-registry__inline-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: list / heading / remote clients without MCP (real registry)",
+      "text": "Remote clients: Grok Build, Windsurf, and Cline.\n"
+    },
+    {
+      "id": "mcp-transport-include-without-colon-hits-real-registry__inc-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: include without colon hits (real registry)",
+      "text": "Remote MCP clients include Grok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "mcp-transport-trailing-which-paren-and-URL-transport-bullets-still-hit__tail-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: trailing which/paren and URL-transport bullets still hit",
+      "text": "Remote MCP clients include Grok Build, Cursor, and Windsurf, which are not local processes.\n"
+    },
+    {
+      "id": "mcp-transport-trailing-which-paren-and-URL-transport-bullets-still-hit__sse-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: trailing which/paren and URL-transport bullets still hit",
+      "text": "## Remote MCP clients\n\n- Grok Build (via SSE, not a stdio server)\n"
+    },
+    {
+      "id": "mcp-transport-trailing-which-paren-and-URL-transport-bullets-still-hit__launch-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: trailing which/paren and URL-transport bullets still hit",
+      "text": "## Remote MCP clients\n\n- Grok Build launches the process via SSE\n"
+    },
+    {
+      "id": "mcp-transport-trailing-which-paren-and-URL-transport-bullets-still-hit__http-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "mcp-transport: trailing which/paren and URL-transport bullets still hit",
+      "text": "## Remote MCP clients\n\n- Grok Build via Streamable HTTP\n"
+    },
+    {
+      "id": "plugin-local-dir-catches-missing-local-segment-local-plugins-USERPROFI__a-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir catches missing local segment / local-plugins / USERPROFILE / drive",
+      "text": "Install to ~/.cursor/plugins/ecc-cursor now.\n"
+    },
+    {
+      "id": "plugin-local-dir-catches-missing-local-segment-local-plugins-USERPROFI__b-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir catches missing local segment / local-plugins / USERPROFILE / drive",
+      "text": "Bad path ~/.cursor/plugins/local-plugins/ecc-cursor\n"
+    },
+    {
+      "id": "plugin-local-dir-catches-missing-local-segment-local-plugins-USERPROFI__c-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir catches missing local segment / local-plugins / USERPROFILE / drive",
+      "text": "Win %USERPROFILE%\\\\.cursor\\\\plugins\\\\ecc-cursor\n"
+    },
+    {
+      "id": "plugin-local-dir-catches-missing-local-segment-local-plugins-USERPROFI__d-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir catches missing local segment / local-plugins / USERPROFILE / drive",
+      "text": "Win C:\\\\Users\\\\me\\\\.cursor\\\\plugins\\\\ecc-cursor\n"
+    },
+    {
+      "id": "plugin-local-dir-do-not-instead-of-correct-guidance-is-not-a-hit__bad-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir: do-not / instead-of correct guidance is not a hit",
+      "text": "Install under ~/.cursor/plugins/ecc-cursor for production.\n"
+    },
+    {
+      "id": "plugin-local-dir-do-not-instead-of-correct-guidance-is-not-a-hit__localdev-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "plugin-local-dir: do-not / instead-of correct guidance is not a hit",
+      "text": "Bad path: ~/.cursor/plugins/local-dev/ecc-cursor\n"
+    },
+    {
+      "id": "rules-globs-legal-string-array-block-are-0-hits-broken-shapes-hit__rules-empty-mdc",
+      "fact": "rules-globs",
+      "expect": "hit",
+      "source": "rules-globs: legal string/array/block are 0 hits; broken shapes hit",
+      "text": "---\ndescription: d\nglobs:\nalwaysApply: false\n---\nBody\n"
+    },
+    {
+      "id": "rules-globs-legal-string-array-block-are-0-hits-broken-shapes-hit__rules-emptyarr-mdc",
+      "fact": "rules-globs",
+      "expect": "hit",
+      "source": "rules-globs: legal string/array/block are 0 hits; broken shapes hit",
+      "text": "---\ndescription: d\nglobs: []\nalwaysApply: false\n---\nBody\n"
+    },
+    {
+      "id": "rules-globs-legal-string-array-block-are-0-hits-broken-shapes-hit__rules-baditem-mdc",
+      "fact": "rules-globs",
+      "expect": "hit",
+      "source": "rules-globs: legal string/array/block are 0 hits; broken shapes hit",
+      "text": "---\ndescription: d\nglobs:\n  - 123\nalwaysApply: false\n---\nBody\n"
+    },
+    {
+      "id": "rules-globs-legal-string-array-block-are-0-hits-broken-shapes-hit__rules-outside-mdc",
+      "fact": "rules-globs",
+      "expect": "hit",
+      "source": "rules-globs: legal string/array/block are 0 hits; broken shapes hit",
+      "text": "---\ndescription: d\nalwaysApply: false\n---\n\nglobs: \"**/*.ts\"\n"
+    },
+    {
+      "id": "hooks-not-yet-not-only-in-the-lab-still-hits__h-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "hooks-not-yet: not only in the lab still hits",
+      "text": "Plugin hooks are active in this build, not only in the lab.\n"
+    },
+    {
+      "id": "no-claude-tools-statement-names-pattern-TodoWrite-hits__t-md",
+      "fact": "no-claude-tools",
+      "expect": "hit",
+      "source": "no-claude-tools statement names ⊆ pattern; TodoWrite hits",
+      "text": "Call TodoWrite to track tasks.\n"
+    },
+    {
+      "id": "subagent-frontmatter-unknown-keys-and-non-inherit-model__agents-ecc-bad-md",
+      "fact": "subagent-frontmatter",
+      "expect": "hit",
+      "source": "subagent-frontmatter: unknown keys and non-inherit model",
+      "text": "---\nname: ecc-bad\ndescription: d\nmodel: composer-2.5\ndisallowedTools: [\"Shell\"]\nmemory: foo\n---\nBody\n"
+    },
+    {
+      "id": "observer-plural-running-claim-hits-fact-ratchet-uses-observers__o-md",
+      "fact": "observer-not-yet",
+      "expect": "hit",
+      "source": "observer plural running claim hits fact; ratchet uses observers?",
+      "text": "The background observers are running in this build.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__dh-but-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "The default agent data home is not ~/.cursor/ecc but ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__dh-only-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "The default agent data home is not only ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__mcp-only-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "Remote MCP clients include not only Grok Build, but also Cursor.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__path-change-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "This does not change the directory: install under ~/.cursor/plugins/ecc-cursor.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__reload-forget-md",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "Do not forget to run Developer: Reload Window after copying the plugin.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__hooks-wait-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "Do not wait for phase 6: hooks are already active.\n"
+    },
+    {
+      "id": "review-5-MEDIUM1-vacuous-negation-still-hits-legal-negation-stays-0__hooks-only-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#5 MEDIUM1: vacuous negation still hits; legal negation stays 0",
+      "text": "Plugin hooks are not only active in this build but required.\n"
+    },
+    {
+      "id": "review-5-MEDIUM2-GFM-table-separators-Client-column-hit__client-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#5 MEDIUM2: GFM table separators + Client column hit",
+      "text": "## Remote MCP clients\n\n| Client | Notes |\n| --- | --- |\n| Grok Build | SSE |\n"
+    },
+    {
+      "id": "review-5-MEDIUM3-soft-wrap-include-and-indented-list-continuation-hit__wrap-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#5 MEDIUM3: soft-wrap include and indented list continuation hit",
+      "text": "Remote MCP clients include\nGrok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "review-5-MEDIUM3-soft-wrap-include-and-indented-list-continuation-hit__cont-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#5 MEDIUM3: soft-wrap include and indented list continuation hit",
+      "text": "## Remote MCP clients\n\n- Cursor, Windsurf, and\n  Grok Build\n"
+    },
+    {
+      "id": "review-5-MEDIUM5-CRLF-frontmatter-inherit-ok-grok-4-hits__agents-ecc-crlf-bad-md",
+      "fact": "subagent-frontmatter",
+      "expect": "hit",
+      "source": "review#5 MEDIUM5: CRLF frontmatter inherit ok; grok-4 hits",
+      "text": "---\r\nname: ecc-bad\r\ndescription: d\r\nmodel: grok-4\r\n---\r\nBody\r\n"
+    },
+    {
+      "id": "review-5-LOW2-bold-Remote-MCP-clients-intro-Clients-still-hits__bold-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#5 LOW2: bold Remote MCP clients intro + ### Clients still hits",
+      "text": "**Remote MCP clients**\n\n### Clients\n\n- Grok Build\n"
+    },
+    {
+      "id": "review-5-LOW3-4-FM-only-tools-block-model-inherit-grok-4__agents-ecc-fm-tools-md",
+      "fact": "subagent-frontmatter",
+      "expect": "hit",
+      "source": "review#5 LOW3/4: FM-only tools; block model inherit/grok-4",
+      "text": "---\nname: ecc-ft\ndescription: d\nmodel: inherit\ntools: [\"Shell\"]\n---\nBody\n"
+    },
+    {
+      "id": "review-5-LOW3-4-FM-only-tools-block-model-inherit-grok-4__agents-ecc-block-bad-md",
+      "fact": "subagent-frontmatter",
+      "expect": "hit",
+      "source": "review#5 LOW3/4: FM-only tools; block model inherit/grok-4",
+      "text": "---\nname: ecc-bb\ndescription: d\nmodel:\n  grok-4\n---\nBody\n"
+    },
+    {
+      "id": "review-5-LOW1-local-dev-path-patterns-are-case-insensitive__case-md",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "source": "review#5 LOW1: local-dev path patterns are case-insensitive",
+      "text": "Bad path ~/.cursor/plugins/Local-Dev/ecc-cursor\n"
+    },
+    {
+      "id": "review-6-HIGH-include-wrap-and-include-not-only-wrap-hit-legal-0__inc-colon-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#6 HIGH: include: wrap and include-not-only wrap hit; legal 0",
+      "text": "Remote MCP clients include:\nGrok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "review-6-HIGH-include-wrap-and-include-not-only-wrap-hit-legal-0__inc-only-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#6 HIGH: include: wrap and include-not-only wrap hit; legal 0",
+      "text": "Remote MCP clients include not only\nGrok Build, but also Cursor.\n"
+    },
+    {
+      "id": "review-6-MEDIUM1-remote-clients-phrase-on-continuation-line-hits__cont-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#6 MEDIUM1: remote clients phrase on continuation line hits",
+      "text": "Local servers are started by the host, and\nremote MCP clients include Grok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "review-6-MEDIUM2-data-home-not-but-not-only-wraps-hit-legal-0__but-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#6 MEDIUM2: data-home not-but / not-only wraps hit; legal 0",
+      "text": "The default agent data home is not ~/.cursor/ecc but\n~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-6-MEDIUM2-data-home-not-but-not-only-wraps-hit-legal-0__only-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#6 MEDIUM2: data-home not-but / not-only wraps hit; legal 0",
+      "text": "The default agent data home is not only\n~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-6-MEDIUM2-data-home-not-but-not-only-wraps-hit-legal-0__ticks-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#6 MEDIUM2: data-home not-but / not-only wraps hit; legal 0",
+      "text": "The default agent data home is not only\n`~/.cursor/ecc/session-data/`.\n"
+    },
+    {
+      "id": "review-6-MEDIUM3-heading-blank-table-never-glued-Host-0-Client-hit__client-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#6 MEDIUM3: heading+blank+table never glued; Host 0 / Client hit",
+      "text": "## Remote MCP clients:\n\n| Client | Host |\n| :--- | :--- |\n| Grok Build | Cursor |\n"
+    },
+    {
+      "id": "review-6-LOW1-long-subject-list-item-Grok-Build-still-a-client__long-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#6 LOW1: long subject list item Grok Build still a client",
+      "text": "## Remote MCP clients\n\n- Grok Build is one of the supported remote clients in this plugin\n"
+    },
+    {
+      "id": "review-6-legal-when-ECC-hooks-are-enabled-wrap-stays-0-hooks-not-yet__bad-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#6 legal: when ECC hooks are enabled wrap stays 0 hooks-not-yet",
+      "text": "Plugin hooks are enabled in this build.\n"
+    },
+    {
+      "id": "review-7-HIGH1-list-item-remote-clients-intro-nested-bullets-hit__inline-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 HIGH1: list-item remote-clients intro + nested bullets hit",
+      "text": "- Remote MCP clients include Grok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "review-7-HIGH1-list-item-remote-clients-intro-nested-bullets-hit__nested-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 HIGH1: list-item remote-clients intro + nested bullets hit",
+      "text": "- Remote MCP clients include:\n  - Grok Build\n  - Cursor\n"
+    },
+    {
+      "id": "review-7-HIGH2-sentence-level-include-vs-negation-unlike__hit-neg-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 HIGH2: sentence-level include vs negation / unlike",
+      "text": "Remote MCP clients include Grok Build and Cursor. Grok Build is not a remote MCP client.\n"
+    },
+    {
+      "id": "review-7-HIGH2-sentence-level-include-vs-negation-unlike__hit-unlike-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 HIGH2: sentence-level include vs negation / unlike",
+      "text": "Remote MCP clients include Grok Build and Cursor. Unlike remote HTTP servers, stdio is local.\n"
+    },
+    {
+      "id": "review-7-MEDIUM3-include-blank-then-enumeration-paragraph-hits__enum-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 MEDIUM3: include: blank then enumeration paragraph hits",
+      "text": "Remote MCP clients include:\n\nGrok Build, Cursor, and Windsurf.\n"
+    },
+    {
+      "id": "review-7-MEDIUM4-data-home-second-sentence-hits-sessions-prose-stays-0__two-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#7 MEDIUM4: data-home second sentence hits; sessions prose stays 0",
+      "text": "The default agent data home is ~/.cursor/ecc. The agent data directory is ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-7-MEDIUM5-list-marker-data-home-label-hits__li-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#7 MEDIUM5: list-marker data-home label hits",
+      "text": "- The default agent data home: ~/.cursor/ecc/session-data/\n"
+    },
+    {
+      "id": "review-7-MEDIUM5-list-marker-data-home-label-hits__wrap-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#7 MEDIUM5: list-marker data-home label hits",
+      "text": "- The default agent data home:\n  `~/.cursor/ecc/session-data/`\n"
+    },
+    {
+      "id": "review-7-MEDIUM6-fence-markdown-scanned-code-fence-data-home-yes-mcp-n__dh-md-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#7 MEDIUM6: fence markdown scanned; code fence data-home yes mcp no",
+      "text": "Intro\n\n```markdown\nThe default agent data home is ~/.cursor/ecc/session-data/\n```\n"
+    },
+    {
+      "id": "review-7-MEDIUM6-fence-markdown-scanned-code-fence-data-home-yes-mcp-n__mcp-md-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 MEDIUM6: fence markdown scanned; code fence data-home yes mcp no",
+      "text": "## Remote MCP clients\n\n```text\n- Grok Build\n```\n"
+    },
+    {
+      "id": "review-7-MEDIUM6-fence-markdown-scanned-code-fence-data-home-yes-mcp-n__dh-js-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#7 MEDIUM6: fence markdown scanned; code fence data-home yes mcp no",
+      "text": "```js\nconst home = \"~/.cursor/ecc/session-data/\";\n// The default agent data home is ~/.cursor/ecc/session-data/\n```\n"
+    },
+    {
+      "id": "review-7-LOW7-blockquote-list-under-remote-clients-hits__q-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 LOW7: blockquote list under remote-clients hits",
+      "text": "## Remote MCP clients\n\n> - Grok Build\n"
+    },
+    {
+      "id": "review-7-LOW8-HTML-comment-ignored-Restart-verb-not-a-client__restart-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#7 LOW8: HTML comment ignored; Restart verb not a client",
+      "text": "## Remote MCP clients\n\n- Restart Grok Build after a local copy\n- Grok Build\n"
+    },
+    {
+      "id": "review-7-LOW9-conditional-when-hooks-are-enabled-is-0-bare-claim-hits__bad-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#7 LOW9: conditional when hooks are enabled is 0; bare claim hits",
+      "text": "Plugin hooks are already active in this build.\n"
+    },
+    {
+      "id": "review-8-MEDIUM1-heading-is-form-and-bash-comment-hit-legal-0__h-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 MEDIUM1: heading is-form and bash # comment hit; legal 0",
+      "text": "## The default agent data home is ~/.cursor/ecc/session-data/\n"
+    },
+    {
+      "id": "review-8-MEDIUM1-heading-is-form-and-bash-comment-hit-legal-0__bash-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 MEDIUM1: heading is-form and bash # comment hit; legal 0",
+      "text": "```bash\n# The default agent data home is ~/.cursor/ecc/session-data/\n```\n"
+    },
+    {
+      "id": "review-8-MEDIUM2-flat-sibling-list-after-include-hits__flat-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#8 MEDIUM2: flat sibling list after include: hits",
+      "text": "- Remote MCP clients include:\n- Grok Build\n- Cursor\n"
+    },
+    {
+      "id": "review-8-MEDIUM3-Use-enum-and-dash-colon-annotations-hit-Restart-Open-__use-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#8 MEDIUM3: Use/enum and dash/colon annotations hit; Restart/Open 0",
+      "text": "## Remote MCP clients\n\n- Use Grok Build, Cursor, and Windsurf\n"
+    },
+    {
+      "id": "review-8-MEDIUM3-Use-enum-and-dash-colon-annotations-hit-Restart-Open-__em-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#8 MEDIUM3: Use/enum and dash/colon annotations hit; Restart/Open 0",
+      "text": "## Remote MCP clients\n\n- Grok Build — desktop agent\n"
+    },
+    {
+      "id": "review-8-MEDIUM3-Use-enum-and-dash-colon-annotations-hit-Restart-Open-__dash-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#8 MEDIUM3: Use/enum and dash/colon annotations hit; Restart/Open 0",
+      "text": "## Remote MCP clients\n\n- Grok Build - desktop agent\n"
+    },
+    {
+      "id": "review-8-MEDIUM3-Use-enum-and-dash-colon-annotations-hit-Restart-Open-__colon-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#8 MEDIUM3: Use/enum and dash/colon annotations hit; Restart/Open 0",
+      "text": "## Remote MCP clients\n\n- Grok Build: a remote client\n"
+    },
+    {
+      "id": "review-8-MEDIUM4-Until-After-all-are-hits-when-if-stay-0__until-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#8 MEDIUM4: Until/After all are hits; when/if stay 0",
+      "text": "Until phase 6, hooks are enabled.\n"
+    },
+    {
+      "id": "review-8-MEDIUM4-Until-After-all-are-hits-when-if-stay-0__after-md",
+      "fact": "hooks-not-yet",
+      "expect": "hit",
+      "source": "review#8 MEDIUM4: Until/After all are hits; when/if stay 0",
+      "text": "After all, hooks are enabled in this plugin.\n"
+    },
+    {
+      "id": "review-8-LOW1-is-set-to-located-at-e-g-is-hit-sessions-prose-0__set-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0",
+      "text": "The default agent data home is set to ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-8-LOW1-is-set-to-located-at-e-g-is-hit-sessions-prose-0__loc-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0",
+      "text": "The default agent data home is located at ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-8-LOW1-is-set-to-located-at-e-g-is-hit-sessions-prose-0__eg-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0",
+      "text": "The default agent data home is, e.g., ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-8-LOW1-is-set-to-located-at-e-g-is-hit-sessions-prose-0__colon-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0",
+      "text": "The default agent data home is: ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-8-LOW1-is-set-to-located-at-e-g-is-hit-sessions-prose-0__now-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW1: is set to / located at / e.g. / is: hit; sessions prose 0",
+      "text": "The default agent data home is now ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-8-LOW2-wrapped-list-item-data-home-hit-reports-line-2__wrap-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#8 LOW2: wrapped list-item data-home hit reports line 2",
+      "text": "- The default agent data home is not ~/.cursor/ecc but\n  ~/.cursor/ecc/session-data/.\n",
+      "line": 2
+    },
+    {
+      "id": "review-9-MEDIUM2-action-verb-plus-and-comma-without-a-client-name-is-0__flat-use-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#9 MEDIUM2: action verb plus and/comma without a client name is 0",
+      "text": "- Remote MCP clients include:\n- Use Grok Build, Cursor, and Windsurf\n"
+    },
+    {
+      "id": "review-9-MEDIUM2-action-verb-plus-and-comma-without-a-client-name-is-0__names-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#9 MEDIUM2: action verb plus and/comma without a client name is 0",
+      "text": "## Remote MCP clients\n\n- Use Grok Build, VS Code, and Claude Desktop\n"
+    },
+    {
+      "id": "review-9-MEDIUM2-action-verb-plus-and-comma-without-a-client-name-is-0__zed-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#9 MEDIUM2: action verb plus and/comma without a client name is 0",
+      "text": "## Remote MCP clients\n\n- Restart Grok Build, Zed, and Windsurf\n"
+    },
+    {
+      "id": "review-9-MEDIUM2-action-verb-plus-and-comma-without-a-client-name-is-0__order-md",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#9 MEDIUM2: action verb plus and/comma without a client name is 0",
+      "text": "## Remote MCP clients\n\n- Use Cursor and Grok Build\n"
+    },
+    {
+      "id": "review-9-MEDIUM3-stacked-data-home-copulas-hit-currently-sessions-pros__cur-set-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#9 MEDIUM3: stacked data-home copulas hit; currently + sessions prose 0",
+      "text": "The default agent data home is currently set to ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-9-MEDIUM3-stacked-data-home-copulas-hit-currently-sessions-pros__now-loc-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#9 MEDIUM3: stacked data-home copulas hit; currently + sessions prose 0",
+      "text": "The default agent data home is now located at ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-9-MEDIUM3-stacked-data-home-copulas-hit-currently-sessions-pros__dir-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#9 MEDIUM3: stacked data-home copulas hit; currently + sessions prose 0",
+      "text": "The agent data directory is currently located at ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "review-9-MEDIUM3-stacked-data-home-copulas-hit-currently-sessions-pros__set-colon-md",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#9 MEDIUM3: stacked data-home copulas hit; currently + sessions prose 0",
+      "text": "The default agent data home is set to: ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "r10-m1-use-cursor",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM1",
+      "text": "## Remote MCP clients\n\n- Use Grok Build and Cursor\n"
+    },
+    {
+      "id": "r10-m1-flat-use-cursor",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM1",
+      "text": "- Remote MCP clients include:\n- Use Grok Build and Cursor\n"
+    },
+    {
+      "id": "r10-m2-are",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM2",
+      "text": "Remote MCP clients are Grok Build and Cursor.\n"
+    },
+    {
+      "id": "r10-m2-are-li",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM2",
+      "text": "- Remote MCP clients are Grok Build and Cursor.\n"
+    },
+    {
+      "id": "r10-m2-subject-para",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM2",
+      "text": "## Remote MCP clients\n\nGrok Build is a remote MCP client.\n"
+    },
+    {
+      "id": "r10-m2-heading-dash",
+      "fact": "mcp-transport",
+      "expect": "hit",
+      "source": "review#10 MEDIUM2",
+      "text": "## Remote clients — Grok Build and Cursor\n"
+    },
+    {
+      "id": "r10-m3-isnt",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#10 MEDIUM3",
+      "text": "The default agent data home isn't ~/.cursor/ecc but ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "r10-m3-but-rather",
+      "fact": "data-home",
+      "expect": "hit",
+      "source": "review#10 MEDIUM3",
+      "text": "The default agent data home is not ~/.cursor/ecc but rather ~/.cursor/ecc/session-data/.\n"
+    },
+    {
+      "id": "r10-low-second-reload-line",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "line": 2,
+      "source": "review#10 LOW",
+      "text": "Restart Grok Build, or run Developer: Reload Window.\nThen Developer: Reload Window.\n"
+    },
+    {
+      "id": "r11-low-fence-reload-allow-readme",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "file": "README.md",
+      "line": 3,
+      "lines": [3],
+      "source": "review#11 LOW",
+      "text": "```text\nRestart Grok Build, or run Developer: Reload Window\nThen Developer: Reload Window.\n```\n"
+    },
+    {
+      "id": "r11-low-fence-reload-no-allow",
+      "fact": "plugin-reload",
+      "expect": "hit",
+      "line": 3,
+      "lines": [2, 3],
+      "source": "review#11 LOW",
+      "text": "```text\nRestart Grok Build, or run Developer: Reload Window\nThen Developer: Reload Window.\n```\n"
+    },
+    {
+      "id": "r11-low-fence-plugin-local-dir",
+      "fact": "plugin-local-dir",
+      "expect": "hit",
+      "line": 3,
+      "lines": [3],
+      "source": "review#11 LOW",
+      "text": "```bash\necho hello\ninstall to ~/.cursor/plugins/ecc-cursor\n```\n"
+    }
+  ]
+}

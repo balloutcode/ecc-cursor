@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "comment": "Canonical stretch-guard corpus for bundle facts. bad → must hit; good → must be 0. New paraphrases outside this corpus are corpus proposals, not review findings.",
+  "knownMcpClients": [
+    "Visual Studio Code",
+    "Claude Desktop",
+    "Claude Code",
+    "Gemini CLI",
+    "JetBrains",
+    "Windsurf",
+    "Continue",
+    "VS Code",
+    "Copilot",
+    "Cursor",
+    "Codex",
+    "Cline",
+    "Goose",
+    "Zed"
+  ],
+  "counts": {
+    "bad": 107,
+    "good": 81,
+    "migratedFromPriorTests": 166,
+    "review10": 19,
+    "review11": 3
+  }
+}
