@@ -96,10 +96,155 @@ function runTests() {
       '.cursor/rules/ecc-cursor-dev-facts.mdc',
       '.cursor/skills/ecc-cursor-dev-loop/SKILL.md',
       '.claude/settings.json',
+      '.cursor/environment.json',
     ];
     for (const p of devPaths) {
       assert.strictEqual(classifyPath(p, scope), 'allowed', p);
       assert.strictEqual(classifyGitPath(p, scope), 'allowed', p);
+    }
+  });
+
+  check('.cursor/environment.json allowed; .cursor/other.json out of scope', () => {
+    assert.strictEqual(classifyPath('.cursor/environment.json', scope), 'allowed');
+    assert.strictEqual(classifyPath('.cursor/other.json', scope), 'out_of_scope');
+  });
+
+  check('each devHarnessPaths entry appears in always rule and UPSTREAM.md', () => {
+    const raw = JSON.parse(fs.readFileSync(SCOPE_PATH, 'utf8'));
+    const devPaths = raw.core.devHarnessPaths;
+    const always = fs.readFileSync(
+      path.join(REPO_ROOT, '.cursor', 'rules', 'ecc-cursor-dev-always.mdc'),
+      'utf8'
+    );
+    const upstream = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'UPSTREAM.md'),
+      'utf8'
+    );
+    for (const p of devPaths) {
+      assert.ok(always.includes(p), `missing in always rule: ${p}`);
+      assert.ok(upstream.includes(p), `missing in UPSTREAM.md: ${p}`);
+    }
+  });
+
+  check('dev harness paths in always rule, UPSTREAM, AGENT-RULES ⊆ scope.json devHarnessPaths', () => {
+    const raw = JSON.parse(fs.readFileSync(SCOPE_PATH, 'utf8'));
+    const allowed = new Set(raw.core.devHarnessPaths);
+    const always = fs.readFileSync(
+      path.join(REPO_ROOT, '.cursor', 'rules', 'ecc-cursor-dev-always.mdc'),
+      'utf8'
+    );
+    const upstream = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'UPSTREAM.md'),
+      'utf8'
+    );
+    const agentRules = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'AGENT-RULES.md'),
+      'utf8'
+    );
+    const backtickPaths = (text) => {
+      const out = [];
+      const re = /`(\.(?:cursor|claude)\/[^`]+)`/g;
+      let m;
+      while ((m = re.exec(text)) !== null) out.push(m[1]);
+      return out;
+    };
+    const alwaysMatch = always.match(
+      /devHarnessPaths[^:]*:([\s\S]*?)(?=\n- One branch|\n- Do not)/
+    );
+    const alwaysList = backtickPaths(alwaysMatch ? alwaysMatch[1] : '');
+    for (const p of alwaysList) {
+      assert.ok(allowed.has(p), `always rule lists ${p} but not in devHarnessPaths`);
+    }
+    const upstreamLine = upstream.split('\n').find(l => l.includes('devHarnessPaths')) || '';
+    for (const p of backtickPaths(upstreamLine)) {
+      assert.ok(allowed.has(p), `UPSTREAM lists ${p} but not in devHarnessPaths`);
+    }
+    const nativeIdx = agentRules.indexOf('## Native dev harness');
+    const nextSection = agentRules.indexOf('\n## ', nativeIdx + 1);
+    const nativeSection = agentRules.slice(nativeIdx, nextSection === -1 ? undefined : nextSection);
+    const agentList = backtickPaths(nativeSection).filter(
+      p => !p.includes('*') && !p.includes('hooks.json') && !p.includes('permissions.json')
+    );
+    for (const p of agentList) {
+      assert.ok(allowed.has(p), `AGENT-RULES lists ${p} but not in devHarnessPaths`);
+    }
+    for (const p of allowed) {
+      assert.ok(agentRules.includes(p), `AGENT-RULES missing devHarness path: ${p}`);
+    }
+  });
+
+  check('.cursor/environment.json install restores yarn.lock and memory-mcp.mjs', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: environment.json install (win32)');
+      return;
+    }
+    const envPath = path.join(REPO_ROOT, '.cursor', 'environment.json');
+    const raw = fs.readFileSync(envPath, 'utf8');
+    assert.ok(raw.endsWith('\n'), 'environment.json must end with a newline');
+    const env = JSON.parse(raw);
+    assert.ok(env && typeof env === 'object' && !Array.isArray(env), 'JSON object');
+    assert.deepStrictEqual(Object.keys(env), ['install']);
+    assert.strictEqual(typeof env.install, 'string');
+    const expected = 's=0; npm ci --ignore-scripts || s=$?; git checkout -- yarn.lock scripts/memory-mcp.mjs; exit $s';
+    assert.strictEqual(env.install, expected);
+
+    const repo = fs.mkdtempSync(path.join('/tmp', 'ecc-env-install-'));
+    const fakeBin = fs.mkdtempSync(path.join('/tmp', 'ecc-env-npm-'));
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'ecc',
+      GIT_AUTHOR_EMAIL: 'ecc@example.com',
+      GIT_COMMITTER_NAME: 'ecc',
+      GIT_COMMITTER_EMAIL: 'ecc@example.com',
+      PATH: `${fakeBin}:${process.env.PATH || ''}`,
+    };
+    const git = (args) => {
+      const r = spawnSync('git', args, { cwd: repo, env: gitEnv, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${(r.stderr || r.stdout || '').trim()}`);
+    };
+    try {
+      fs.writeFileSync(path.join(fakeBin, 'npm'), [
+        '#!/bin/sh',
+        "printf 'DIRTY\\n' >> yarn.lock",
+        'chmod 755 scripts/memory-mcp.mjs',
+        'exit "${NPM_EXIT:-1}"',
+        '',
+      ].join('\n'), { mode: 0o755 });
+      git(['init', '-b', 'main']);
+      git(['config', 'core.filemode', 'true']);
+      fs.mkdirSync(path.join(repo, 'scripts'));
+      const lockBody = 'lock-v1\n';
+      const mcpBody = 'console.log("mcp")\n';
+      const lockPath = path.join(repo, 'yarn.lock');
+      const mcpPath = path.join(repo, 'scripts', 'memory-mcp.mjs');
+      fs.writeFileSync(lockPath, lockBody, { mode: 0o644 });
+      fs.writeFileSync(mcpPath, mcpBody, { mode: 0o644 });
+      fs.chmodSync(lockPath, 0o644);
+      fs.chmodSync(mcpPath, 0o644);
+      git(['add', 'yarn.lock', 'scripts/memory-mcp.mjs']);
+      git(['-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
+      const modeOf = (rel) => fs.statSync(path.join(repo, rel)).mode & 0o777;
+      assert.strictEqual(modeOf('yarn.lock'), 0o644);
+      assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644);
+
+      for (const npmExit of [1, 0]) {
+        for (const flag of ['-c', '-ec']) {
+          git(['checkout', '--', 'yarn.lock', 'scripts/memory-mcp.mjs']);
+          const r = spawnSync('sh', [flag, env.install], {
+            cwd: repo,
+            env: { ...gitEnv, NPM_EXIT: String(npmExit) },
+            encoding: 'utf8',
+          });
+          assert.strictEqual(r.status, npmExit, `sh ${flag} exit ${npmExit}: ${r.stderr || r.stdout}`);
+          assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), lockBody, `yarn.lock sh ${flag} ${npmExit}`);
+          assert.strictEqual(fs.readFileSync(mcpPath, 'utf8'), mcpBody, `memory-mcp sh ${flag} ${npmExit}`);
+          assert.strictEqual(modeOf('yarn.lock'), 0o644, `yarn.lock mode sh ${flag}`);
+          assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644, `memory-mcp mode sh ${flag}`);
+        }
+      }
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(fakeBin, { recursive: true, force: true });
     }
   });
 
@@ -111,6 +256,7 @@ function runTests() {
       '.cursor/skills/ecc-cursor-dev-loop/other.md',
       '.claude/other.json',
       '.cursor/hooks.json',
+      '.cursor/other.json',
     ];
     for (const p of blocked) {
       assert.strictEqual(classifyPath(p, scope), 'out_of_scope', p);

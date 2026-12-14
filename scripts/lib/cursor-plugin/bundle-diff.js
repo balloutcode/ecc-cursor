@@ -393,12 +393,12 @@ function mergeBundleDiff(parentCfg, childCfg, phaseId) {
 }
 
 function resolveBaseSha(baseRef, repoRoot, runGit = runGitDefault) {
-  const rev = runGit(['rev-parse', '--verify', baseRef], repoRoot);
+  const rev = runGit(
+    ['rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`],
+    repoRoot
+  );
   if (rev.status !== 0) {
-    return {
-      ok: false,
-      error: (rev.stderr || rev.stdout || `invalid ref ${baseRef}`).trim(),
-    };
+    return { ok: false, error: `base ref not found: ${baseRef}` };
   }
   return { ok: true, sha: (rev.stdout || '').trim() };
 }
@@ -410,6 +410,97 @@ function cacheDirForSha(fullSha) {
 function uniqueWorktreeDir() {
   const rand = crypto.randomBytes(4).toString('hex');
   return path.join('/tmp', `ecc-bundle-base-${process.pid}-${rand}`);
+}
+
+const ORPHAN_BUNDLE_TMP_RE = /^ecc-bundle-(head|base)-(\d+)-/;
+
+function isProcessAlive(pid) {
+  // Outside the signed 32-bit range kill(2) is not ESRCH; leave those dirs alone.
+  if (typeof pid === 'number' && pid >= 2147483648) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== 'ESRCH';
+  }
+}
+
+/**
+ * Remove /tmp/ecc-bundle-head|base-<pid>-* dirs whose owning pid is dead.
+ * Live pids are left untouched. Locked base worktrees use force remove + prune.
+ */
+function orphanBundleWorktreePathRe(tmpRoot) {
+  const root = String(tmpRoot || '/tmp').replace(/\/+$/, '');
+  const esc = root.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
+  return new RegExp(`^${esc}/ecc-bundle-(head|base)-(\\d+)-`);
+}
+
+function pruneOrphanBundleWorktreeRegistrations(runGit, repoRoot, tmpRoot) {
+  const list = runGit(['worktree', 'list', '--porcelain', '-z'], repoRoot);
+  if (list.status !== 0) return;
+  const pathRe = orphanBundleWorktreePathRe(tmpRoot);
+  for (const part of String(list.stdout || '').split('\0')) {
+    if (!part.startsWith('worktree ')) continue;
+    const wtPath = part.slice('worktree '.length);
+    const m = wtPath.match(pathRe);
+    if (!m) continue;
+    const pid = Number(m[2]);
+    if (!Number.isFinite(pid) || isProcessAlive(pid)) continue;
+    forceRemoveWorktree(runGit, repoRoot, wtPath);
+  }
+}
+
+function pruneOrphanBundleTempDirs(options = {}) {
+  const tmpRoot = options.tmpRoot || '/tmp';
+  const repoRoot = options.repoRoot || REPO_ROOT;
+  const runGit = options.runGit || runGitDefault;
+  let names;
+  try {
+    names = fs.readdirSync(tmpRoot);
+  } catch (_) {
+    return [];
+  }
+  const removed = [];
+  for (const name of names) {
+    const m = name.match(ORPHAN_BUNDLE_TMP_RE);
+    if (!m) continue;
+    const pid = Number(m[2]);
+    if (!Number.isFinite(pid) || isProcessAlive(pid)) continue;
+    const full = path.join(tmpRoot, name);
+    if (m[1] === 'base') {
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch (_) {
+        st = null;
+      }
+      if (st && st.isSymbolicLink()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else if (st && !st.isDirectory()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else {
+        forceRemoveWorktree(runGit, repoRoot, full);
+      }
+    } else {
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch (_) {
+        st = null;
+      }
+      if (st && st.isSymbolicLink()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else if (st && !st.isDirectory()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else {
+        rmDirQuiet(full);
+      }
+    }
+    removed.push(full);
+  }
+  pruneOrphanBundleWorktreeRegistrations(runGit, repoRoot, tmpRoot);
+  runGit(['worktree', 'prune'], repoRoot);
+  return removed;
 }
 
 function uniqueStagingDir(cacheDir) {
@@ -440,10 +531,28 @@ function renameReplaceCache(staging, cacheDir, sha) {
   }
   const trash = `${cacheDir}.trash-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   if (fs.existsSync(cacheDir)) {
-    fs.renameSync(cacheDir, trash);
+    try {
+      fs.renameSync(cacheDir, trash);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        if (fs.existsSync(cacheDir) && verifyCacheManifest(cacheDir, sha).ok) {
+          rmDirQuiet(staging);
+          return;
+        }
+      } else {
+        throw err;
+      }
+    }
   }
   try {
     fs.renameSync(staging, cacheDir);
+  } catch (err) {
+    if (['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(err.code)
+      && verifyCacheManifest(cacheDir, sha).ok) {
+      rmDirQuiet(staging);
+      return;
+    }
+    throw err;
   } finally {
     rmDirQuiet(trash);
   }
@@ -480,12 +589,31 @@ function linkHostNodeModules(wtDir, repoRoot) {
 }
 
 function forceRemoveWorktree(runGit, repoRoot, wtDir) {
+  let st;
+  try {
+    st = fs.lstatSync(wtDir);
+  } catch (_) {
+    st = null;
+  }
+  if (st && st.isSymbolicLink()) {
+    try { fs.unlinkSync(wtDir); } catch (_) { /* ignore */ }
+    runGit(['worktree', 'prune'], repoRoot);
+    return;
+  }
+  if (st && !st.isDirectory()) {
+    try { fs.unlinkSync(wtDir); } catch (_) { /* ignore */ }
+    runGit(['worktree', 'prune'], repoRoot);
+    return;
+  }
   runGit(['worktree', 'prune'], repoRoot);
-  const rm = runGit(['worktree', 'remove', '--force', wtDir], repoRoot);
+  const rm = runGit(['worktree', 'remove', '-f', '-f', wtDir], repoRoot);
   if (rm.status !== 0) {
-    try {
-      fs.rmSync(wtDir, { recursive: true, force: true });
-    } catch (_) { /* ignore */ }
+    if (st && st.isDirectory()) {
+      try {
+        fs.rmSync(wtDir, { recursive: true, force: true });
+      } catch (_) { /* ignore */ }
+    }
+    runGit(['worktree', 'remove', '-f', '-f', wtDir], repoRoot);
     runGit(['worktree', 'prune'], repoRoot);
   }
 }
@@ -625,7 +753,7 @@ function ensureBaseBundle(baseRef, options = {}) {
       if (build.status !== 0) {
         return {
           ok: false,
-          error: `base build failed: ${(build.stderr || build.stdout || '').trim()}`,
+          error: formatBuildFailure(build.stderr || build.stdout || 'base build failed'),
         };
       }
       const bundleBuilt = path.join(wtDir, DEFAULT_BUNDLE_REL);
@@ -754,4 +882,8 @@ module.exports = {
   HEAD_SNAPSHOT_PARALLEL_MSG,
   rmDirQuiet,
   renameReplaceCache,
+  pruneOrphanBundleTempDirs,
+  pruneOrphanBundleWorktreeRegistrations,
+  isProcessAlive,
+  ORPHAN_BUNDLE_TMP_RE,
 };

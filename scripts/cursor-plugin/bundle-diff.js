@@ -23,6 +23,8 @@ const {
   snapshotHeadBundle,
   formatBuildFailure,
   HEAD_SNAPSHOT_PARALLEL_MSG,
+  pruneOrphanBundleTempDirs,
+  resolveBaseSha,
 } = require('../lib/cursor-plugin/bundle-diff');
 
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
@@ -35,8 +37,10 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') args.help = true;
     else if (a === '--json') args.json = true;
     else if (a === '--list') args.list = true;
-    else if (a === '--base') args.base = list[++i];
-    else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
+    else if (a === '--base') {
+      const value = list[++i];
+      args.base = value == null ? '' : value;
+    } else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
     else throw new Error(`Unknown argument: ${a}`);
   }
   return args;
@@ -110,7 +114,22 @@ function runBundleDiffCli(argv, options = {}) {
   }
 
   try {
+    (options.pruneOrphanBundleTempDirs || pruneOrphanBundleTempDirs)({
+      repoRoot: REPO_ROOT,
+    });
+  } catch (_) {
+    /* orphan cleanup is best-effort */
+  }
+
+  try {
+    if (args.base === '') {
+      return fail('base ref is empty');
+    }
     const base = args.base || resolveDefaultBase(REPO_ROOT);
+    const shaRes = (options.resolveBaseSha || resolveBaseSha)(base, REPO_ROOT);
+    if (!shaRes.ok) {
+      return fail(shaRes.error);
+    }
     const liveBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
     const spawnBuild = options.spawnNodeBuild || spawnNodeBuild;
     let build;
@@ -133,9 +152,10 @@ function runBundleDiffCli(argv, options = {}) {
       return fail((headSnap && headSnap.details) || HEAD_SNAPSHOT_PARALLEL_MSG);
     }
 
-    const baseMat = ensureBaseBundle(base, { repoRoot: REPO_ROOT });
+    const ensureBase = options.ensureBaseBundle || ensureBaseBundle;
+    const baseMat = ensureBase(base, { repoRoot: REPO_ROOT });
     if (!baseMat.ok) {
-      return fail(baseMat.error);
+      return fail(formatBuildFailure(baseMat.error));
     }
 
     const diff = compareBundleTrees(baseMat.bundleRoot, headSnap.bundleRoot);

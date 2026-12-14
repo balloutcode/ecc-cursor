@@ -11,12 +11,13 @@ This repo is the **ecc-cursor** fork. Harness process rules live in
 
 ## Hard limits
 
-- Edit only the **five cursor-plugin trees** plus these four dev-harness paths
-  (`devHarnessPaths` in `cursor-plugin/maps/scope.json`):
+- Edit only the **five cursor-plugin trees** plus the dev-harness paths listed in
+  `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
   `.cursor/rules/ecc-cursor-dev-always.mdc`,
   `.cursor/rules/ecc-cursor-dev-facts.mdc`,
   `.cursor/skills/ecc-cursor-dev-loop/SKILL.md`,
-  `.claude/settings.json`.
+  `.claude/settings.json`,
+  `.cursor/environment.json`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
 - Do not edit root `package.json`, root npm scripts, or upstream trees; do not
   touch `.cursor/hooks.json`, other `.cursor/rules/*`, or other `.cursor/skills/*`.
