@@ -112,6 +112,104 @@ function runTests() {
     assert.ok(validateLedger(doc).some(e => /invalid class/.test(e)));
   });
 
+  check('validateLedger rejects invalid status', () => {
+    const doc = minimalValid();
+    doc.entries[0].status = 'pending';
+    assert.ok(validateLedger(doc).some(e => /invalid status/.test(e)));
+  });
+
+  check('validateLedger rejects open with closedBy set', () => {
+    const doc = minimalValid();
+    doc.entries[0].status = 'open';
+    doc.entries[0].closedBy = 'b'.repeat(40);
+    assert.ok(validateLedger(doc).some(e => /open\/rejected must have closedBy null/.test(e)));
+  });
+
+  check('validateLedger rejects rejected with closedBy set', () => {
+    const doc = minimalValid();
+    doc.entries[0].status = 'rejected';
+    doc.entries[0].closedBy = 'b'.repeat(40);
+    assert.ok(validateLedger(doc).some(e => /open\/rejected must have closedBy null/.test(e)));
+  });
+
+  check('validateLedger rejects closedBy with 39-char sha', () => {
+    const doc = minimalValid();
+    doc.entries[0].closedBy = 'a'.repeat(39);
+    assert.ok(validateLedger(doc).some(e => /closed requires/.test(e)));
+  });
+
+  check('validateLedger rejects closedBy with 41-char sha', () => {
+    const doc = minimalValid();
+    doc.entries[0].closedBy = 'a'.repeat(41);
+    assert.ok(validateLedger(doc).some(e => /closed requires/.test(e)));
+  });
+
+  check('validateLedger rejects version other than 1', () => {
+    const doc = minimalValid();
+    doc.version = 2;
+    assert.ok(validateLedger(doc).some(e => /version must be 1/.test(e)));
+  });
+
+  check('validateLedger rejects invalid stage on review', () => {
+    const doc = minimalValid();
+    doc.reviews[0].stage = 'draft';
+    assert.ok(validateLedger(doc).some(e => /reviews\[0\]: invalid stage/.test(e)));
+  });
+
+  check('validateLedger rejects invalid stage on entry', () => {
+    const doc = minimalValid();
+    doc.entries[0].stage = 'draft';
+    assert.ok(validateLedger(doc).some(e => /entries\[0\]: invalid stage/.test(e)));
+  });
+
+  check('validateLedger rejects round < 1 on review', () => {
+    const doc = minimalValid();
+    doc.reviews[0].round = 0;
+    assert.ok(validateLedger(doc).some(e => /reviews\[0\]: round must be integer >= 1/.test(e)));
+  });
+
+  check('validateLedger rejects round < 1 on entry', () => {
+    const doc = minimalValid();
+    doc.entries[0].round = 0;
+    assert.ok(validateLedger(doc).some(e => /entries\[0\]: round must be integer >= 1/.test(e)));
+  });
+
+  check('validateLedger rejects invalid verdict', () => {
+    const doc = minimalValid();
+    doc.reviews[0].verdict = 'maybe';
+    assert.ok(validateLedger(doc).some(e => /invalid verdict/.test(e)));
+  });
+
+  check('validateLedger rejects invalid severity', () => {
+    const doc = minimalValid();
+    doc.entries[0].severity = 'critical';
+    assert.ok(validateLedger(doc).some(e => /invalid severity/.test(e)));
+  });
+
+  check('validateLedger rejects text longer than 140 characters', () => {
+    const doc = minimalValid();
+    doc.entries[0].text = 'x'.repeat(141);
+    assert.ok(validateLedger(doc).some(e => /text exceeds 140/.test(e)));
+  });
+
+  check('validateLedger rejects duplicate review id', () => {
+    const doc = minimalValid();
+    doc.reviews.push({ ...doc.reviews[0], verdict: 'clean' });
+    assert.ok(validateLedger(doc).some(e => /duplicate review id/.test(e)));
+  });
+
+  check('validateLedger rejects non-object review element', () => {
+    const doc = minimalValid();
+    doc.reviews[0] = null;
+    assert.ok(validateLedger(doc).some(e => /reviews\[0\]: must be an object/.test(e)));
+  });
+
+  check('validateLedger rejects non-object entry element', () => {
+    const doc = minimalValid();
+    doc.entries[0] = 'not-an-object';
+    assert.ok(validateLedger(doc).some(e => /entries\[0\]: must be an object/.test(e)));
+  });
+
   check('validateLedger rejects duplicate entry id', () => {
     const doc = minimalValid();
     doc.entries.push({ ...doc.entries[0], text: 'other text duplicate id' });
@@ -170,17 +268,17 @@ function runTests() {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
     const s = summarize(doc);
-    assert.strictEqual(s.entryTotal, 10);
+    assert.strictEqual(s.entryTotal, 12);
     assert.strictEqual(s.byClass.bug, 5);
-    assert.strictEqual(s.byClass.miss, 3);
+    assert.strictEqual(s.byClass.miss, 5);
     assert.strictEqual(s.byClass['wrong-fact'], 2);
     assert.strictEqual(s.byClass['false-positive'], 0);
     assert.strictEqual(s.byClass['branch-rule'], 0);
-    assert.strictEqual(s.byPhase.harness, 10);
-    assert.strictEqual(s.byStatus.closed, 10);
-    assert.strictEqual(s.reviewTotal, 6);
+    assert.strictEqual(s.byPhase.harness, 12);
+    assert.strictEqual(s.byStatus.closed, 12);
+    assert.strictEqual(s.reviewTotal, 7);
     assert.strictEqual(s.reviewClean, 3);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5]);
+    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2]);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {
@@ -192,8 +290,8 @@ function runTests() {
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
-    assert.ok(outcome.details.includes('entries=10'));
-    assert.ok(outcome.details.includes('reviews=6 clean=3'));
+    assert.ok(outcome.details.includes('entries=12'));
+    assert.ok(outcome.details.includes('reviews=7 clean=3'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -207,7 +305,7 @@ function runTests() {
     const step = result.steps.find(s => s.id === 'review-ledger');
     assert.ok(step, result.steps.map(s => s.id).join(', '));
     assert.strictEqual(step.status, 'ok');
-    assert.ok(step.details.includes('entries=10'));
+    assert.ok(step.details.includes('entries=12'));
   });
 
   check('CLI prints counters for repo ledger', () => {
@@ -216,8 +314,17 @@ function runTests() {
       encoding: 'utf8',
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
-    assert.ok(r.stdout.includes('entries=10'));
-    assert.ok(r.stdout.includes('reviews=6 clean=3'));
+    assert.ok(r.stdout.includes('entries=12'));
+    assert.ok(r.stdout.includes('reviews=7 clean=3'));
+  });
+
+  check('CLI prints unknown option and exits 1', () => {
+    const r = spawnSync(process.execPath, [LEDGER_CLI, '--nope'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.strictEqual(r.status, 1);
+    assert.strictEqual((r.stderr || '').trim(), 'unknown option: --nope');
   });
 
   check('CLI exits 1 on validation errors', () => {
@@ -244,7 +351,7 @@ function runTests() {
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5\]/.test(line), line);
+    assert.ok(/findings-per-review=\[3,2,5,2\]/.test(line), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);

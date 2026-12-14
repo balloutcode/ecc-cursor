@@ -18,8 +18,15 @@ const {
 const { REPO_ROOT } = require('../lib/cursor-plugin/bundle-diff');
 
 function main() {
-  const ledgerPath = process.argv[2]
-    ? path.resolve(process.argv[2])
+  const args = process.argv.slice(2);
+  for (const arg of args) {
+    if (arg.startsWith('--')) {
+      console.error(`unknown option: ${arg}`);
+      process.exit(1);
+    }
+  }
+  const ledgerPath = args[0]
+    ? path.resolve(args[0])
     : defaultLedgerPath(REPO_ROOT);
   let doc;
   try {

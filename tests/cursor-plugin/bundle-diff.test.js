@@ -937,18 +937,28 @@ async function runTests() {
     });
   });
 
-  check('pruneOrphanBundleTempDirs skips missing base dir without forceRemoveWorktree', () => {
+  check('pruneOrphanBundleTempDirs skips base name when lstat races ENOENT', () => {
     const deadPid = 2147483646;
     withTempDir(tmpRoot => {
       const baseName = `ecc-bundle-base-${deadPid}-gone`;
       const full = path.join(tmpRoot, baseName);
-      assert.ok(!fs.existsSync(full));
+      fs.writeFileSync(full, 'placeholder');
       let worktreeRemoveCalls = 0;
       const runGit = (args) => {
         if (args[0] === 'worktree' && args[1] === 'remove') worktreeRemoveCalls += 1;
         return { status: 0, stdout: '', stderr: '' };
       };
-      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: tmpRoot, runGit });
+      const err = new Error(`ENOENT ${full}`);
+      err.code = 'ENOENT';
+      pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: tmpRoot,
+        runGit,
+        lstat: (p) => {
+          if (p === full) throw err;
+          return fs.lstatSync(p);
+        },
+      });
       assert.strictEqual(worktreeRemoveCalls, 0);
     });
   });

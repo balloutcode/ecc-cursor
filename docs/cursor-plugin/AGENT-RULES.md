@@ -241,6 +241,8 @@ Capitalized word).
 
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
+- Ajv 2019 / full `environment.json` schema validation — schema URL serves HTML
+  or redirect; an offline copy is too large; shape is covered by the install-field test.
 
 ## Native dev harness
 
@@ -293,7 +295,7 @@ JSON object: `version` (must be `1`), `comment`, `reviews[]`, `entries[]`.
     `wrong-fact` (4) | `branch-rule` (5).
   - `severity`: `high` | `medium` | `low`.
   - `status`: `open` | `closed` | `rejected`.
-  - `closedBy`: 40-char hex commit sha when `closed`; `null` when `open` /
+  - `closedBy`: 40-char lowercase hex commit sha when `closed`; `null` when `open` /
     `rejected`.
 
 Command: `node scripts/cursor-plugin/review-ledger.js` (validate + counters).
@@ -307,7 +309,9 @@ findings as `closed` with `closedBy` set to that fix commit’s full sha (known 
 after the fix lands). `rejected` is an owner decision.
 
 Quality metric: findings per review run (by class / phase / round), printed by
-the CLI and harness verify step.
+the CLI and harness verify step; `findings-per-review` counts only review keys
+that have entries (clean rounds are omitted), so the list is not index-aligned
+with `reviews[]`.
 
 ## Scope profiles
 

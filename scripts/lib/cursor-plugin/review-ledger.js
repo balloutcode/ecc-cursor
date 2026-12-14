@@ -54,6 +54,10 @@ function validateLedger(doc) {
   for (let i = 0; i < doc.reviews.length; i += 1) {
     const r = doc.reviews[i];
     const p = `reviews[${i}]`;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      errors.push(`${p}: must be an object`);
+      continue;
+    }
     errors.push(...unknownFields(r, REVIEW_KEYS, p));
     if (typeof r.id !== 'string' || !r.id) errors.push(`${p}: id required`);
     if (reviewIds.has(r.id)) errors.push(`duplicate review id: ${r.id}`);
@@ -74,6 +78,10 @@ function validateLedger(doc) {
   for (let i = 0; i < doc.entries.length; i += 1) {
     const e = doc.entries[i];
     const p = `entries[${i}]`;
+    if (!e || typeof e !== 'object' || Array.isArray(e)) {
+      errors.push(`${p}: must be an object`);
+      continue;
+    }
     errors.push(...unknownFields(e, ENTRY_KEYS, p));
     if (typeof e.id !== 'string' || !e.id) errors.push(`${p}: id required`);
     if (entryIds.has(e.id)) errors.push(`duplicate entry id: ${e.id}`);
@@ -114,12 +122,13 @@ function validateLedger(doc) {
       errors.push(`entries without matching review: ${rk.replace(/\0/g, '/')}`);
       continue;
     }
-    if (review.verdict === 'clean' && entries.length > 0) {
+    if (review && review.verdict === 'clean' && entries.length > 0) {
       errors.push(`review ${review.id} verdict clean but ${entries.length} finding(s)`);
     }
   }
 
   for (const r of doc.reviews) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
     if (r.verdict === 'findings') {
       const rk = reviewKey(r);
       const entries = findingsByReviewKey.get(rk) || [];
