@@ -57,11 +57,17 @@ worktree paths; `worktree remove` + prune; binary Buffer reads; extend
 `verify.test.js` when adding verify steps; document only tested guarantees.
 
 Report: commit hash, push confirmation (no PR), per-finding before/after (built
-bundle when relevant), numeric check results, `## SUMMARY` verbatim.
+bundle when relevant), numeric check results, `## SUMMARY` verbatim. After a
+fix commit, record closed findings in the ledger (`ledger: …` commit; see
+AGENT-RULES § Review ledger).
 
 ## Reviewer
 
-Read-only. **Bundle / facts prose:** findings only items **1–5** in AGENT-RULES
+Read-only. Before findings, read `cursor-plugin/maps/review-ledger.json` for
+this branch/phase (AGENT-RULES § Review ledger); do not re-raise `closed` /
+`rejected` without a reproduced regression.
+
+**Bundle / facts prose:** findings only items **1–5** in AGENT-RULES
 § Fact-check boundaries. **Harness code and tests** (`scripts/cursor-plugin/`,
 `scripts/lib/cursor-plugin/`, `tests/cursor-plugin/`): engine bug, false
 positive, missed regression/corpus case, wrong fact or rule text, branch-rule

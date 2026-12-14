@@ -1367,7 +1367,7 @@ function runTests() {
   check('runVerify removes a dead-pid orphan head dir when steps are skipped', () => {
     const full = '/tmp/ecc-bundle-head-2147483646-verify-orphan';
     fs.rmSync(full, { recursive: true, force: true });
-    fs.mkdirSync(full);
+    fs.mkdirSync(full, { recursive: true });
     try {
       const result = runVerify({
         args: { skip: [...CORE_STEP_IDS], base: 'nosuchref-orphan-verify' },

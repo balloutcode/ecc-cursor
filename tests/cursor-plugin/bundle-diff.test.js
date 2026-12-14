@@ -452,7 +452,7 @@ async function runTests() {
     const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
     const full = '/tmp/ecc-bundle-head-2147483646-cli-orphan';
     fs.rmSync(full, { recursive: true, force: true });
-    fs.mkdirSync(full);
+    fs.mkdirSync(full, { recursive: true });
     try {
       const captured = withStderr(() => runBundleDiffCli(
         ['node', 'bundle-diff.js', '--base', 'nosuchref-orphan-cli']
@@ -934,6 +934,59 @@ async function runTests() {
       assert.ok(fs.existsSync(liveWt));
       assert.ok(list.includes(liveWt), list);
       gitIn(repo, ['worktree', 'remove', '-f', liveWt]);
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs skips base name when lstat races ENOENT', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const baseName = `ecc-bundle-base-${deadPid}-gone`;
+      const full = path.join(tmpRoot, baseName);
+      fs.writeFileSync(full, 'placeholder');
+      let worktreeRemoveCalls = 0;
+      const runGit = (args) => {
+        if (args[0] === 'worktree' && args[1] === 'remove') worktreeRemoveCalls += 1;
+        return { status: 0, stdout: '', stderr: '' };
+      };
+      const err = new Error(`ENOENT ${full}`);
+      err.code = 'ENOENT';
+      const removed = pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: tmpRoot,
+        runGit,
+        lstat: (p) => {
+          if (p === full) throw err;
+          return fs.lstatSync(p);
+        },
+      });
+      assert.strictEqual(worktreeRemoveCalls, 0);
+      assert.ok(!removed.includes(full), 'missing base path must not be reported removed');
+      assert.ok(
+        fs.existsSync(full),
+        'placeholder must remain when lstat races ENOENT (skip, not forceRemoveWorktree)',
+      );
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs skips head name when lstat races ENOENT', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const headName = `ecc-bundle-head-${deadPid}-gone`;
+      const full = path.join(tmpRoot, headName);
+      fs.writeFileSync(full, 'placeholder');
+      const err = new Error(`ENOENT ${full}`);
+      err.code = 'ENOENT';
+      const removed = pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: tmpRoot,
+        runGit: () => ({ status: 0, stdout: '', stderr: '' }),
+        lstat: (p) => {
+          if (p === full) throw err;
+          return fs.lstatSync(p);
+        },
+      });
+      assert.ok(!removed.includes(full), 'missing head path must not be reported removed');
+      assert.ok(fs.existsSync(full), 'placeholder must remain when head lstat races ENOENT');
     });
   });
 

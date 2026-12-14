@@ -241,6 +241,11 @@ Capitalized word).
 
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
+- Ajv 2019 / full `environment.json` schema validation —
+  `https://www.cursor.com/schemas/environment.schema.json` returns 308, then
+  JSON Schema draft 2019-09 (~16 KB, no external `$ref`). Checking it needs
+  Ajv 2019 (`ajv/dist/2019`) and a vendored schema, which is outside this
+  branch; shape is covered by the install-field test.
 
 ## Native dev harness
 
@@ -276,6 +281,40 @@ not visible to the agent).
 
 After each harness review/fix pass, **retro**: finding → rule bullet, skill step,
 verify check, or corpus case (`line` field).
+
+## Review ledger
+
+Path: `cursor-plugin/maps/review-ledger.json` (guard file; do not add to
+`devHarnessPaths`).
+
+JSON object: `version` (must be `1`), `comment`, `reviews[]`, `entries[]`.
+
+- **reviews** — one run: `id`, `branch`, `phase`, `stage` (`review` | `final` |
+  `second-opinion`), `round` (integer ≥1), `reviewer` (model + tier string),
+  `verdict` (`findings` | `clean`).
+- **entries** — one finding: `id`, `branch`, `phase`, `stage`, `round`,
+  `reviewer`, `class`, `severity`, `status`, `closedBy`, `text` (English, ≤140).
+  - `class`: `bug` (§ Fact-check 1) | `false-positive` (2) | `miss` (3) |
+    `wrong-fact` (4) | `branch-rule` (5).
+  - `severity`: `high` | `medium` | `low`.
+  - `status`: `open` | `closed` | `rejected`.
+  - `closedBy`: 40-char lowercase hex commit sha when `closed`; `null` when `open` /
+    `rejected`.
+
+Command: `node scripts/cursor-plugin/review-ledger.js` (validate + counters).
+Verify runs phase check `review-ledger` on the harness profile.
+
+**Reviewer:** before review, read ledger entries for your branch and phase; do
+not re-raise `closed` or `rejected` items unless you reproduce a regression.
+
+**Fixer:** after the fix commit, add a separate `ledger: …` commit recording
+findings as `closed` with `closedBy` set to that fix commit’s full sha (known only
+after the fix lands). `rejected` is an owner decision.
+
+Quality metric: findings per review run (by class / phase / round), printed by
+the CLI and harness verify step; `findings-per-review` counts only review keys
+that have entries (clean rounds are omitted), so the list is not index-aligned
+with `reviews[]`.
 
 ## Scope profiles
 

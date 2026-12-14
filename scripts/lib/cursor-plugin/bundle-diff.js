@@ -454,6 +454,7 @@ function pruneOrphanBundleTempDirs(options = {}) {
   const tmpRoot = options.tmpRoot || '/tmp';
   const repoRoot = options.repoRoot || REPO_ROOT;
   const runGit = options.runGit || runGitDefault;
+  const lstat = options.lstat || ((p) => fs.lstatSync(p));
   let names;
   try {
     names = fs.readdirSync(tmpRoot);
@@ -470,13 +471,14 @@ function pruneOrphanBundleTempDirs(options = {}) {
     if (m[1] === 'base') {
       let st;
       try {
-        st = fs.lstatSync(full);
+        st = lstat(full);
       } catch (_) {
         st = null;
       }
-      if (st && st.isSymbolicLink()) {
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
-      } else if (st && !st.isDirectory()) {
+      } else if (!st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else {
         forceRemoveWorktree(runGit, repoRoot, full);
@@ -484,13 +486,14 @@ function pruneOrphanBundleTempDirs(options = {}) {
     } else {
       let st;
       try {
-        st = fs.lstatSync(full);
+        st = lstat(full);
       } catch (_) {
         st = null;
       }
-      if (st && st.isSymbolicLink()) {
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
-      } else if (st && !st.isDirectory()) {
+      } else if (!st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else {
         rmDirQuiet(full);
