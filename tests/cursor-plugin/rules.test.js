@@ -122,8 +122,8 @@ function runTests() {
     assert.strictEqual(seen.size, 121);
   });
 
-  // 4. native .cursor/rules copies are used verbatim (frontmatter match)
-  t('native .cursor/rules copies are used except excluded common-performance and hook rules', () => {
+  // 4. native copies: canonical globs emit; description/alwaysApply values match
+  t('native .cursor/rules copies emit canonical globs; values match native', () => {
     const native = R.listNativeRules(REPO_ROOT);
     const exclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8'));
     const excludedFlats = new Set();
@@ -136,6 +136,9 @@ function runTests() {
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', 'common-performance.mdc')));
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', 'common-hooks.mdc')));
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'rules', 'react-hooks.mdc')), 'react-hooks is React hooks, not harness hooks');
+
+    const unquote = v => (v == null ? v : String(v).replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1'));
+
     for (const [name, absPath] of native) {
       if (excludedFlats.has(name)) {
         assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', `${name}.mdc`)), `excluded native rule shipped: ${name}`);
@@ -145,8 +148,47 @@ function runTests() {
       assert.ok(fs.existsSync(builtPath), `native rule missing in build: ${name}`);
       const nativeFm = T.splitFrontmatter(fs.readFileSync(absPath, 'utf8')).frontmatter;
       const builtFm = T.splitFrontmatter(fs.readFileSync(builtPath, 'utf8')).frontmatter;
-      assert.strictEqual(builtFm, nativeFm, `frontmatter of ${name} differs from native copy`);
+      const nativeAlways = T.getFrontmatterField(nativeFm, 'alwaysApply') === 'true';
+      const builtAlways = T.getFrontmatterField(builtFm, 'alwaysApply') === 'true';
+      assert.strictEqual(builtAlways, nativeAlways, `${name}: alwaysApply mismatch`);
+      assert.strictEqual(
+        unquote(T.getFrontmatterField(builtFm, 'description')),
+        unquote(T.getFrontmatterField(nativeFm, 'description')),
+        `${name}: description mismatch`
+      );
+      const nativeGlobs = R.parseGlobsField(nativeFm);
+      const builtGlobs = R.parseGlobsField(builtFm);
+      if (nativeAlways) {
+        assert.strictEqual(builtGlobs, null, `${name}: built must omit globs when alwaysApply true`);
+      } else {
+        assert.deepStrictEqual(builtGlobs, nativeGlobs, `${name}: globs list mismatch`);
+        const canon = R.formatCanonicalGlobsLine(nativeGlobs, name);
+        assert.ok(builtFm.includes(canon), `${name}: missing canonical globs line`);
+        assert.ok(!/globs:\s*\[/m.test(builtFm), `${name}: flow-array globs in build`);
+      }
     }
+
+    const tsBuilt = fs.readFileSync(path.join(OUT_ROOT, 'rules', 'typescript-coding-style.mdc'), 'utf8');
+    assert.ok(
+      tsBuilt.includes('globs: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx"'),
+      'typescript-coding-style must use canonical comma-joined globs'
+    );
+    assert.ok(!/globs:\s*\[/m.test(tsBuilt), 'typescript-coding-style must not ship flow-array globs');
+  });
+
+  t('built rules with globs: round-trip parseGlobsField on all 91', () => {
+    let n = 0;
+    for (const f of listBuiltRules()) {
+      const fm = T.splitFrontmatter(fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8')).frontmatter;
+      if (T.getFrontmatterField(fm, 'alwaysApply') !== 'false') continue;
+      const list = R.parseGlobsField(fm);
+      assert.ok(list && list.length > 0, `${f}: expected globs`);
+      const canon = R.formatCanonicalGlobsLine(list, f);
+      assert.ok(fm.includes(canon), `${f}: canonical line missing`);
+      assert.deepStrictEqual(R.parseGlobsField(canon), list);
+      n += 1;
+    }
+    assert.strictEqual(n, 91);
   });
 
   // 5. alwaysApply: true exactly on the 10 common rules (PLAN.md section 2)
@@ -359,6 +401,8 @@ function runTests() {
       ['globs: a,,b', /empty comma-separated/],
       ['globs: "a,,b"', /empty comma-separated/],
       ['globs: foo},bar', /unbalanced brace/],
+      ['globs: a{b', /unbalanced brace/],
+      ['globs:\n  - "a\\nb"', /glob contains newline/],
       ['globs: "foo}"', /unbalanced brace/],
       ['globs: "a", "b"', /indentation/],
       ['globs: ["a" "b"]', /missed comma/],

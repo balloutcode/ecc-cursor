@@ -1,0 +1,165 @@
+/**
+ * Phase-check rules-frontmatter and rules phase profile smoke tests.
+ *
+ * Run with: node tests/cursor-plugin/rules-frontmatter.test.js
+ */
+
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { loadPhaseProfile } = require('../../scripts/lib/cursor-plugin/verify');
+const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/rules-frontmatter');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const RULES_DIR = ['build', 'cursor-plugin', 'ecc-cursor', 'rules'];
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  PASS: ${name}`);
+    return true;
+  } catch (err) {
+    console.log(`  FAIL: ${name}`);
+    console.log(`    Error: ${err.message}`);
+    return false;
+  }
+}
+
+function withRulesDir(files, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-rules-fm-'));
+  const rulesPath = path.join(dir, ...RULES_DIR);
+  fs.mkdirSync(rulesPath, { recursive: true });
+  for (const [name, body] of Object.entries(files)) {
+    fs.writeFileSync(path.join(rulesPath, name), body);
+  }
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function validRule(globsCanon) {
+  const globsLine = globsCanon ? `globs: "${globsCanon}"\n` : '';
+  return `---\ndescription: "x"\n${globsLine}alwaysApply: ${globsCanon ? 'false' : 'true'}\n---\n\n# body\n`;
+}
+
+function runTests() {
+  console.log('\n=== rules-frontmatter phase-check ===\n');
+  let passed = 0;
+  let failed = 0;
+  const t = (name, fn) => (test(name, fn) ? passed++ : failed++);
+
+  t('rules phase profile: no extends, bundle allow rules/**, checks include rules-frontmatter', () => {
+    const profile = loadPhaseProfile('rules');
+    assert.strictEqual(profile.id, 'rules');
+    assert.strictEqual(profile.extends, null);
+    assert.strictEqual(profile.bundleDiff.mode, 'allow');
+    assert.deepStrictEqual(profile.bundleDiff.paths, ['rules/**']);
+    const ids = (profile.checks || []).map(c => c.id);
+    assert.ok(ids.includes('review-ledger'));
+    assert.ok(ids.includes('rules-frontmatter'));
+  });
+
+  t('current.json points at rules phase', () => {
+    const cur = JSON.parse(fs.readFileSync(
+      path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases', 'current.json'),
+      'utf8'
+    ));
+    assert.strictEqual(cur.phase, 'rules');
+  });
+
+  t('phase-check passes on live build rules', () => {
+    const outcome = phaseCheck.run({ repoRoot: REPO_ROOT });
+    assert.strictEqual(outcome.ok, true, outcome.details);
+    assert.match(outcome.details, /rules=99/);
+    assert.match(outcome.details, /globs=91/);
+    assert.match(outcome.details, /canonical=91/);
+    assert.match(outcome.details, /alwaysApply=8/);
+  });
+
+  t('synthetic: flow-array globs fails canonical check', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nglobs: ["a","b"]\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+    });
+  });
+
+  t('synthetic: space after comma in globs line fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nglobs: "a, b"\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+    });
+  });
+
+  t('synthetic: globs on alwaysApply true fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nglobs: "a"\nalwaysApply: true\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+    });
+  });
+
+  t('synthetic: alwaysApply false without globs fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+    });
+  });
+
+  t('synthetic: empty description fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+    });
+  });
+
+  t('synthetic: alwaysApply as string fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+    });
+  });
+
+  t('synthetic: broken YAML fails', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: [unclosed\nglobs: "a"\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+    });
+  });
+
+  t('synthetic: valid canonical passes single-file check', () => {
+    withRulesDir({
+      'ok.mdc': validRule('**/*.ts'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+  });
+
+  console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+runTests();

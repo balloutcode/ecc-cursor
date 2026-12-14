@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const T = require('../lib/cursor-plugin/transforms');
+const R = require('../lib/cursor-plugin/rules');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -210,6 +211,12 @@ function validateRules() {
     if (T.getFrontmatterField(fm, 'alwaysApply') === null) fail(`rule without alwaysApply: ${rel}`);
     if (T.getFrontmatterField(fm, 'alwaysApply') === 'false' && !/^globs:/m.test(fm)) {
       fail(`rule with alwaysApply: false but no globs: ${rel}`);
+    }
+    if (/^globs:/m.test(fm)) {
+      const globs = R.parseGlobsField(fm);
+      if (!globs || globs.length === 0) {
+        fail(`rule globs field empty or invalid: ${rel}`);
+      }
     }
     if (/^paths:/m.test(fm)) fail(`rule still has Claude-style paths: ${rel}`);
     if (content.includes('.claude/')) fail(`rule references .claude/: ${rel}`);
