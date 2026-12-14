@@ -487,8 +487,8 @@ function runTests() {
     assert.strictEqual(s.byClass['branch-rule'], 0);
     assert.strictEqual(s.byPhase.harness, 19);
     assert.strictEqual(s.byStatus.closed, 19);
-    assert.strictEqual(s.reviewTotal, 10);
-    assert.strictEqual(s.reviewClean, 3);
+    assert.strictEqual(s.reviewTotal, 12);
+    assert.strictEqual(s.reviewClean, 5);
     assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2]);
   });
 
@@ -503,13 +503,16 @@ function runTests() {
     assert.ok(text.includes('ajv/dist/2019'));
     assert.ok(!text.includes('offline copy is too large'));
     assert.ok(!text.includes('serves HTML'));
+    assert.ok(text.includes('do not merge them into a single entry'));
+    assert.ok(text.includes('H5B-007'));
+    assert.ok(text.includes('H5B-008'));
   });
 
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
     assert.ok(outcome.details.includes('entries=19'));
-    assert.ok(outcome.details.includes('reviews=10 clean=3'));
+    assert.ok(outcome.details.includes('reviews=12 clean=5'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -542,8 +545,35 @@ function runTests() {
       writeRepoLedger(dir, '{');
       const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(typeof outcome.details, 'string');
-      assert.ok(outcome.details.length > 0, outcome.details);
+      assert.strictEqual(outcome.details, 'invalid JSON');
+    });
+  });
+
+  check('phase check hides secret fragment on invalid JSON body', () => {
+    withRepoRoot(dir => {
+      writeRepoLedger(dir, 'not json SECRET-FRAGMENT');
+      const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'invalid JSON');
+      assert.ok(!outcome.details.includes('SECRET-FRAGMENT'), outcome.details);
+    });
+  });
+
+  check('runVerify review-ledger step FAILs on invalid JSON with sanitized details', () => {
+    withRepoRoot(dir => {
+      writeRepoLedger(dir, 'not json SECRET-FRAGMENT');
+      const result = runVerify({
+        args: {
+          phase: 'harness',
+          skip: [...CORE_STEP_IDS],
+        },
+        repoRoot: dir,
+      });
+      const step = result.steps.find(s => s.id === 'review-ledger');
+      assert.ok(step, result.steps.map(s => `${s.id}:${s.status}`).join(', '));
+      assert.strictEqual(step.status, 'FAIL');
+      assert.strictEqual(step.details, 'invalid JSON');
+      assert.ok(!step.details.includes('SECRET-FRAGMENT'), step.details);
     });
   });
 
@@ -581,7 +611,7 @@ function runTests() {
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
     assert.ok(r.stdout.includes('entries=19'));
-    assert.ok(r.stdout.includes('reviews=10 clean=3'));
+    assert.ok(r.stdout.includes('reviews=12 clean=5'));
   });
 
   check('CLI prints unknown option and exits 1', () => {

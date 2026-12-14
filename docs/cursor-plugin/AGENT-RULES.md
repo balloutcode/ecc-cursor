@@ -311,6 +311,10 @@ not re-raise `closed` or `rejected` items unless you reproduce a regression.
 findings as `closed` with `closedBy` set to that fix commit’s full sha (known only
 after the fix lands). `rejected` is an owner decision.
 
+**Same issue, different runs:** if two reviewers find the same underlying gap in
+separate runs (distinct `stage` / `reviewer` / `round`), record one **entry per run**
+— do not merge them into a single entry. Example: `H5B-007` and `H5B-008`.
+
 Quality metric: findings per review run (by class / phase / round), printed by
 the CLI and harness verify step; `findings-per-review` counts only review keys
 that have entries (clean rounds are omitted), so the list is not index-aligned

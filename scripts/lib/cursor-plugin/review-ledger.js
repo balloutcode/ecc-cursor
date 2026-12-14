@@ -32,7 +32,6 @@ function loadLedger(filePath) {
 
 function unknownFields(obj, allowed, prefix) {
   const errors = [];
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return errors;
   for (const k of Object.keys(obj)) {
     if (!allowed.has(k)) errors.push(`${prefix}: unknown field "${k}"`);
   }
