@@ -82,7 +82,7 @@ function isYamlIndicator(token) {
     || token.startsWith('&')
     || token.startsWith('!')
     || token.startsWith('?')
-    || token.startsWith('- ')
+    || (token[0] === '-' && (token.length === 1 || token[1] === ' ' || token[1] === '\t'))
     || token.startsWith(']')
     || token.startsWith('{')
     || token.startsWith('@')
@@ -138,9 +138,10 @@ function globsFromLoaded(value, key, flow) {
   if (Array.isArray(value)) {
     if (value.length === 0) globsFieldError(key, flow ? 'empty flow array' : 'empty value');
     const emptyItem = flow ? 'empty flow array element' : 'empty block list element';
+    const typeItem = flow ? 'flow array elements must be strings' : 'block list elements must be strings';
     return value.map(el => {
-      if (typeof el !== 'string') globsFieldError(key, 'flow array elements must be strings');
-      if (el === '') globsFieldError(key, emptyItem);
+      if (typeof el !== 'string') globsFieldError(key, typeItem);
+      if (el.trim() === '') globsFieldError(key, emptyItem);
       return el;
     });
   }
@@ -154,11 +155,12 @@ function globsFromYaml(fragment, key, flow) {
   } catch (e) {
     globsFieldError(key, String(e.message).split('\n')[0]);
   }
+  if (doc === null || typeof doc !== 'object' || Array.isArray(doc) || !Object.prototype.hasOwnProperty.call(doc, key)) globsFieldError(key, 'invalid glob scalar');
   return globsFromLoaded(doc[key], key, flow);
 }
 
 function globsFromPlain(raw, key) {
-  const hashAt = raw.indexOf(' #');
+  const hashAt = [raw.indexOf(' #'), raw.indexOf('\t#')].filter(i => i >= 0).sort((a, b) => a - b)[0] ?? -1;
   const scalar = (hashAt === -1 ? raw : raw.slice(0, hashAt)).trim();
   if (scalar === '') globsFieldError(key, 'empty value');
   return splitComma(scalar, key).map(part => rejectPlain(part.trim(), key));
@@ -176,11 +178,12 @@ function parseGlobsField(frontmatter, key = 'globs') {
   if (frontmatter == null) return null;
   const text = frontmatter.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const lines = text.split('\n');
-  const re = new RegExp(`^${escapeRegExp(key)}:(.*)$`);
+  const re = new RegExp(`^${escapeRegExp(key)}[ \\t]*:(.*)$`);
   const hits = [];
   for (let i = 0; i < lines.length; i += 1) {
     const m = lines[i].match(re);
-    if (m) hits.push({ i, after: m[1] });
+    if (!m || (m[1] !== '' && m[1][0] !== ' ' && m[1][0] !== '\t' && m[1][0] !== '[')) continue;
+    hits.push({ i, after: m[1] });
   }
   if (hits.length === 0) return null;
   if (hits.length > 1) globsFieldError(key, 'duplicate key');

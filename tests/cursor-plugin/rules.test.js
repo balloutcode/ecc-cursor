@@ -303,12 +303,15 @@ function runTests() {
       ['globs: "a\tb"', ['a\tb']],
       ['globs:\n  - "a\tb"', ['a\tb']],
       ['globs: "a\tb, c"', ['a\tb', 'c']],
+      ['globs : ["a"]', ['a']], ['globs\t: ["b"]', ['b']], ['globs:  ["a"]', ['a']], ['globs:\ta', ['a']],
+      ['globs :\n  - a\n  - b', ['a', 'b']], ['globs\t:\n  - a', ['a']],
+      ['globs: a\t# c', ['a']], ['globs: a\t#c', ['a']], ['globs: "a\t#b"', ['a\t#b']],
       ['description: x\nglobs: ["**/*.ts"]\nalwaysApply: false', ['**/*.ts']],
     ];
     for (const [fm, expected] of ok) expectOk(fm, expected);
     expectOk('paths:\n  - a\n  - b', ['a', 'b'], 'paths');
     expectOk('a+b: x', ['x'], 'a+b');
-    for (const fm of [null, undefined, '', 'description: only', 'globsX: a', 'meta:\n  globs: ["a"]', '# globs: a']) {
+    for (const fm of [null, undefined, '', 'description: only', 'globsX: a', 'meta:\n  globs: ["a"]', '# globs: a', ' globs: a', 'globs:foo', 'globs:foo: bar', 'globs:"a"', 'globs:#foo']) {
       let got;
       try { got = R.parseGlobsField(fm); }
       catch (err) { assert.fail(JSON.stringify(fm) + ' threw ' + err.message); }
@@ -317,13 +320,13 @@ function runTests() {
     const bad = [
       ['globs: # comment', /empty value/],
       ['globs:    # comment', /empty value/],
-      ['globs:#foo', /invalid glob scalar/],
       ['globs: |', /invalid glob scalar/],
       ['globs: >', /invalid glob scalar/],
       ['globs: &anchor a', /invalid glob scalar/],
       ['globs: !tag a', /invalid glob scalar/],
       ['globs: ? a', /invalid glob scalar/],
-      ['globs: - a', /invalid glob scalar/],
+      ['globs: - a', /invalid glob scalar/], ['globs: -', /invalid glob scalar/], ['globs: -\ta', /invalid glob scalar/],
+      ['globs: a, -', /invalid glob scalar/], ['globs: a,-,b', /invalid glob scalar/], ['globs: a,#b', /invalid glob scalar/],
       ['globs: ]', /invalid glob scalar/],
       ['globs: {a: b}', /invalid glob scalar/],
       ['globs: @foo', /invalid glob scalar/],
@@ -336,7 +339,8 @@ function runTests() {
       ['globs: False', /invalid glob scalar/],
       ['globs: a, TRUE', /invalid glob scalar/],
       ['globs: 123', /invalid glob scalar/],
-      ['globs: -1', /invalid glob scalar/],
+      ['globs: -1', /invalid glob scalar/], ['globs: 0', /invalid glob scalar/],
+      ['globs: 0.5', /invalid glob scalar/], ['globs: 1e+2', /invalid glob scalar/],
       ['globs: 1.5', /invalid glob scalar/],
       ['globs: 1e2', /invalid glob scalar/],
       ['globs: 1E2', /invalid glob scalar/],
@@ -346,7 +350,8 @@ function runTests() {
       ['globs: []', /empty flow array/],
       ['globs:\n  []', /empty value/],
       ['globs:\n  - ""', /empty block list element/],
-      ['globs: ["a", ""]', /empty flow array element/],
+      ['globs: ["a", ""]', /empty flow array element/], ['globs: ["   "]', /empty flow array element/],
+      ['globs:\n  - "   "', /empty block list element/], ['globs:\n  - 1', /block list elements must be strings/],
       ['globs: [1, "a"]', /must be strings/],
       ['globs:\n  1', /invalid glob scalar/],
       ['globs: a,,b', /empty comma-separated/],
@@ -360,13 +365,23 @@ function runTests() {
       ['globs: [**/*.{ts,tsx}, **/*.js]', /missed comma/],
       ['globs:\n  - a\n  junk', /indentation/],
       ['globs:\n\t- x\n\t- y', /tab characters/],
-      ['globs: a\nglobs: b', /duplicate key/],
-      ['globs: a\rglobs: b', /duplicate key/],
+      ['globs: a\nglobs: b', /duplicate key/], ['globs: a\nglobs : b', /duplicate key/],
+      ['globs: a\nglobs\t: b', /duplicate key/], ['globs: a\rglobs: b', /duplicate key/],
     ];
     for (const [fm, re] of bad) expectThrow(fm, re);
+    expectThrow('0:["a"]', /invalid glob scalar/, '0');
     expectThrow('paths: |', /invalid glob scalar/, 'paths');
     expectThrow('paths:\nalwaysApply: false', /empty value/, 'paths');
     const yaml = require('js-yaml');
+    const origLoad = yaml.load;
+    const arrayDoc = ['z'];
+    arrayDoc.globs = ['s'];
+    try {
+      for (const doc of [null, Object.create({ globs: ['i'] }), arrayDoc, '0']) {
+        yaml.load = () => doc;
+        expectThrow(doc === '0' ? '0: ["a"]' : 'globs: ["x"]', /invalid glob scalar/, doc === '0' ? '0' : 'globs');
+      }
+    } finally { yaml.load = origLoad; }
     const tabbed = 'globs: "a\tb"';
     assert.strictEqual(yaml.load(tabbed, { schema: yaml.JSON_SCHEMA }).globs, 'a\tb');
     expectOk(tabbed, ['a\tb']);
@@ -426,7 +441,7 @@ function runTests() {
     for (const abs of files) {
       const fm = T.splitFrontmatter(fs.readFileSync(abs, 'utf8')).frontmatter;
       if (!fm || !/^globs:/m.test(fm)) continue;
-      const rel = path.relative(REPO_ROOT, abs);
+      const rel = T.toPosix(path.relative(REPO_ROOT, abs));
       if (rel.startsWith('build/')) builtN += 1;
       else sourceN += 1;
       let expected;

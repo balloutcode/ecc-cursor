@@ -705,6 +705,13 @@ function runTests() {
     assert.ok(!outcome.details.includes('SECRET'), outcome.details);
   });
 
+  check('phase check loadLedger non-Error with message uses String(err)', () => {
+    const script = "const path=require('path');const root=process.argv[1];const ledger=require(path.join(root,'scripts/lib/cursor-plugin/review-ledger.js'));ledger.loadLedger=()=>{throw {message:'x'};};const phase=require(path.join(root,'scripts/lib/cursor-plugin/phase-checks/review-ledger.js'));process.stdout.write(JSON.stringify(phase.run({repoRoot:root})));";
+    const r = spawnSync(process.execPath, ['-e', script, REPO_ROOT], { cwd: REPO_ROOT, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr || r.stdout);
+    assert.strictEqual(JSON.parse(r.stdout).details, '[object Object]');
+  });
+
   check('phase check loadLedger throw without message uses String(err) first line', () => {
     const script = `
       const path = require('path');
