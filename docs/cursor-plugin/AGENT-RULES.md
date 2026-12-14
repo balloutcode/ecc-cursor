@@ -241,8 +241,11 @@ Capitalized word).
 
 - README Customize → From GitHub install path — **phase 8**
 - Hooks listed in the bundle `package.json` description inventory — **phase 8**
-- Ajv 2019 / full `environment.json` schema validation — schema URL serves HTML
-  or redirect; an offline copy is too large; shape is covered by the install-field test.
+- Ajv 2019 / full `environment.json` schema validation —
+  `https://www.cursor.com/schemas/environment.schema.json` returns 308, then
+  JSON Schema draft 2019-09 (~16 KB, no external `$ref`). Checking it needs
+  Ajv 2019 (`ajv/dist/2019`) and a vendored schema, which is outside this
+  branch; shape is covered by the install-field test.
 
 ## Native dev harness
 

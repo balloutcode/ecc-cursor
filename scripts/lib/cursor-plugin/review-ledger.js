@@ -63,11 +63,11 @@ function validateLedger(doc) {
       continue;
     }
     errors.push(...unknownFields(r, REVIEW_KEYS, p));
-    if (typeof r.id !== 'string' || !r.id) errors.push(`${p}: id required`);
+    if (typeof r.id !== 'string' || !r.id.trim()) errors.push(`${p}: id required`);
     if (reviewIds.has(r.id)) errors.push(`duplicate review id: ${r.id}`);
     reviewIds.add(r.id);
     for (const f of ['branch', 'phase', 'reviewer']) {
-      if (typeof r[f] !== 'string' || !r[f]) errors.push(`${p}: ${f} required`);
+      if (typeof r[f] !== 'string' || !r[f].trim()) errors.push(`${p}: ${f} required`);
     }
     if (!STAGES.has(r.stage)) errors.push(`${p}: invalid stage ${JSON.stringify(r.stage)}`);
     if (!Number.isInteger(r.round) || r.round < 1) {
@@ -92,11 +92,11 @@ function validateLedger(doc) {
       continue;
     }
     errors.push(...unknownFields(e, ENTRY_KEYS, p));
-    if (typeof e.id !== 'string' || !e.id) errors.push(`${p}: id required`);
+    if (typeof e.id !== 'string' || !e.id.trim()) errors.push(`${p}: id required`);
     if (entryIds.has(e.id)) errors.push(`duplicate entry id: ${e.id}`);
     entryIds.add(e.id);
     for (const f of ['branch', 'phase', 'reviewer']) {
-      if (typeof e[f] !== 'string' || !e[f]) errors.push(`${p}: ${f} required`);
+      if (typeof e[f] !== 'string' || !e[f].trim()) errors.push(`${p}: ${f} required`);
     }
     if (!STAGES.has(e.stage)) errors.push(`${p}: invalid stage ${JSON.stringify(e.stage)}`);
     if (!Number.isInteger(e.round) || e.round < 1) {
@@ -116,7 +116,7 @@ function validateLedger(doc) {
       if (typeof e.closedBy !== 'string' || !SHA_RE.test(e.closedBy)) {
         errors.push(`${p}: closed requires 40-char lowercase hex closedBy`);
       }
-    } else if (e.closedBy != null) {
+    } else if (e.closedBy !== null) {
       errors.push(`${p}: open/rejected must have closedBy null`);
     }
 
@@ -152,7 +152,7 @@ function validateLedger(doc) {
 
 function summarize(doc) {
   const byClass = Object.fromEntries([...CLASSES].map(c => [c, 0]));
-  const byPhase = {};
+  const byPhase = Object.create(null);
   const byStatus = Object.fromEntries([...STATUSES].map(s => [s, 0]));
   let reviewTotal = 0;
   let reviewClean = 0;
@@ -162,7 +162,7 @@ function summarize(doc) {
     if (r.verdict === 'clean') reviewClean += 1;
   }
 
-  const findingsPerReview = {};
+  const findingsPerReview = Object.create(null);
   for (const e of doc.entries || []) {
     if (byClass[e.class] !== undefined) byClass[e.class] += 1;
     byPhase[e.phase] = (byPhase[e.phase] || 0) + 1;

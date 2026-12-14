@@ -950,7 +950,7 @@ async function runTests() {
       };
       const err = new Error(`ENOENT ${full}`);
       err.code = 'ENOENT';
-      pruneOrphanBundleTempDirs({
+      const removed = pruneOrphanBundleTempDirs({
         tmpRoot,
         repoRoot: tmpRoot,
         runGit,
@@ -960,10 +960,33 @@ async function runTests() {
         },
       });
       assert.strictEqual(worktreeRemoveCalls, 0);
+      assert.ok(!removed.includes(full), 'missing base path must not be reported removed');
       assert.ok(
         fs.existsSync(full),
         'placeholder must remain when lstat races ENOENT (skip, not forceRemoveWorktree)',
       );
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs skips head name when lstat races ENOENT', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const headName = `ecc-bundle-head-${deadPid}-gone`;
+      const full = path.join(tmpRoot, headName);
+      fs.writeFileSync(full, 'placeholder');
+      const err = new Error(`ENOENT ${full}`);
+      err.code = 'ENOENT';
+      const removed = pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: tmpRoot,
+        runGit: () => ({ status: 0, stdout: '', stderr: '' }),
+        lstat: (p) => {
+          if (p === full) throw err;
+          return fs.lstatSync(p);
+        },
+      });
+      assert.ok(!removed.includes(full), 'missing head path must not be reported removed');
+      assert.ok(fs.existsSync(full), 'placeholder must remain when head lstat races ENOENT');
     });
   });
 

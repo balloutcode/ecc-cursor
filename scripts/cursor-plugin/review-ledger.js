@@ -19,20 +19,29 @@ const { REPO_ROOT } = require('../lib/cursor-plugin/bundle-diff');
 
 function main() {
   const args = process.argv.slice(2);
+  const positionals = [];
   for (const arg of args) {
     if (arg.startsWith('-')) {
       console.error(`unknown option: ${arg}`);
       process.exit(1);
     }
+    positionals.push(arg);
   }
-  const ledgerPath = args[0]
-    ? path.resolve(args[0])
+  if (positionals.length > 1) {
+    console.error(`unexpected argument: ${positionals[1]}`);
+    process.exit(1);
+  }
+  const ledgerPath = positionals[0]
+    ? path.resolve(positionals[0])
     : defaultLedgerPath(REPO_ROOT);
   let doc;
   try {
     doc = loadLedger(ledgerPath);
   } catch (err) {
-    console.error(err.message || String(err));
+    const msg = err instanceof SyntaxError
+      ? 'invalid JSON'
+      : String((err && err.message) || err).split('\n')[0];
+    console.error(msg);
     process.exit(1);
   }
   const errors = validateLedger(doc);

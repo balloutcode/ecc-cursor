@@ -475,9 +475,8 @@ function pruneOrphanBundleTempDirs(options = {}) {
       } catch (_) {
         st = null;
       }
-      if (!st) {
-        /* path gone — skip (prune after loop) */
-      } else if (st.isSymbolicLink()) {
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else if (!st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
@@ -491,9 +490,10 @@ function pruneOrphanBundleTempDirs(options = {}) {
       } catch (_) {
         st = null;
       }
-      if (st && st.isSymbolicLink()) {
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
-      } else if (st && !st.isDirectory()) {
+      } else if (!st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else {
         rmDirQuiet(full);

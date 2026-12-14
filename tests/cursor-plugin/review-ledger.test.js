@@ -83,6 +83,22 @@ function writeLedger(file, doc) {
   fs.writeFileSync(file, `${JSON.stringify(doc)}\n`);
 }
 
+function withRepoRoot(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-ledger-test-'));
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function writeRepoLedger(dir, contents) {
+  const maps = path.join(dir, 'cursor-plugin', 'maps');
+  fs.mkdirSync(maps, { recursive: true });
+  const body = typeof contents === 'string' ? contents : `${JSON.stringify(contents)}\n`;
+  fs.writeFileSync(path.join(maps, 'review-ledger.json'), body);
+}
+
 function runTests() {
   console.log('\n=== Testing review ledger ===\n');
   let passed = 0;
@@ -284,6 +300,130 @@ function runTests() {
     assert.ok(validateLedger(doc).some(e => /closed requires/.test(e)));
   });
 
+  check('validateLedger rejects open without closedBy key', () => {
+    const doc = minimalValid();
+    doc.entries[0].status = 'open';
+    delete doc.entries[0].closedBy;
+    assert.ok(validateLedger(doc).some(e => /open\/rejected must have closedBy null/.test(e)));
+  });
+
+  check('validateLedger rejects rejected without closedBy key', () => {
+    const doc = minimalValid();
+    doc.entries[0].status = 'rejected';
+    delete doc.entries[0].closedBy;
+    assert.ok(validateLedger(doc).some(e => /open\/rejected must have closedBy null/.test(e)));
+  });
+
+  check('validateLedger rejects closed without closedBy key', () => {
+    const doc = minimalValid();
+    delete doc.entries[0].closedBy;
+    assert.ok(validateLedger(doc).some(e => /closed requires/.test(e)));
+  });
+
+  check('validateLedger accepts open and rejected with closedBy null', () => {
+    for (const status of ['open', 'rejected']) {
+      const doc = minimalValid();
+      doc.entries[0].status = status;
+      doc.entries[0].closedBy = null;
+      assert.deepStrictEqual(validateLedger(doc), [], status);
+    }
+  });
+
+  check('validateLedger rejects non-null closedBy on every status', () => {
+    const cases = [
+      ['open', undefined, /open\/rejected must have closedBy null/],
+      ['open', '', /open\/rejected must have closedBy null/],
+      ['open', 0, /open\/rejected must have closedBy null/],
+      ['rejected', undefined, /open\/rejected must have closedBy null/],
+      ['rejected', '', /open\/rejected must have closedBy null/],
+      ['rejected', 0, /open\/rejected must have closedBy null/],
+      ['closed', undefined, /closed requires/],
+      ['closed', '', /closed requires/],
+      ['closed', 0, /closed requires/],
+      ['closed', null, /closed requires/],
+    ];
+    for (const [status, closedBy, re] of cases) {
+      const doc = minimalValid();
+      doc.entries[0].status = status;
+      doc.entries[0].closedBy = closedBy;
+      const errors = validateLedger(doc);
+      assert.ok(
+        errors.some(e => re.test(e)),
+        `${status} closedBy=${JSON.stringify(closedBy)} => ${errors.join(' | ')}`
+      );
+    }
+  });
+
+  check('validateLedger rejects null root', () => {
+    assert.deepStrictEqual(validateLedger(null), ['ledger root must be a JSON object']);
+  });
+
+  check('validateLedger rejects array root', () => {
+    assert.deepStrictEqual(validateLedger([]), ['ledger root must be a JSON object']);
+  });
+
+  check('validateLedger rejects missing comment', () => {
+    const doc = minimalValid();
+    delete doc.comment;
+    assert.ok(validateLedger(doc).some(e => e === 'comment must be a non-empty string'));
+  });
+
+  check('validateLedger rejects empty comment', () => {
+    const doc = minimalValid();
+    doc.comment = '';
+    assert.ok(validateLedger(doc).some(e => e === 'comment must be a non-empty string'));
+  });
+
+  check('validateLedger rejects blank comment', () => {
+    const doc = minimalValid();
+    doc.comment = '   ';
+    assert.ok(validateLedger(doc).some(e => e === 'comment must be a non-empty string'));
+  });
+
+  check('validateLedger rejects reviews that are not an array', () => {
+    const doc = minimalValid();
+    doc.reviews = { not: 'array' };
+    assert.ok(validateLedger(doc).some(e => e === 'reviews must be an array'));
+  });
+
+  check('validateLedger rejects entries that are not an array', () => {
+    const doc = minimalValid();
+    doc.entries = { not: 'array' };
+    assert.ok(validateLedger(doc).some(e => e === 'entries must be an array'));
+  });
+
+  for (const kind of ['reviews', 'entries']) {
+    for (const field of ['id', 'branch', 'phase', 'reviewer']) {
+      check(`validateLedger rejects missing ${field} on ${kind}`, () => {
+        const doc = minimalValid();
+        delete doc[kind][0][field];
+        const errors = validateLedger(doc);
+        assert.ok(
+          errors.some(e => e.includes(`${kind}[0]: ${field} required`)),
+          errors.join(' | ')
+        );
+      });
+      check(`validateLedger rejects empty ${field} on ${kind}`, () => {
+        const doc = minimalValid();
+        doc[kind][0][field] = '';
+        const errors = validateLedger(doc);
+        assert.ok(
+          errors.some(e => e.includes(`${kind}[0]: ${field} required`)),
+          errors.join(' | ')
+        );
+      });
+      check(`validateLedger rejects blank ${field} on ${kind}`, () => {
+        const doc = minimalValid();
+        doc[kind][0][field] = '   ';
+        const errors = validateLedger(doc);
+        assert.ok(
+          errors.some(e => e.includes(`${kind}[0]: ${field} required`)),
+          errors.join(' | ')
+        );
+      });
+    }
+  }
+
   check('validateLedger rejects non-hex closedBy', () => {
     const doc = minimalValid();
     doc.entries[0].closedBy = 'not-a-sha';
@@ -326,48 +466,112 @@ function runTests() {
     assert.deepStrictEqual(s.findingsPerReview, [1]);
   });
 
+  check('summarize counts __proto__ phase on a null-prototype map', () => {
+    const doc = minimalValid();
+    doc.entries[0].phase = '__proto__';
+    const s = summarize(doc);
+    assert.strictEqual(s.byPhase['__proto__'], 1);
+    assert.strictEqual(Object.getPrototypeOf(s.byPhase), null);
+    assert.deepStrictEqual(s.findingsPerReview, [1]);
+  });
+
   check('repo review-ledger.json validates with expected counters', () => {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
     const s = summarize(doc);
-    assert.strictEqual(s.entryTotal, 15);
-    assert.strictEqual(s.byClass.bug, 6);
-    assert.strictEqual(s.byClass.miss, 7);
-    assert.strictEqual(s.byClass['wrong-fact'], 2);
+    assert.strictEqual(s.entryTotal, 19);
+    assert.strictEqual(s.byClass.bug, 7);
+    assert.strictEqual(s.byClass.miss, 9);
+    assert.strictEqual(s.byClass['wrong-fact'], 3);
     assert.strictEqual(s.byClass['false-positive'], 0);
     assert.strictEqual(s.byClass['branch-rule'], 0);
-    assert.strictEqual(s.byPhase.harness, 15);
-    assert.strictEqual(s.byStatus.closed, 15);
-    assert.strictEqual(s.reviewTotal, 8);
+    assert.strictEqual(s.byPhase.harness, 19);
+    assert.strictEqual(s.byStatus.closed, 19);
+    assert.strictEqual(s.reviewTotal, 10);
     assert.strictEqual(s.reviewClean, 3);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3]);
+    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2]);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {
     const text = fs.readFileSync(AGENT_RULES, 'utf8');
     assert.ok(text.includes('cursor-plugin/maps/review-ledger.json'));
     assert.ok(text.includes('Review ledger'));
+    assert.ok(text.includes('returns 308'));
+    assert.ok(text.includes('draft 2019-09'));
+    assert.ok(text.includes('~16 KB'));
+    assert.ok(text.includes('no external `$ref`'));
+    assert.ok(text.includes('ajv/dist/2019'));
+    assert.ok(!text.includes('offline copy is too large'));
+    assert.ok(!text.includes('serves HTML'));
   });
 
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
-    assert.ok(outcome.details.includes('entries=15'));
-    assert.ok(outcome.details.includes('reviews=8 clean=3'));
+    assert.ok(outcome.details.includes('entries=19'));
+    assert.ok(outcome.details.includes('reviews=10 clean=3'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
     const result = runVerify({
       args: {
         phase: 'harness',
-        skip: [...CORE_STEP_IDS, 'bundle-diff'],
+        skip: [...CORE_STEP_IDS],
       },
       repoRoot: REPO_ROOT,
     });
     const step = result.steps.find(s => s.id === 'review-ledger');
     assert.ok(step, result.steps.map(s => s.id).join(', '));
     assert.strictEqual(step.status, 'ok');
-    assert.ok(step.details.includes('entries=15'));
+    assert.ok(step.details.includes('entries=19'));
+  });
+
+  check('phase check returns ok false for an invalid ledger', () => {
+    withRepoRoot(dir => {
+      const doc = minimalValid();
+      doc.entries[0].closedBy = null;
+      writeRepoLedger(dir, doc);
+      const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(/closed requires/.test(outcome.details), outcome.details);
+    });
+  });
+
+  check('phase check returns ok false for broken JSON', () => {
+    withRepoRoot(dir => {
+      writeRepoLedger(dir, '{');
+      const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(typeof outcome.details, 'string');
+      assert.ok(outcome.details.length > 0, outcome.details);
+    });
+  });
+
+  check('phase check returns ok false when the ledger file is missing', () => {
+    withRepoRoot(dir => {
+      const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(/ENOENT/.test(outcome.details), outcome.details);
+    });
+  });
+
+  check('runVerify review-ledger step FAILs on an invalid ledger', () => {
+    withRepoRoot(dir => {
+      const doc = minimalValid();
+      doc.entries[0].closedBy = null;
+      writeRepoLedger(dir, doc);
+      const result = runVerify({
+        args: {
+          phase: 'harness',
+          skip: [...CORE_STEP_IDS],
+        },
+        repoRoot: dir,
+      });
+      const step = result.steps.find(s => s.id === 'review-ledger');
+      assert.ok(step, result.steps.map(s => `${s.id}:${s.status}`).join(', '));
+      assert.strictEqual(step.status, 'FAIL');
+      assert.ok(/closed requires/.test(step.details), step.details);
+    });
   });
 
   check('CLI prints counters for repo ledger', () => {
@@ -376,8 +580,8 @@ function runTests() {
       encoding: 'utf8',
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
-    assert.ok(r.stdout.includes('entries=15'));
-    assert.ok(r.stdout.includes('reviews=8 clean=3'));
+    assert.ok(r.stdout.includes('entries=19'));
+    assert.ok(r.stdout.includes('reviews=10 clean=3'));
   });
 
   check('CLI prints unknown option and exits 1', () => {
@@ -396,6 +600,50 @@ function runTests() {
     });
     assert.strictEqual(r.status, 1);
     assert.strictEqual((r.stderr || '').trim(), 'unknown option: -h');
+  });
+
+  check('CLI rejects a second positional argument', () => {
+    const r = spawnSync(process.execPath, [LEDGER_CLI, 'one.json', 'two.json'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.strictEqual(r.status, 1);
+    assert.strictEqual((r.stderr || '').trim(), 'unexpected argument: two.json');
+    assert.strictEqual(r.stdout || '', '');
+    assert.ok(!String(r.stderr).includes('at '));
+  });
+
+  check('CLI exits 1 on broken JSON with one stderr line and no stack', () => {
+    withTempLedger(file => {
+      fs.writeFileSync(file, '{');
+      const r = spawnSync(process.execPath, [LEDGER_CLI, file], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+      });
+      assert.strictEqual(r.status, 1);
+      const stderr = r.stderr || '';
+      const lines = stderr.split('\n').filter(line => line.length > 0);
+      assert.deepStrictEqual(lines, ['invalid JSON']);
+      assert.strictEqual(r.stdout || '', '');
+      assert.ok(!stderr.includes('at '), stderr);
+    });
+  });
+
+  check('CLI exits 1 on missing file with one stderr line and no stack', () => {
+    withRepoRoot(dir => {
+      const file = path.join(dir, 'missing-ledger.json');
+      const r = spawnSync(process.execPath, [LEDGER_CLI, file], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+      });
+      assert.strictEqual(r.status, 1);
+      const stderr = r.stderr || '';
+      const lines = stderr.split('\n').filter(line => line.length > 0);
+      assert.strictEqual(lines.length, 1, JSON.stringify(stderr));
+      assert.ok(lines[0].includes('ENOENT'), lines[0]);
+      assert.ok(!stderr.includes('at '), stderr);
+      assert.strictEqual(r.stdout || '', '');
+    });
   });
 
   check('CLI exits 1 on validation errors', () => {
@@ -419,10 +667,24 @@ function runTests() {
     );
   });
 
+  check('ledger sources end with a newline', () => {
+    const files = [
+      REPO_LEDGER,
+      LEDGER_CLI,
+      path.join(REPO_ROOT, 'scripts', 'lib', 'cursor-plugin', 'review-ledger.js'),
+      path.join(REPO_ROOT, 'scripts', 'lib', 'cursor-plugin', 'phase-checks', 'review-ledger.js'),
+      __filename,
+    ];
+    for (const file of files) {
+      const raw = fs.readFileSync(file);
+      assert.ok(raw.length > 0 && raw[raw.length - 1] === 0x0a, file);
+    }
+  });
+
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5,2,3\]/.test(line), line);
+    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2\]/.test(line), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);
