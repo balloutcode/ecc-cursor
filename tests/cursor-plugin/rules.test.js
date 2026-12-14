@@ -244,12 +244,12 @@ function runTests() {
     'globs:',
     '  - "**/*.ts"',
     "  - '**/*.tsx'",
-    '  - **/*.js',
+    '  - "**/*.js"',
     '  - "**/*.jsx"',
     'alwaysApply: false',
   ].join('\n');
-  const flowFm = `description: x\nglobs: ["**/*.ts", '**/*.tsx', **/*.js, "**/*.jsx"]\nalwaysApply: false`;
-  const csvFm = 'description: x\nglobs: "**/*.ts", **/*.tsx, **/*.js, **/*.jsx\nalwaysApply: false';
+  const flowFm = 'description: x\nglobs: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"]\nalwaysApply: false';
+  const csvFm = 'description: x\nglobs: **/*.ts, **/*.tsx, **/*.js, **/*.jsx\nalwaysApply: false';
 
   t('parseGlobsField: block, flow, and comma forms yield the same list', () => {
     assert.deepStrictEqual(R.parseGlobsField(blockFm), expectedTriple);
@@ -294,8 +294,37 @@ function runTests() {
     expectKey('globs: ["a", ""]', 'globs', /empty flow array element/);
     expectKey('globs: [1, "a"]', 'globs', /must be strings/);
     expectKey('globs: [true]', 'globs', /must be strings/);
-    expectKey('globs: [', 'globs', /unclosed flow array/);
-    expectKey('globs: ["a", "b"', 'globs', /unclosed flow array/);
+    expectKey('globs: "a", "b"', 'globs', /globs:/);
+    expectKey('globs: "a,,b"', 'globs', /empty comma-separated/);
+    expectKey("globs: 'a,,b'", 'globs', /empty comma-separated/);
+    expectKey('globs: [', 'globs', /globs:/);
+    expectKey('globs: ["a", "b"', 'globs', /globs:/);
+    expectKey('globs: ["a" "b"]', 'globs', /globs:/);
+    expectKey('globs: ["a"] extra', 'globs', /globs:/);
+    expectKey('globs: ["a",] extra', 'globs', /globs:/);
+    expectKey('globs: [**/*.{ts,tsx}, **/*.js]', 'globs', /globs:/);
+    expectKey('globs:\n  - a\n  junk', 'globs', /globs:/);
+    expectKey('globs: null', 'globs', /invalid glob scalar/);
+    expectKey('globs: ~', 'globs', /invalid glob scalar/);
+    expectKey('globs: true', 'globs', /invalid glob scalar/);
+    expectKey('globs: 123', 'globs', /invalid glob scalar/);
+    expectKey('globs: {a: b}', 'globs', /globs:/);
+    expectKey('globs: [[a]]', 'globs', /globs:/);
+  });
+
+  t('parseGlobsField: R1 regression quotes, comments, block blank lines', () => {
+    assert.deepStrictEqual(R.parseGlobsField('globs: "a # b"'), ['a # b']);
+    assert.deepStrictEqual(R.parseGlobsField('globs: ["a\\"b"]'), ['a"b']);
+    assert.deepStrictEqual(R.parseGlobsField("globs: 'a''b'"), ["a'b"]);
+    assert.deepStrictEqual(R.parseGlobsField('globs: a#b, c'), ['a#b', 'c']);
+    const blankBetween = ['globs:', '  - a', '', '  - b'].join('\n');
+    assert.deepStrictEqual(R.parseGlobsField(blankBetween), ['a', 'b']);
+    assert.deepStrictEqual(R.parseGlobsField('globs: ["a",]'), ['a']);
+    assert.throws(() => R.parseGlobsField('globs: "a", "b"'), /globs:/);
+  });
+
+  t('parseGlobsField: quoted string null is a valid glob literal', () => {
+    assert.deepStrictEqual(R.parseGlobsField('globs: "null"'), ['null']);
   });
 
   t('parseGlobsField: CRLF and brace commas in csv globs', () => {
@@ -321,8 +350,15 @@ function runTests() {
     assert.deepStrictEqual(R.parseGlobsField(fm), ['**/*.ts', '**/*.tsx']);
   });
 
+  t('parseGlobsField: built rules dir required for corpus test', () => {
+    if (!fs.existsSync(path.join(OUT_ROOT, 'rules'))) {
+      throw new Error('run build first: missing build/cursor-plugin/ecc-cursor/rules');
+    }
+  });
+
   t('parseGlobsField: all 91 built rules with globs parse non-empty', () => {
     const dir = path.join(OUT_ROOT, 'rules');
+    assert.ok(fs.existsSync(dir), 'run build first');
     let count = 0;
     for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.mdc')).sort()) {
       const fm = T.splitFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).frontmatter;
@@ -353,12 +389,124 @@ function runTests() {
   });
 
   t('parseGlobsField: large flow array (10k) completes', () => {
-  const inner = Array.from({ length: 10000 }, (_, i) => `"g${i}"`).join(', ');
+    const inner = Array.from({ length: 10000 }, (_, i) => `"g${i}"`).join(', ');
     const fm = `globs: [${inner}]`;
     const start = Date.now();
     const out = R.parseGlobsField(fm);
     assert.strictEqual(out.length, 10000);
     assert.ok(Date.now() - start < 5000, 'parse took too long');
+  });
+
+  t('parseGlobsField: adversarial yaml tags and BOM', () => {
+    const yaml = require('js-yaml');
+    assert.throws(() => R.parseGlobsField('globs: !!js/function "function(){}"'), /invalid glob scalar/);
+    assert.throws(() => R.parseGlobsField('globs: &anchor a'), /invalid glob scalar/);
+    assert.throws(() => R.parseGlobsField('globs: *alias'), /invalid glob scalar/);
+    const bom = `\uFEFFglobs: ["x"]`;
+    assert.deepStrictEqual(R.parseGlobsField(bom), ['x']);
+    const mb = `"${'x'.repeat(1024 * 1024)}"`;
+    const big = `globs: [${mb}]`;
+    const one = R.parseGlobsField(big);
+    assert.strictEqual(one.length, 1);
+    assert.strictEqual(one[0].length, 1024 * 1024);
+    assert.throws(() => R.parseGlobsField('globs: !!str a'), /invalid glob scalar/);
+  });
+
+  t('parseGlobsField: matches js-yaml reference on source and built rules', () => {
+    const yaml = require('js-yaml');
+    const YAML_SCHEMA = yaml.JSON_SCHEMA;
+
+    function referenceGlobs(frontmatter, key = 'globs') {
+      if (frontmatter == null || frontmatter === '') return null;
+      const text = frontmatter.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+      const lines = text.split('\n');
+      let keyIdx = -1;
+      let afterColon = '';
+      for (let i = 0; i < lines.length; i += 1) {
+        const m = lines[i].match(new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(.*)$`));
+        if (m) {
+          keyIdx = i;
+          afterColon = m[1];
+          break;
+        }
+      }
+      if (keyIdx === -1) return null;
+      const rest = afterColon.trim();
+      const useYaml = rest === '' || rest.startsWith('[') || rest.startsWith('"') || rest.startsWith("'");
+      const splitComma = scalar => {
+        const parts = [];
+        let buf = '';
+        let depth = 0;
+        for (let i = 0; i < scalar.length; i += 1) {
+          const c = scalar[i];
+          if (c === '{') depth += 1;
+          else if (c === '}') depth -= 1;
+          else if (c === ',' && depth === 0) {
+            parts.push(buf.trim());
+            buf = '';
+            continue;
+          }
+          buf += c;
+        }
+        parts.push(buf.trim());
+        return parts;
+      };
+      if (useYaml) {
+        const fragment = [];
+        for (let j = keyIdx; j < lines.length; j += 1) {
+          const line = lines[j];
+          if (j > keyIdx && line.trim() !== '' && !/^[\s]/.test(line)) break;
+          fragment.push(line.replace(/\t/g, '  '));
+        }
+        const doc = yaml.load(fragment.join('\n'), { schema: YAML_SCHEMA });
+        const value = doc[key];
+        if (typeof value === 'string') return splitComma(value);
+        if (Array.isArray(value)) return value.map(String);
+        throw new Error('ref: bad yaml value');
+      }
+      const scalar = (() => {
+        const idx = rest.indexOf(' #');
+        return (idx === -1 ? rest : rest.slice(0, idx)).trimEnd();
+      })();
+      return splitComma(scalar);
+    }
+
+    const files = [];
+    const nativeDir = path.join(REPO_ROOT, '.cursor', 'rules');
+    if (fs.existsSync(nativeDir)) {
+      for (const f of fs.readdirSync(nativeDir).filter(x => x.endsWith('.md'))) {
+        files.push(path.join(nativeDir, f));
+      }
+    }
+    const rulesRoot = path.join(REPO_ROOT, 'rules');
+    const walk = dir => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (e.isFile() && e.name.endsWith('.md')) files.push(full);
+      }
+    };
+    walk(rulesRoot);
+
+    let srcCount = 0;
+    for (const abs of files) {
+      const fm = T.splitFrontmatter(fs.readFileSync(abs, 'utf8')).frontmatter;
+      if (!fm || !/^globs:/m.test(fm)) continue;
+      srcCount += 1;
+      assert.deepStrictEqual(R.parseGlobsField(fm), referenceGlobs(fm), abs);
+    }
+    assert.ok(srcCount > 0, 'expected source rules with globs');
+
+    const builtDir = path.join(OUT_ROOT, 'rules');
+    assert.ok(fs.existsSync(builtDir), 'run build first');
+    let builtCount = 0;
+    for (const f of fs.readdirSync(builtDir).filter(x => x.endsWith('.mdc')).sort()) {
+      const fm = T.splitFrontmatter(fs.readFileSync(path.join(builtDir, f), 'utf8')).frontmatter;
+      if (!/^globs:/m.test(fm)) continue;
+      builtCount += 1;
+      assert.deepStrictEqual(R.parseGlobsField(fm), referenceGlobs(fm), `built ${f}`);
+    }
+    assert.strictEqual(builtCount, 91);
   });
 
   // 11. determinism

@@ -703,7 +703,7 @@ function runTests() {
     assert.ok(!outcome.details.includes('SECRET'), outcome.details);
   });
 
-  check('phase check loadLedger throw without message uses || err branch', () => {
+  check('phase check loadLedger throw without message uses String(err) first line', () => {
     const script = `
       const path = require('path');
       const repoRoot = process.argv[1];
@@ -725,7 +725,7 @@ function runTests() {
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
     const outcome = JSON.parse(r.stdout);
     assert.strictEqual(outcome.ok, false);
-    assert.ok(outcome.details.length > 0);
+    assert.strictEqual(outcome.details, 'Error');
     assert.ok(!outcome.details.includes('SECRET'), outcome.details);
     assert.notStrictEqual(outcome.details, 'invalid JSON');
   });
