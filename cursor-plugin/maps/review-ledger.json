@@ -17,7 +17,9 @@
     {"id":"H5C-F1","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
     {"id":"H5C-S1","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","verdict":"clean"},
     {"id":"H5C-F2","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":2,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
-    {"id":"H5C-S2","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","verdict":"findings"}
+    {"id":"H5C-S2","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","verdict":"findings"},
+    {"id":"H5C-F3","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":3,"reviewer":"grok-4.7 xhigh","verdict":"clean"},
+    {"id":"H5C-S3","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":3,"reviewer":"gemini-4-neon high","verdict":"clean"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
