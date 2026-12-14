@@ -149,29 +149,60 @@ function validateLedger(doc) {
   return errors;
 }
 
+function isLedgerRecord(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function ledgerReviews(doc) {
+  if (!isLedgerRecord(doc)) return [];
+  return Array.isArray(doc.reviews) ? doc.reviews : [];
+}
+
+function ledgerEntries(doc) {
+  if (!isLedgerRecord(doc)) return [];
+  return Array.isArray(doc.entries) ? doc.entries : [];
+}
+
+function emptySummarize() {
+  return {
+    entryTotal: 0,
+    byClass: Object.fromEntries([...CLASSES].map(c => [c, 0])),
+    byPhase: Object.create(null),
+    byStatus: Object.fromEntries([...STATUSES].map(s => [s, 0])),
+    reviewTotal: 0,
+    reviewClean: 0,
+    findingsPerReview: [],
+  };
+}
+
 function summarize(doc) {
+  if (!isLedgerRecord(doc)) return emptySummarize();
+
   const byClass = Object.fromEntries([...CLASSES].map(c => [c, 0]));
   const byPhase = Object.create(null);
   const byStatus = Object.fromEntries([...STATUSES].map(s => [s, 0]));
   let reviewTotal = 0;
   let reviewClean = 0;
 
-  for (const r of doc.reviews || []) {
+  for (const r of ledgerReviews(doc)) {
+    if (!isLedgerRecord(r)) continue;
     reviewTotal += 1;
     if (r.verdict === 'clean') reviewClean += 1;
   }
 
   const findingsPerReview = Object.create(null);
-  for (const e of doc.entries || []) {
-    if (byClass[e.class] !== undefined) byClass[e.class] += 1;
+  let entryTotal = 0;
+  for (const e of ledgerEntries(doc)) {
+    if (!isLedgerRecord(e)) continue;
+    entryTotal += 1;
+    if (CLASSES.has(e.class)) byClass[e.class] += 1;
     byPhase[e.phase] = (byPhase[e.phase] || 0) + 1;
-    if (byStatus[e.status] !== undefined) byStatus[e.status] += 1;
+    if (STATUSES.has(e.status)) byStatus[e.status] += 1;
     const rk = reviewKey(e);
     findingsPerReview[rk] = (findingsPerReview[rk] || 0) + 1;
   }
 
   const findingsCounts = Object.values(findingsPerReview);
-  const entryTotal = (doc.entries || []).length;
 
   return {
     entryTotal,

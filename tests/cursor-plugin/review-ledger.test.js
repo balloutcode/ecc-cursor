@@ -475,6 +475,93 @@ function runTests() {
     assert.deepStrictEqual(s.findingsPerReview, [1]);
   });
 
+  const emptySummaryShape = () => ({
+    entryTotal: 0,
+    byClass: {
+      bug: 0,
+      'false-positive': 0,
+      miss: 0,
+      'wrong-fact': 0,
+      'branch-rule': 0,
+    },
+    byPhase: Object.create(null),
+    byStatus: { open: 0, closed: 0, rejected: 0 },
+    reviewTotal: 0,
+    reviewClean: 0,
+    findingsPerReview: [],
+  });
+
+  check('summarize treats array root as empty ledger without throwing', () => {
+    const s = summarize([]);
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize treats null root as empty ledger without throwing', () => {
+    const s = summarize(null);
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize skips null review elements without throwing', () => {
+    const s = summarize({ reviews: [null], entries: [] });
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize skips null entry elements without throwing', () => {
+    const s = summarize({ reviews: [], entries: [null] });
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize treats primitive root as empty ledger without throwing', () => {
+    for (const v of [undefined, true, 'str']) {
+      const s = summarize(v);
+      assert.deepStrictEqual(s, emptySummaryShape(), String(v));
+    }
+  });
+
+  check('summarize treats non-array reviews and entries as empty without throwing', () => {
+    const s = summarize({ reviews: {}, entries: 'x' });
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize ignores nested arrays in reviews without throwing', () => {
+    const s = summarize({ reviews: [[]], entries: [] });
+    assert.deepStrictEqual(s, emptySummaryShape());
+  });
+
+  check('summarize handles null-prototype doc and hostile entry fields', () => {
+    const doc = Object.create(null);
+    doc.reviews = [{
+      id: 'R1',
+      branch: 'b',
+      phase: 'harness',
+      stage: 'review',
+      round: 1,
+      reviewer: 'grok-4.7 high',
+      verdict: { toString() { return 'clean'; } },
+    }];
+    doc.entries = [{
+      id: 'E1',
+      branch: 'b',
+      phase: 'harness',
+      stage: 'review',
+      round: 1,
+      reviewer: 'grok-4.7 high',
+      class: 'constructor',
+      severity: 'low',
+      status: 'closed',
+      closedBy: 'a'.repeat(40),
+      text: 'hostile keys only in summarize',
+    }];
+    const s = summarize(doc);
+    assert.strictEqual(s.entryTotal, 1);
+    assert.strictEqual(s.reviewTotal, 1);
+    assert.strictEqual(s.reviewClean, 0);
+    assert.strictEqual(s.byClass.bug, 0);
+    assert.strictEqual(Object.hasOwn(s.byClass, 'constructor'), false);
+    assert.strictEqual(Object.hasOwn(s.byClass, '__proto__'), false);
+    assert.deepStrictEqual(s.findingsPerReview, [1]);
+  });
+
   check('repo review-ledger.json validates with expected counters', () => {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
@@ -581,7 +668,23 @@ function runTests() {
     withRepoRoot(dir => {
       const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(/ENOENT/.test(outcome.details), outcome.details);
+      assert.ok(outcome.details.startsWith('ENOENT:'), outcome.details);
+      assert.ok(!outcome.details.startsWith('Error: '), outcome.details);
+      assert.ok(!outcome.details.includes('\n'), outcome.details);
+    });
+  });
+
+  check('phase check returns ok false when ledger path is a directory', () => {
+    withRepoRoot(dir => {
+      const maps = path.join(dir, 'cursor-plugin', 'maps');
+      fs.mkdirSync(maps, { recursive: true });
+      fs.mkdirSync(path.join(maps, 'review-ledger.json'));
+      const outcome = ledgerPhaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.startsWith('EISDIR:'), outcome.details);
+      assert.ok(!outcome.details.startsWith('Error: '), outcome.details);
+      assert.ok(!outcome.details.includes('\n'), outcome.details);
+      assert.notStrictEqual(outcome.details, 'invalid JSON');
     });
   });
 
