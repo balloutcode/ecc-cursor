@@ -129,8 +129,10 @@ widen).
 
 **Orphan `/tmp` cleanup:** at the start of `bundle-diff` CLI and `verify.js`,
 remove `/tmp/ecc-bundle-head-<pid>-*` and `/tmp/ecc-bundle-base-<pid>-*` when
-`process.kill(pid, 0)` is `ESRCH` (live pids are untouched); base paths use
-`git worktree remove --force` when needed, then `git worktree prune`.
+`process.kill(pid, 0)` is `ESRCH` (live pids are untouched); symlinks under those
+names are unlinked only (no `git worktree remove` on the target); base paths use
+`git worktree remove -f -f` when needed, then orphan registrations under the same
+`/tmp/ecc-bundle-*` pattern with dead pids, then `git worktree prune`.
 
 **Temp files, caches, snapshots:** base cache keys use the **full** git sha;
 `manifest.json` records sha, file count, entries hash, and `report.json` hash;
@@ -250,10 +252,16 @@ writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
   `ECC-NATIVE-S1`).
 - `.claude/settings.json` — `PostToolUse` hook →
   `scripts/cursor-plugin/dev-hooks/post-tool.js`.
-- `.cursor/environment.json` — Cloud Agent `install` script (see
+- `.cursor/environment.json` — Cloud Agent `install` script (`npm ci --ignore-scripts`,
+  then restore `yarn.lock` and `scripts/memory-mcp.mjs` even on failure; see
   https://cursor.com/docs/cloud-agent/setup and
   https://www.cursor.com/schemas/environment.schema.json); not copied into the
   plugin bundle.
+
+Builds use the configuration from the environment's default branch
+(https://cursor.com/docs/cloud-agent/configuration-in-code); committed
+`.cursor/environment.json` changes apply after merge to the default branch and
+a new Build.
 
 Cloud agents load project `.cursor/rules/*.mdc` and `.cursor/skills/*` from
 **main at session start**; these surfaces take effect after merge to `main`.

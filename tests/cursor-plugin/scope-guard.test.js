@@ -96,10 +96,33 @@ function runTests() {
       '.cursor/rules/ecc-cursor-dev-facts.mdc',
       '.cursor/skills/ecc-cursor-dev-loop/SKILL.md',
       '.claude/settings.json',
+      '.cursor/environment.json',
     ];
     for (const p of devPaths) {
       assert.strictEqual(classifyPath(p, scope), 'allowed', p);
       assert.strictEqual(classifyGitPath(p, scope), 'allowed', p);
+    }
+  });
+
+  check('.cursor/environment.json allowed; .cursor/other.json out of scope', () => {
+    assert.strictEqual(classifyPath('.cursor/environment.json', scope), 'allowed');
+    assert.strictEqual(classifyPath('.cursor/other.json', scope), 'out_of_scope');
+  });
+
+  check('each devHarnessPaths entry appears in always rule and UPSTREAM.md', () => {
+    const raw = JSON.parse(fs.readFileSync(SCOPE_PATH, 'utf8'));
+    const devPaths = raw.core.devHarnessPaths;
+    const always = fs.readFileSync(
+      path.join(REPO_ROOT, '.cursor', 'rules', 'ecc-cursor-dev-always.mdc'),
+      'utf8'
+    );
+    const upstream = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'UPSTREAM.md'),
+      'utf8'
+    );
+    for (const p of devPaths) {
+      assert.ok(always.includes(p), `missing in always rule: ${p}`);
+      assert.ok(upstream.includes(p), `missing in UPSTREAM.md: ${p}`);
     }
   });
 
@@ -111,6 +134,7 @@ function runTests() {
       '.cursor/skills/ecc-cursor-dev-loop/other.md',
       '.claude/other.json',
       '.cursor/hooks.json',
+      '.cursor/other.json',
     ];
     for (const p of blocked) {
       assert.strictEqual(classifyPath(p, scope), 'out_of_scope', p);

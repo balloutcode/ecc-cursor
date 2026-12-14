@@ -46,6 +46,7 @@ const {
   loadPhaseProfile,
   PhaseLoadError,
 } = require('../../scripts/lib/cursor-plugin/verify');
+const { runGit: runGitDefault } = require('../../scripts/lib/cursor-plugin/git-paths');
 
 function test(name, fn) {
   try {
@@ -98,6 +99,37 @@ function withStderr(fn) {
 
 function headSnapDirs() {
   return fs.readdirSync('/tmp').filter(n => n.startsWith('ecc-bundle-head-'));
+}
+
+function gitIn(repo, args) {
+  const r = runGitDefault(args, repo);
+  if (r.status !== 0) {
+    throw new Error(`git ${args.join(' ')}: ${(r.stderr || r.stdout || '').trim()}`);
+  }
+  return (r.stdout || '').trim();
+}
+
+function initTestRepo(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'README'), 'init\n');
+  gitIn(dir, ['init', '-b', 'main']);
+  gitIn(dir, ['add', 'README']);
+  gitIn(dir, ['commit', '-m', 'init']);
+}
+
+function findWorktreeLockedFile(repoRoot, wtPath) {
+  const gitDir = path.join(repoRoot, '.git');
+  const ids = fs.readdirSync(path.join(gitDir, 'worktrees'));
+  const wtGit = path.join(wtPath, '.git');
+  for (const id of ids) {
+    const admin = path.join(gitDir, 'worktrees', id);
+    const gitdirFile = path.join(admin, 'gitdir');
+    if (!fs.existsSync(gitdirFile)) continue;
+    if (fs.readFileSync(gitdirFile, 'utf8').trim() === wtGit) {
+      return path.join(admin, 'locked');
+    }
+  }
+  return null;
 }
 
 function writeFile(dir, rel, body) {
@@ -649,6 +681,90 @@ async function runTests() {
     assert.strictEqual(res.ok, false);
     assert.ok(res.error.includes('build failed'), res.error);
     assert.ok(!res.error.includes('    at '), res.error);
+  });
+
+  check('pruneOrphanBundleTempDirs unlinks base symlink without removing live worktree', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: symlink base temp (Windows)');
+      return;
+    }
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const repo = path.join(tmpRoot, 'repo');
+      initTestRepo(repo);
+      const liveWt = path.join(tmpRoot, 'live-wt');
+      gitIn(repo, ['worktree', 'add', liveWt]);
+      const evil = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-evil`);
+      fs.symlinkSync(liveWt, evil, 'dir');
+      const runGit = args => runGitDefault(args, repo);
+      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: repo, runGit });
+      assert.ok(fs.existsSync(liveWt), 'live worktree dir');
+      assert.ok(gitIn(repo, ['worktree', 'list']).includes(liveWt));
+      assert.ok(!fs.existsSync(evil));
+      gitIn(repo, ['worktree', 'remove', '-f', liveWt]);
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs unlinks head symlink without deleting target', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: symlink head temp (Windows)');
+      return;
+    }
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const target = path.join(tmpRoot, 'head-target');
+      fs.mkdirSync(target);
+      fs.writeFileSync(path.join(target, 'keep.txt'), 'x');
+      const link = path.join(tmpRoot, `ecc-bundle-head-${deadPid}-link`);
+      fs.symlinkSync(target, link, 'dir');
+      const repo = path.join(tmpRoot, 'repo');
+      initTestRepo(repo);
+      pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: repo,
+        runGit: args => runGitDefault(args, repo),
+      });
+      assert.ok(fs.existsSync(path.join(target, 'keep.txt')));
+      assert.ok(!fs.existsSync(link));
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs removes initializing-locked worktree when dir is gone', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const repo = path.join(tmpRoot, 'repo');
+      initTestRepo(repo);
+      const wtPath = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-stale`);
+      gitIn(repo, ['worktree', 'add', wtPath]);
+      const locked = findWorktreeLockedFile(repo, wtPath);
+      assert.ok(locked, 'worktree admin locked file');
+      fs.writeFileSync(locked, 'initializing\n');
+      fs.rmSync(wtPath, { recursive: true, force: true });
+      const runGit = args => runGitDefault(args, repo);
+      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: repo, runGit });
+      const list = gitIn(repo, ['worktree', 'list']);
+      assert.ok(!list.includes(wtPath), list);
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs keeps live-pid base worktree on disk and in git worktree list', () => {
+    withTempDir(tmpRoot => {
+      const repo = path.join(tmpRoot, 'repo');
+      initTestRepo(repo);
+      const deadPid = 2147483646;
+      const deadWt = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-gone`);
+      const liveWt = path.join(tmpRoot, `ecc-bundle-base-${process.pid}-keep`);
+      gitIn(repo, ['worktree', 'add', deadWt]);
+      gitIn(repo, ['worktree', 'add', liveWt]);
+      fs.rmSync(deadWt, { recursive: true, force: true });
+      const runGit = args => runGitDefault(args, repo);
+      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: repo, runGit });
+      const list = gitIn(repo, ['worktree', 'list']);
+      assert.ok(!list.includes(deadWt), list);
+      assert.ok(fs.existsSync(liveWt));
+      assert.ok(list.includes(liveWt), list);
+      gitIn(repo, ['worktree', 'remove', '-f', liveWt]);
+    });
   });
 
   check('pruneOrphanBundleTempDirs removes dead pid only', () => {

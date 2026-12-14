@@ -427,6 +427,27 @@ function isProcessAlive(pid) {
  * Remove /tmp/ecc-bundle-head|base-<pid>-* dirs whose owning pid is dead.
  * Live pids are left untouched. Locked base worktrees use force remove + prune.
  */
+function orphanBundleWorktreePathRe(tmpRoot) {
+  const root = tmpRoot || '/tmp';
+  const esc = root.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
+  return new RegExp(`^${esc}/ecc-bundle-(head|base)-(\\d+)-`);
+}
+
+function pruneOrphanBundleWorktreeRegistrations(runGit, repoRoot, tmpRoot) {
+  const list = runGit(['worktree', 'list', '--porcelain'], repoRoot);
+  if (list.status !== 0) return;
+  const pathRe = orphanBundleWorktreePathRe(tmpRoot);
+  for (const line of (list.stdout || '').split(/\r?\n/)) {
+    if (!line.startsWith('worktree ')) continue;
+    const wtPath = line.slice('worktree '.length);
+    const m = wtPath.match(pathRe);
+    if (!m) continue;
+    const pid = Number(m[2]);
+    if (!Number.isFinite(pid) || isProcessAlive(pid)) continue;
+    forceRemoveWorktree(runGit, repoRoot, wtPath);
+  }
+}
+
 function pruneOrphanBundleTempDirs(options = {}) {
   const tmpRoot = options.tmpRoot || '/tmp';
   const repoRoot = options.repoRoot || REPO_ROOT;
@@ -445,12 +466,37 @@ function pruneOrphanBundleTempDirs(options = {}) {
     if (!Number.isFinite(pid) || isProcessAlive(pid)) continue;
     const full = path.join(tmpRoot, name);
     if (m[1] === 'base') {
-      forceRemoveWorktree(runGit, repoRoot, full);
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch (_) {
+        st = null;
+      }
+      if (st && st.isSymbolicLink()) {
+        fs.unlinkSync(full);
+      } else if (st && !st.isDirectory()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else {
+        forceRemoveWorktree(runGit, repoRoot, full);
+      }
     } else {
-      rmDirQuiet(full);
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch (_) {
+        st = null;
+      }
+      if (st && st.isSymbolicLink()) {
+        fs.unlinkSync(full);
+      } else if (st && !st.isDirectory()) {
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
+      } else {
+        rmDirQuiet(full);
+      }
     }
     removed.push(full);
   }
+  pruneOrphanBundleWorktreeRegistrations(runGit, repoRoot, tmpRoot);
   runGit(['worktree', 'prune'], repoRoot);
   return removed;
 }
@@ -541,12 +587,31 @@ function linkHostNodeModules(wtDir, repoRoot) {
 }
 
 function forceRemoveWorktree(runGit, repoRoot, wtDir) {
+  let st;
+  try {
+    st = fs.lstatSync(wtDir);
+  } catch (_) {
+    st = null;
+  }
+  if (st && st.isSymbolicLink()) {
+    fs.unlinkSync(wtDir);
+    runGit(['worktree', 'prune'], repoRoot);
+    return;
+  }
+  if (st && !st.isDirectory()) {
+    try { fs.unlinkSync(wtDir); } catch (_) { /* ignore */ }
+    runGit(['worktree', 'prune'], repoRoot);
+    return;
+  }
   runGit(['worktree', 'prune'], repoRoot);
-  const rm = runGit(['worktree', 'remove', '--force', wtDir], repoRoot);
+  const rm = runGit(['worktree', 'remove', '-f', '-f', wtDir], repoRoot);
   if (rm.status !== 0) {
-    try {
-      fs.rmSync(wtDir, { recursive: true, force: true });
-    } catch (_) { /* ignore */ }
+    if (st && st.isDirectory()) {
+      try {
+        fs.rmSync(wtDir, { recursive: true, force: true });
+      } catch (_) { /* ignore */ }
+    }
+    runGit(['worktree', 'remove', '-f', '-f', wtDir], repoRoot);
     runGit(['worktree', 'prune'], repoRoot);
   }
 }
