@@ -318,7 +318,8 @@ separate runs (distinct `stage` / `reviewer` / `round`), record one **entry per 
 Quality metric: findings per review run (by class / phase / round), printed by
 the CLI and harness verify step; `findings-per-review` counts only review keys
 that have entries (clean rounds are omitted), so the list is not index-aligned
-with `reviews[]`.
+with `reviews[]`. The order of values in `findings-per-review` follows the
+first-seen review key in `entries[]`, not the order of `reviews[]`.
 
 ## Scope profiles
 

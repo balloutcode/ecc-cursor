@@ -237,7 +237,131 @@ function runTests() {
     assert.strictEqual(broken.rules.size, 0, `broken rule refs: ${[...broken.rules.keys()].join(', ')}`);
   });
 
-  // 10. determinism
+  // 10. parseGlobsField (phase 5.1 — parser only; emit still uses parsePathsList)
+  const expectedTriple = ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx'];
+  const blockFm = [
+    'description: x',
+    'globs:',
+    '  - "**/*.ts"',
+    "  - '**/*.tsx'",
+    '  - **/*.js',
+    '  - "**/*.jsx"',
+    'alwaysApply: false',
+  ].join('\n');
+  const flowFm = `description: x\nglobs: ["**/*.ts", '**/*.tsx', **/*.js, "**/*.jsx"]\nalwaysApply: false`;
+  const csvFm = 'description: x\nglobs: "**/*.ts", **/*.tsx, **/*.js, **/*.jsx\nalwaysApply: false';
+
+  t('parseGlobsField: block, flow, and comma forms yield the same list', () => {
+    assert.deepStrictEqual(R.parseGlobsField(blockFm), expectedTriple);
+    assert.deepStrictEqual(R.parseGlobsField(flowFm), expectedTriple);
+    assert.deepStrictEqual(R.parseGlobsField(csvFm), expectedTriple);
+  });
+
+  t('parseGlobsField: custom key paths', () => {
+    const fm = 'paths:\n  - a\n  - b';
+    assert.deepStrictEqual(R.parseGlobsField(fm, 'paths'), ['a', 'b']);
+  });
+
+  t('parseGlobsField: absent key returns null', () => {
+    assert.strictEqual(R.parseGlobsField(null), null);
+    assert.strictEqual(R.parseGlobsField(''), null);
+    assert.strictEqual(R.parseGlobsField('description: only'), null);
+    assert.strictEqual(R.parseGlobsField('globsX: a'), null);
+    assert.strictEqual(R.parseGlobsField('meta:\n  globs: a'), null);
+  });
+
+  t('parseGlobsField: YAML block stops before next top-level field', () => {
+    const fm = ['globs:', '  - a', 'alwaysApply: false', 'description: tail'].join('\n');
+    assert.deepStrictEqual(R.parseGlobsField(fm), ['a']);
+    const sibling = ['globs:', '  - a', 'foo: bar', '  - b'].join('\n');
+    assert.deepStrictEqual(R.parseGlobsField(sibling), ['a']);
+  });
+
+  t('parseGlobsField: error cases mention the key name', () => {
+    const expectKey = (fm, key, re) => {
+      assert.throws(() => R.parseGlobsField(fm, key), err => {
+        assert.ok(err instanceof Error);
+        assert.ok(re.test(err.message), err.message);
+        assert.ok(err.message.includes(key), err.message);
+        return true;
+      });
+    };
+    expectKey('globs:\nalwaysApply: false', 'globs', /empty value/);
+    expectKey('globs: ""', 'globs', /empty value/);
+    expectKey('globs: []', 'globs', /empty flow array/);
+    expectKey('globs:\n  - ""', 'globs', /empty block list element/);
+    expectKey('globs: a,,b', 'globs', /empty comma-separated/);
+    expectKey('globs: ["a", ""]', 'globs', /empty flow array element/);
+    expectKey('globs: [1, "a"]', 'globs', /must be strings/);
+    expectKey('globs: [true]', 'globs', /must be strings/);
+    expectKey('globs: [', 'globs', /unclosed flow array/);
+    expectKey('globs: ["a", "b"', 'globs', /unclosed flow array/);
+  });
+
+  t('parseGlobsField: CRLF and brace commas in csv globs', () => {
+    const crlf = 'globs: a, b\r\nalwaysApply: false';
+    assert.deepStrictEqual(R.parseGlobsField(crlf), ['a', 'b']);
+    const brace = 'globs: **/*.{ts,tsx}, **/*.js';
+    assert.deepStrictEqual(R.parseGlobsField(brace), ['**/*.{ts,tsx}', '**/*.js']);
+  });
+
+  t('parseGlobsField: inline comment and tab-indented block', () => {
+    const comment = 'globs: a, b # trailing';
+    assert.deepStrictEqual(R.parseGlobsField(comment), ['a', 'b']);
+    const tabBlock = 'globs:\n\t- x\n\t- y';
+    assert.deepStrictEqual(R.parseGlobsField(tabBlock), ['x', 'y']);
+  });
+
+  t('parseGlobsField: proof old parsePathsList misses flow globs', () => {
+    const fm = 'globs: ["**/*.ts", "**/*.tsx"]';
+    assert.deepStrictEqual(
+      R.parsePathsList(fm.replace(/^globs:/m, 'paths:')),
+      []
+    );
+    assert.deepStrictEqual(R.parseGlobsField(fm), ['**/*.ts', '**/*.tsx']);
+  });
+
+  t('parseGlobsField: all 91 built rules with globs parse non-empty', () => {
+    const dir = path.join(OUT_ROOT, 'rules');
+    let count = 0;
+    for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.mdc')).sort()) {
+      const fm = T.splitFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8')).frontmatter;
+      if (!/^globs:/m.test(fm)) continue;
+      const globs = R.parseGlobsField(fm);
+      assert.ok(Array.isArray(globs) && globs.length > 0, `${f}: empty globs parse`);
+      for (const g of globs) assert.strictEqual(typeof g, 'string', `${f}: non-string glob`);
+      count += 1;
+    }
+    assert.strictEqual(count, 91);
+  });
+
+  t('parseGlobsField: every native .cursor/rules file with globs parses non-empty', () => {
+    const native = R.listNativeRules(REPO_ROOT);
+    for (const [name, absPath] of native) {
+      const fm = T.splitFrontmatter(fs.readFileSync(absPath, 'utf8')).frontmatter;
+      if (!/^globs:/m.test(fm)) continue;
+      const globs = R.parseGlobsField(fm);
+      assert.ok(globs && globs.length > 0, `native ${name}`);
+    }
+  });
+
+  t('parseGlobsField: body globs line is ignored when parsing frontmatter only', () => {
+    const fmOnly = 'globs: ["**/*.ts"]\nalwaysApply: false';
+    const body = '\n\n# Note\nglobs: ["should-not-parse"]\n';
+    assert.deepStrictEqual(R.parseGlobsField(fmOnly), ['**/*.ts']);
+    assert.strictEqual(R.parseGlobsField(T.splitFrontmatter(`---\n${fmOnly}\n---${body}`).frontmatter).length, 1);
+  });
+
+  t('parseGlobsField: large flow array (10k) completes', () => {
+  const inner = Array.from({ length: 10000 }, (_, i) => `"g${i}"`).join(', ');
+    const fm = `globs: [${inner}]`;
+    const start = Date.now();
+    const out = R.parseGlobsField(fm);
+    assert.strictEqual(out.length, 10000);
+    assert.ok(Date.now() - start < 5000, 'parse took too long');
+  });
+
+  // 11. determinism
   t('two builds are byte-identical (phase 2)', () => {
     const before = hashTree(OUT_ROOT);
     const r = runNode([path.join('scripts', 'cursor-plugin', 'build.js')]);

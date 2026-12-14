@@ -657,8 +657,8 @@ function runTests() {
     assert.strictEqual(s.byClass['branch-rule'], 0);
     assert.strictEqual(s.byPhase.harness, 24);
     assert.strictEqual(s.byStatus.closed, 24);
-    assert.strictEqual(s.reviewTotal, 16);
-    assert.strictEqual(s.reviewClean, 6);
+    assert.strictEqual(s.reviewTotal, 18);
+    assert.strictEqual(s.reviewClean, 8);
     assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1]);
   });
 
@@ -676,13 +676,65 @@ function runTests() {
     assert.ok(text.includes('do not merge them into a single entry'));
     assert.ok(text.includes('H5B-007'));
     assert.ok(text.includes('H5B-008'));
+    assert.ok(text.includes('first-seen review key in `entries[]`'));
+  });
+
+  check('phase check loadLedger throw with multiline message uses first line only', () => {
+    const script = `
+      const path = require('path');
+      const repoRoot = process.argv[1];
+      const ledgerPath = path.join(repoRoot, 'scripts/lib/cursor-plugin/review-ledger.js');
+      const phasePath = path.join(repoRoot, 'scripts/lib/cursor-plugin/phase-checks/review-ledger.js');
+      const ledger = require(ledgerPath);
+      ledger.loadLedger = () => {
+        throw new Error('first-line-only\\nSECRET-FRAGMENT');
+      };
+      const phase = require(phasePath);
+      process.stdout.write(JSON.stringify(phase.run({ repoRoot })));
+    `;
+    const r = spawnSync(process.execPath, ['-e', script, REPO_ROOT], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.strictEqual(r.status, 0, r.stderr || r.stdout);
+    const outcome = JSON.parse(r.stdout);
+    assert.strictEqual(outcome.ok, false);
+    assert.strictEqual(outcome.details, 'first-line-only');
+    assert.ok(!outcome.details.includes('SECRET'), outcome.details);
+  });
+
+  check('phase check loadLedger throw without message uses || err branch', () => {
+    const script = `
+      const path = require('path');
+      const repoRoot = process.argv[1];
+      const ledgerPath = path.join(repoRoot, 'scripts/lib/cursor-plugin/review-ledger.js');
+      const phasePath = path.join(repoRoot, 'scripts/lib/cursor-plugin/phase-checks/review-ledger.js');
+      const ledger = require(ledgerPath);
+      ledger.loadLedger = () => {
+        const err = new Error();
+        err.message = '';
+        throw err;
+      };
+      const phase = require(phasePath);
+      process.stdout.write(JSON.stringify(phase.run({ repoRoot })));
+    `;
+    const r = spawnSync(process.execPath, ['-e', script, REPO_ROOT], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.strictEqual(r.status, 0, r.stderr || r.stdout);
+    const outcome = JSON.parse(r.stdout);
+    assert.strictEqual(outcome.ok, false);
+    assert.ok(outcome.details.length > 0);
+    assert.ok(!outcome.details.includes('SECRET'), outcome.details);
+    assert.notStrictEqual(outcome.details, 'invalid JSON');
   });
 
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
     assert.ok(outcome.details.includes('entries=24'));
-    assert.ok(outcome.details.includes('reviews=16 clean=6'));
+    assert.ok(outcome.details.includes('reviews=18 clean=8'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -797,7 +849,7 @@ function runTests() {
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
     assert.ok(r.stdout.includes('entries=24'));
-    assert.ok(r.stdout.includes('reviews=16 clean=6'));
+    assert.ok(r.stdout.includes('reviews=18 clean=8'));
   });
 
   check('CLI prints unknown option and exits 1', () => {

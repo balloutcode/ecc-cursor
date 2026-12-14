@@ -43,6 +43,200 @@ function listRuleNamespaces(repoRoot) {
     .sort();
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function globsFieldError(key, detail) {
+  throw new Error(`${key}: ${detail}`);
+}
+
+/** Strip trailing ` # comment` outside quotes. */
+function stripInlineComment(value) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value[i];
+    if (c === '"' && !inSingle && value[i - 1] !== '\\') inDouble = !inDouble;
+    else if (c === "'" && !inDouble && value[i - 1] !== '\\') inSingle = !inSingle;
+    else if (c === '#' && !inSingle && !inDouble) {
+      return value.slice(0, i).trimEnd();
+    }
+  }
+  return value;
+}
+
+function readQuotedScalar(src, quote, key) {
+  let out = '';
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (c === '\\' && quote === '"' && i + 1 < src.length) {
+      out += src[i + 1];
+      i += 1;
+      continue;
+    }
+    if (c === quote) return { value: out, rest: src.slice(i + 1) };
+    out += c;
+  }
+  globsFieldError(key, 'unclosed quoted scalar');
+}
+
+function unwrapYamlScalar(raw, key) {
+  const s = raw.trim();
+  if (s === '""' || s === "''") return '';
+  if (s.startsWith('"')) {
+    const { value } = readQuotedScalar(s.slice(1), '"', key);
+    return value;
+  }
+  if (s.startsWith("'")) {
+    const { value } = readQuotedScalar(s.slice(1), "'", key);
+    return value;
+  }
+  return s;
+}
+
+function splitCommaGlobs(scalar, key) {
+  const parts = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < scalar.length; i += 1) {
+    const c = scalar[i];
+    if (c === '{') depth += 1;
+    else if (c === '}') depth -= 1;
+    else if (c === ',' && depth === 0) {
+      parts.push(buf);
+      buf = '';
+      continue;
+    }
+    buf += c;
+  }
+  parts.push(buf);
+  return parts.map(p => p.trim());
+}
+
+function readFlowElement(src, start, key) {
+  let i = start;
+  while (i < src.length && /\s/.test(src[i])) i += 1;
+  if (i >= src.length) globsFieldError(key, 'unclosed flow array');
+  const c = src[i];
+  if (c === '"' || c === "'") {
+    const inner = src.slice(i + 1);
+    const { value, rest } = readQuotedScalar(inner, c, key);
+    if (value === '') globsFieldError(key, 'empty flow array element');
+    return { value, next: i + 1 + (inner.length - rest.length) };
+  }
+  if (c === ']' || c === ',') globsFieldError(key, 'empty flow array element');
+  if (c === '[' || c === '{' || c === '}' || /[0-9]/.test(c)) {
+    globsFieldError(key, 'flow array elements must be strings');
+  }
+  if (/^(?:true|false|null)\b/.test(src.slice(i))) {
+    globsFieldError(key, 'flow array elements must be strings');
+  }
+  let buf = '';
+  while (i < src.length && src[i] !== ',' && src[i] !== ']') {
+    buf += src[i];
+    i += 1;
+  }
+  const value = buf.trim();
+  if (!value) globsFieldError(key, 'empty flow array element');
+  return { value, next: i };
+}
+
+function parseFlowArray(src, key) {
+  const s = src.trim();
+  if (!s.startsWith('[')) globsFieldError(key, 'expected flow array');
+  let i = 1;
+  const items = [];
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i += 1;
+    if (s[i] === ']') {
+      if (items.length === 0) globsFieldError(key, 'empty flow array');
+      i += 1;
+      while (i < s.length && /\s/.test(s[i])) i += 1;
+      if (i !== s.length) globsFieldError(key, 'trailing content after flow array');
+      return items;
+    }
+    const { value, next } = readFlowElement(s, i, key);
+    items.push(value);
+    i = next;
+    while (i < s.length && /\s/.test(s[i])) i += 1;
+    if (s[i] === ']') {
+      i += 1;
+      while (i < s.length && /\s/.test(s[i])) i += 1;
+      if (i !== s.length) globsFieldError(key, 'trailing content after flow array');
+      return items;
+    }
+    if (s[i] !== ',') globsFieldError(key, 'unclosed flow array');
+    i += 1;
+  }
+  globsFieldError(key, 'unclosed flow array');
+}
+
+/**
+ * Parse a top-level `globs` or `paths` field from YAML-like rule frontmatter.
+ * Supports YAML block lists, one-line flow arrays, and comma-separated scalars.
+ *
+ * @returns {string[]|null} `null` when the key is absent
+ */
+function parseGlobsField(frontmatter, key = 'globs') {
+  if (frontmatter == null || frontmatter === '') return null;
+  const lines = frontmatter.replace(/\r\n/g, '\n').split('\n');
+  let keyIdx = -1;
+  let afterColon = '';
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const m = line.match(new RegExp(`^${escapeRegExp(key)}:(.*)$`));
+    if (m) {
+      keyIdx = i;
+      afterColon = m[1];
+      break;
+    }
+  }
+  if (keyIdx === -1) return null;
+
+  let rest = stripInlineComment(afterColon.trim());
+
+  if (rest === '') {
+    const items = [];
+    for (let j = keyIdx + 1; j < lines.length; j += 1) {
+      const line = lines[j];
+      const item = line.match(/^\s+-\s+(.+?)\s*$/);
+      if (!item) {
+        if (/^\s+/.test(line) && line.trim() !== '') {
+          globsFieldError(key, 'invalid block list entry');
+        }
+        break;
+      }
+      const raw = stripInlineComment(item[1].trim());
+      const value = unwrapYamlScalar(raw, key);
+      if (value === '') globsFieldError(key, 'empty block list element');
+      items.push(value);
+    }
+    if (items.length === 0) globsFieldError(key, 'empty value');
+    return items;
+  }
+
+  if (rest.startsWith('[')) {
+    return parseFlowArray(rest, key);
+  }
+
+  const trimmed = rest.trim();
+  let scalar = trimmed;
+  const fullyDouble = trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2;
+  const fullySingle = trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2;
+  if (fullyDouble || fullySingle) {
+    scalar = unwrapYamlScalar(trimmed, key);
+    if (scalar === '') globsFieldError(key, 'empty value');
+    return splitCommaGlobs(scalar, key);
+  }
+  const parts = splitCommaGlobs(trimmed, key);
+  return parts.map(part => {
+    const value = unwrapYamlScalar(part, key);
+    if (value === '') globsFieldError(key, 'empty comma-separated element');
+    return value;
+  });
+}
+
 /** Parse a `paths:` YAML list out of Claude-style rule frontmatter. */
 function parsePathsList(frontmatter) {
   if (!frontmatter) return [];
@@ -236,6 +430,7 @@ function buildContextSkill(id, content) {
 module.exports = {
   listNativeRules,
   listRuleNamespaces,
+  parseGlobsField,
   parsePathsList,
   extractH1,
   transformRuleBody,
