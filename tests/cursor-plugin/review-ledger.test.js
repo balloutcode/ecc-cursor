@@ -466,13 +466,23 @@ function runTests() {
     assert.deepStrictEqual(s.findingsPerReview, [1]);
   });
 
-  check('summarize counts __proto__ phase on a null-prototype map', () => {
-    const doc = minimalValid();
-    doc.entries[0].phase = '__proto__';
-    const s = summarize(doc);
-    assert.strictEqual(s.byPhase['__proto__'], 1);
-    assert.strictEqual(Object.getPrototypeOf(s.byPhase), null);
-    assert.deepStrictEqual(s.findingsPerReview, [1]);
+  check('summarize counts hostile phases on a null-prototype map', () => {
+    const protoBefore = Object.getPrototypeOf({});
+    for (const phase of ['__proto__', 'constructor']) {
+      const doc = minimalValid();
+      doc.entries[0].phase = phase;
+      doc.entries.push({ ...doc.entries[0], id: 'E2' });
+      const s = summarize(doc);
+      assert.strictEqual(s.byPhase[phase], 2, phase);
+      assert.strictEqual(typeof s.byPhase[phase], 'number', phase);
+      assert.strictEqual(Object.hasOwn(s.byPhase, phase), true, phase);
+      assert.strictEqual(Object.getPrototypeOf(s.byPhase), null, phase);
+      assert.deepStrictEqual(Object.keys(s.byPhase), [phase], phase);
+      assert.deepStrictEqual(s.findingsPerReview, [2], phase);
+      assert.strictEqual(s.entryTotal, 2, phase);
+    }
+    assert.strictEqual(Object.getPrototypeOf({}), protoBefore);
+    assert.strictEqual({}.constructor, Object);
   });
 
   const emptySummaryShape = () => ({
@@ -494,6 +504,17 @@ function runTests() {
   check('summarize treats array root as empty ledger without throwing', () => {
     const s = summarize([]);
     assert.deepStrictEqual(s, emptySummaryShape());
+    const withFields = [];
+    withFields.reviews = [{ verdict: 'clean' }];
+    withFields.entries = [{ class: 'bug', status: 'closed', phase: 'harness' }];
+    assert.deepStrictEqual(summarize(withFields), emptySummaryShape());
+  });
+
+  check('summarize treats a function root with own fields as empty', () => {
+    const root = function ledgerFn() {};
+    root.reviews = [{ verdict: 'clean' }];
+    root.entries = [{ class: 'bug', status: 'closed', phase: 'harness' }];
+    assert.deepStrictEqual(summarize(root), emptySummaryShape());
   });
 
   check('summarize treats null root as empty ledger without throwing', () => {
@@ -519,12 +540,32 @@ function runTests() {
   });
 
   check('summarize treats non-array reviews and entries as empty without throwing', () => {
-    const s = summarize({ reviews: {}, entries: 'x' });
-    assert.deepStrictEqual(s, emptySummaryShape());
+    const review = { verdict: 'clean' };
+    const entry = { class: 'bug', status: 'closed', phase: 'harness' };
+    const reviewsValues = [{}, 42, new Set([review]), 'x'];
+    const entriesValues = [
+      {},
+      42,
+      new Set([entry]),
+      'x',
+      undefined,
+      true,
+      'str',
+      function entriesFn() {},
+    ];
+    for (const reviews of reviewsValues) {
+      for (const entries of entriesValues) {
+        const s = summarize({ reviews, entries });
+        assert.deepStrictEqual(s, emptySummaryShape());
+      }
+    }
   });
 
-  check('summarize ignores nested arrays in reviews without throwing', () => {
-    const s = summarize({ reviews: [[]], entries: [] });
+  check('summarize ignores nested arrays in reviews and entries without throwing', () => {
+    const s = summarize({
+      reviews: [[], function reviewFn() {}],
+      entries: [[], function entryFn() {}],
+    });
     assert.deepStrictEqual(s, emptySummaryShape());
   });
 
@@ -558,8 +599,50 @@ function runTests() {
     assert.strictEqual(s.reviewClean, 0);
     assert.strictEqual(s.byClass.bug, 0);
     assert.strictEqual(Object.hasOwn(s.byClass, 'constructor'), false);
-    assert.strictEqual(Object.hasOwn(s.byClass, '__proto__'), false);
+    assert.deepStrictEqual(Object.keys(s.byClass), [
+      'bug', 'false-positive', 'miss', 'wrong-fact', 'branch-rule',
+    ]);
     assert.deepStrictEqual(s.findingsPerReview, [1]);
+  });
+
+  check('summarize ignores hostile status and class keys', () => {
+    const statusKeys = ['open', 'closed', 'rejected'];
+    const classKeys = ['bug', 'false-positive', 'miss', 'wrong-fact', 'branch-rule'];
+    const hostile = ['constructor', '__proto__', 'hasOwnProperty', 'toString'];
+    for (const status of hostile) {
+      const doc = minimalValid();
+      doc.entries[0].status = status;
+      const s = summarize(doc);
+      assert.strictEqual(s.entryTotal, 1, status);
+      assert.deepStrictEqual(Object.keys(s.byStatus), statusKeys, status);
+      assert.strictEqual(s.byStatus.open, 0, status);
+      assert.strictEqual(s.byStatus.closed, 0, status);
+      assert.strictEqual(s.byStatus.rejected, 0, status);
+      assert.strictEqual(Object.hasOwn(s.byStatus, status), false, status);
+      assert.strictEqual(Object.getPrototypeOf(s.byStatus), Object.prototype, status);
+      assert.strictEqual(s.byClass.bug, 1, status);
+    }
+    for (const cls of hostile) {
+      const doc = minimalValid();
+      doc.entries[0].class = cls;
+      const s = summarize(doc);
+      assert.strictEqual(s.entryTotal, 1, cls);
+      assert.deepStrictEqual(Object.keys(s.byClass), classKeys, cls);
+      assert.ok(Object.values(s.byClass).every(n => n === 0), cls);
+      assert.strictEqual(Object.hasOwn(s.byClass, cls), false, cls);
+      assert.strictEqual(Object.getPrototypeOf(s.byClass), Object.prototype, cls);
+      assert.strictEqual(s.byStatus.closed, 1, cls);
+    }
+  });
+
+  check('summarize counts a proxy document with no traps', () => {
+    const s = summarize(new Proxy(minimalValid(), {}));
+    assert.strictEqual(s.entryTotal, 1);
+    assert.strictEqual(s.reviewTotal, 1);
+    assert.strictEqual(s.reviewClean, 0);
+    assert.strictEqual(s.byClass.bug, 1);
+    assert.strictEqual(s.byStatus.closed, 1);
+    assert.strictEqual(s.byPhase.harness, 1);
   });
 
   check('repo review-ledger.json validates with expected counters', () => {
