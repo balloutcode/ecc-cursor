@@ -658,8 +658,8 @@ function runTests() {
     assert.strictEqual(s.byPhase.harness, 24);
     assert.strictEqual(s.byPhase['phase-5-1'], 25);
     assert.strictEqual(s.byStatus.closed, 49);
-    assert.strictEqual(s.reviewTotal, 24);
-    assert.strictEqual(s.reviewClean, 8);
+    assert.strictEqual(s.reviewTotal, 26);
+    assert.strictEqual(s.reviewClean, 10);
     assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1, 9, 9, 1, 4, 1, 1]);
   });
 
@@ -743,7 +743,7 @@ function runTests() {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
     assert.ok(outcome.details.includes('entries=49'));
-    assert.ok(outcome.details.includes('reviews=24 clean=8'));
+    assert.ok(outcome.details.includes('reviews=26 clean=10'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -858,7 +858,7 @@ function runTests() {
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
     assert.ok(r.stdout.includes('entries=49'));
-    assert.ok(r.stdout.includes('reviews=24 clean=8'));
+    assert.ok(r.stdout.includes('reviews=26 clean=10'));
   });
 
   check('CLI prints unknown option and exits 1', () => {

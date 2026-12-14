@@ -25,7 +25,9 @@
     {"id":"P51-R3","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"final","round":3,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
     {"id":"P51-R4","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"final","round":3,"reviewer":"gemini-4-neon high","verdict":"findings"},
     {"id":"P51-R5","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"final","round":4,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
-    {"id":"P51-R6","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"second-opinion","round":4,"reviewer":"gemini-4-neon high","verdict":"findings"}
+    {"id":"P51-R6","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"second-opinion","round":4,"reviewer":"gemini-4-neon high","verdict":"findings"},
+    {"id":"P51-R7","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","verdict":"clean"},
+    {"id":"P51-R8","branch":"cursor-plugin/phase-5-1-parse-globs","phase":"phase-5-1","stage":"second-opinion","round":5,"reviewer":"gemini-4-neon high","verdict":"clean"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
