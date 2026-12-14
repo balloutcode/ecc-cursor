@@ -108,6 +108,7 @@ function nonemptyCommaParts(scalar, key) {
   return splitComma(scalar, key).map(part => {
     const token = part.trim();
     if (token === '') globsFieldError(key, 'empty comma-separated element');
+    if (/[\n\r]/.test(token)) globsFieldError(key, 'glob contains newline');
     return token;
   });
 }
@@ -268,8 +269,10 @@ function formatCanonicalGlobsLine(globs, fileLabel) {
   const joined = globs.join(',');
   const line = `globs: ${yamlQuote(joined)}`;
   const roundTrip = parseGlobsField(line);
-  if (!roundTrip || roundTrip.length !== globs.length || !roundTrip.every((v, i) => v === globs[i])) {
-    throw new Error(`${fileLabel || 'rule'}: canonical globs failed round-trip`);
+  for (let i = 0; i < globs.length; i += 1) {
+    if (roundTrip[i] !== globs[i]) {
+      throw new Error(`${fileLabel || 'rule'}: canonical globs failed round-trip`);
+    }
   }
   return line;
 }
@@ -404,7 +407,7 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
         source: 'native',
         description,
         alwaysApply,
-        globs: globsCount > 0 ? globsCount : null,
+        globs: alwaysApply || globsCount === 0 ? null : globsCount,
         agentRefReplacements: renamed.agentRefReplacements,
         agentRefStructured: renamed.agentRefStructured,
       },
@@ -438,7 +441,7 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
       source: 'upstream',
       description,
       alwaysApply,
-      globs: globsList.length > 0 ? globsList.length : null,
+      globs: alwaysApply || globsList.length === 0 ? null : globsList.length,
       hadFrontmatter: Boolean(parts.frontmatter),
       agentRefReplacements: renamed.agentRefReplacements,
       agentRefStructured: renamed.agentRefStructured,

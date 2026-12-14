@@ -32,34 +32,6 @@ function runTests() {
 
   const base = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-rules-'));
 
-  t('globs: [] fails with rule path in message', () => {
-    const root = path.join(base, 'empty-globs');
-    const rules = path.join(root, 'rules');
-    fs.mkdirSync(rules, { recursive: true });
-    fs.writeFileSync(
-      path.join(rules, 'bad.mdc'),
-      '---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n\n'
-    );
-    const fails = [];
-    validateRules(root, msg => fails.push(msg));
-    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
-    assert.ok(fails.some(f => /globs:/.test(f) && /empty flow array/.test(f)), fails.join(' | '));
-  });
-
-  t('globs: ["a", 1] fails with rule path in message', () => {
-    const root = path.join(base, 'bad-type');
-    const rules = path.join(root, 'rules');
-    fs.mkdirSync(rules, { recursive: true });
-    fs.writeFileSync(
-      path.join(rules, 'bad.mdc'),
-      '---\ndescription: "x"\nglobs: ["a", 1]\nalwaysApply: false\n---\n\n'
-    );
-    const fails = [];
-    validateRules(root, msg => fails.push(msg));
-    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
-    assert.ok(fails.some(f => /must be strings/.test(f)), fails.join(' | '));
-  });
-
   function writeRule(id, body) {
     const root = path.join(base, id);
     const rules = path.join(root, 'rules');
@@ -70,12 +42,46 @@ function runTests() {
     return fails;
   }
 
+  t('globs: [] fails with rule path in message', () => {
+    const fails = writeRule('empty-globs', '---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n\n');
+    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
+    assert.ok(fails.some(f => /globs:/.test(f) && /empty flow array/.test(f)), fails.join(' | '));
+  });
+
+  t('globs: ["a", 1] fails with rule path in message', () => {
+    const fails = writeRule('bad-type', '---\ndescription: "x"\nglobs: ["a", 1]\nalwaysApply: false\n---\n\n');
+    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
+    assert.ok(fails.some(f => /must be strings/.test(f)), fails.join(' | '));
+  });
+
   t('globs:foo and globs:"a" fail with the rule path', () => {
     const samples = [['tight', 'globs:foo'], ['quoted', 'globs:"a"']];
     for (const [id, line] of samples) {
       const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: false\n---\n\n`);
       assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | ') || '(no fails)');
       assert.ok(fails.some(f => /globs field empty or invalid/.test(f)), fails.join(' | '));
+    }
+  });
+
+  t('space or tab before colon on globs: [] fails when alwaysApply is true', () => {
+    const samples = [['space-empty', 'globs : []'], ['tab-empty', 'globs\t: []']];
+    for (const [id, line] of samples) {
+      const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: true\n---\n\n`);
+      assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | ') || '(no fails)');
+      assert.ok(fails.some(f => /empty flow array/.test(f)), fails.join(' | '));
+    }
+  });
+
+  t('space or tab before colon on a scalar globs value is not an invalid field', () => {
+    const samples = [
+      ['space-false', 'globs : "a"', 'false'],
+      ['tab-false', 'globs\t: "a"', 'false'],
+      ['space-true', 'globs : "a"', 'true'],
+      ['tab-true', 'globs\t: "a"', 'true'],
+    ];
+    for (const [id, line, always] of samples) {
+      const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: ${always}\n---\n\n`);
+      assert.ok(!fails.some(f => /empty or invalid|no globs/.test(f)), `${id}: ${fails.join(' | ')}`);
     }
   });
 

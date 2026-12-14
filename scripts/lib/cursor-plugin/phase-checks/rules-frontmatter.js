@@ -79,7 +79,7 @@ function run(ctx) {
     } catch (err) {
       return { ok: false, details: `${name}: ${err.message}` };
     }
-    if (!list || list.length === 0) {
+    if (!list) {
       return { ok: false, details: `${name}: globs must be a non-empty string list` };
     }
     globsN += 1;

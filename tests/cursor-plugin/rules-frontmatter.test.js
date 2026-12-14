@@ -177,6 +177,36 @@ function runTests() {
     });
   });
 
+  t('synthetic: frontmatter guard details', () => {
+    const rows = [
+      ['---\nnull\n---\n', 'frontmatter must be a mapping'],
+      ['---\n123\n---\n', 'frontmatter must be a mapping'],
+      ['---\n- a\n---\n', 'frontmatter must be a mapping'],
+      ['---\ndescription: 123\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
+      ['---\ndescription: {"a": 1}\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
+      ['---\ndescription: "   "\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
+      ['---\ndescription: "x"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: 0\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'requires globs'],
+      ['---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n', 'empty flow array'],
+      ['---\ndescription: "x"\n"globs": "*.ts"\nalwaysApply: false\n---\n', 'non-empty string list'],
+      ['---\ndescription: "x"\nglobs: [1]\nalwaysApply: false\n---\n', 'must be strings'],
+      ['---\ndescription: "x"\nglobs: "a,,b"\nalwaysApply: false\n---\n', 'empty comma-separated'],
+    ];
+    for (const [body, needle] of rows) {
+      withRulesDir({ 'bad.mdc': body }, dir => {
+        let outcome;
+        assert.doesNotThrow(() => {
+          outcome = phaseCheck.run({ repoRoot: dir });
+        }, needle);
+        assert.strictEqual(outcome.ok, false, needle);
+        assert.ok(outcome.details.includes('bad.mdc'), outcome.details);
+        assert.ok(outcome.details.includes(needle), `${needle} not in ${outcome.details}`);
+      });
+    }
+  });
+
   t('synthetic: flow single glob with comma fails emit (globs: ["a,b"])', () => {
     withRulesDir({
       'bad.mdc': '---\ndescription: "x"\nglobs: ["a,b"]\nalwaysApply: false\n---\n\n',

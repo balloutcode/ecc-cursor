@@ -209,10 +209,10 @@ function validateRules(pluginRoot = PLUGIN_ROOT, failFn = fail) {
     }
     if (!T.getFrontmatterField(fm, 'description')) failFn(`rule without description: ${rel}`);
     if (T.getFrontmatterField(fm, 'alwaysApply') === null) failFn(`rule without alwaysApply: ${rel}`);
-    if (T.getFrontmatterField(fm, 'alwaysApply') === 'false' && !/^globs:/m.test(fm)) {
+    if (T.getFrontmatterField(fm, 'alwaysApply') === 'false' && !/^globs[ \t]*:/m.test(fm)) {
       failFn(`rule with alwaysApply: false but no globs: ${rel}`);
     }
-    if (/^globs:/m.test(fm)) {
+    if (/^globs[ \t]*:/m.test(fm)) {
       try {
         const parsed = R.parseGlobsField(fm);
         if (parsed == null) failFn(`rule globs field empty or invalid: ${rel}`);

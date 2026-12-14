@@ -368,6 +368,9 @@ function runTests() {
       ['globs: *.ts\t# see issue #123', ['*.ts']],
       ['globs: a #x\t#y', ['a']],
       ['description: x\nglobs: ["**/*.ts"]\nalwaysApply: false', ['**/*.ts']],
+      ['globs:\n  |\n  a\n', ['a']],
+      ['globs:\n  |-\n  a\n', ['a']],
+      ['globs:\n  >\n  a\n  b\n', ['a b']],
     ];
     for (const [fm, expected] of ok) expectOk(fm, expected);
     expectOk('paths:\n  - a\n  - b', ['a', 'b'], 'paths');
@@ -420,6 +423,11 @@ function runTests() {
       ['globs: foo},bar', /unbalanced brace/],
       ['globs: a{b', /unbalanced brace/],
       ['globs:\n  - "a\\nb"', /glob contains newline/],
+      ['globs:\n  - "a\\rb"', /glob contains newline/],
+      ['globs:\n  |\n  a\n  b\n', /glob contains newline/],
+      ['globs: "a\\nb"', /glob contains newline/],
+      ['globs: "a\\rb"', /glob contains newline/],
+      ['globs: "a\\r\\nb"', /glob contains newline/],
       ['globs: "foo}"', /unbalanced brace/],
       ['globs: "a", "b"', /indentation/],
       ['globs: ["a" "b"]', /missed comma/],
@@ -552,6 +560,14 @@ function runTests() {
       () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: yes', label),
       /alwaysApply must be boolean/
     );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields(null, label),
+      /missing description/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('  \n\t', label),
+      /missing description/
+    );
   });
 
   t('transformRule native without frontmatter throws with file label', () => {
@@ -666,6 +682,7 @@ function runTests() {
     });
     const nativeFm = T.splitFrontmatter(nativeOut.content).frontmatter;
     assert.ok(!/^globs:/m.test(nativeFm), 'native alwaysApply true must drop globs');
+    assert.strictEqual(nativeOut.meta.globs, null);
     const upstream = '---\npaths:\n  - "**/*.ts"\n---\n\n# Common\n';
     const upOut = R.transformRule({
       namespace: 'common',
@@ -676,6 +693,7 @@ function runTests() {
     });
     const upFm = T.splitFrontmatter(upOut.content).frontmatter;
     assert.ok(!/^globs:/m.test(upFm), 'common namespace must omit globs (alwaysApply true)');
+    assert.strictEqual(upOut.meta.globs, null);
   });
 
   t('assertGlobCanonElement and formatCanonicalGlobsLine rejections name file label', () => {
@@ -688,10 +706,12 @@ function runTests() {
       });
     };
     expectReject('a\nb', /newline/);
+    expectReject('a\rb', /newline/);
     expectReject('a"b', /cannot be emitted/);
     expectReject('a\\b', /cannot be emitted/);
     expectReject('a,b', /comma outside braces/);
     expectReject('a{b', /unbalanced brace/);
+    expectReject('a}b', /unbalanced brace/);
     const good = R.formatCanonicalGlobsLine(['**/*.ts', 'a{b,c}'], label);
     assert.strictEqual(good, 'globs: "**/*.ts,a{b,c}"');
     assert.deepStrictEqual(R.parseGlobsField(good), ['**/*.ts', 'a{b,c}']);
@@ -707,16 +727,16 @@ function runTests() {
     const emit = description => R.buildRuleFrontmatter({
       description, alwaysApply: false, globs: ['*.md'], fileLabel: label,
     });
-    for (const description of [
-      literal, folded, 'a\tb', 'a\r\nb', 'bell\u0007', 'line\u2028sep', 'para\u2029sep', 'nul\u0000x', 'us\u001fx',
-      'emoji 😀 "q" \\ colon: # hash',
-    ]) {
+    const descriptions = [literal, folded, 'emoji 😀 "q" \\ colon: # hash'];
+    for (let cp = 0; cp <= 0x1f; cp += 1) descriptions.push(`a${String.fromCharCode(cp)}b`);
+    descriptions.push('a\u2028b', 'a\u2029b', 'a\r\nb');
+    for (const description of descriptions) {
       const emitted = emit(description);
       const back = yaml.load(emitted, { schema: yaml.JSON_SCHEMA });
       assert.strictEqual(back.description, description, JSON.stringify(description));
       assert.deepStrictEqual(R.parseGlobsField(emitted), ['*.md']);
       const descLine = emitted.split('\n').find(line => line.startsWith('description:'));
-      assert.ok(descLine && !/[\u0000-\u001F\u2028\u2029]/.test(descLine), descLine);
+      assert.ok(descLine && !/[\u0000-\u001F\u2028\u2029]/.test(descLine), JSON.stringify(descLine));
     }
     assert.ok(emit(literal).includes('description: "hello\\nworld\\n"'));
     assert.ok(emit('a\tb').includes('description: "a\\tb"'));
@@ -729,10 +749,13 @@ function runTests() {
 
   t('formatCanonicalGlobsLine leading space fails round-trip with file label', () => {
     const label = 'typescript/lint.md';
-    assert.throws(
-      () => R.formatCanonicalGlobsLine([' a'], label),
-      err => err.message.includes(label) && /canonical globs failed round-trip/.test(err.message)
-    );
+    for (const globs of [[' a'], ['a', ' b']]) {
+      assert.throws(
+        () => R.formatCanonicalGlobsLine(globs, label),
+        err => err.message.includes(label) && /canonical globs failed round-trip/.test(err.message),
+        JSON.stringify(globs)
+      );
+    }
   });
 
   t('loadRuleFrontmatterFields rejects broken YAML and non-mappings', () => {
