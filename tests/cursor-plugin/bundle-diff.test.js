@@ -452,7 +452,7 @@ async function runTests() {
     const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
     const full = '/tmp/ecc-bundle-head-2147483646-cli-orphan';
     fs.rmSync(full, { recursive: true, force: true });
-    fs.mkdirSync(full);
+    fs.mkdirSync(full, { recursive: true });
     try {
       const captured = withStderr(() => runBundleDiffCli(
         ['node', 'bundle-diff.js', '--base', 'nosuchref-orphan-cli']
@@ -934,6 +934,22 @@ async function runTests() {
       assert.ok(fs.existsSync(liveWt));
       assert.ok(list.includes(liveWt), list);
       gitIn(repo, ['worktree', 'remove', '-f', liveWt]);
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs skips missing base dir without forceRemoveWorktree', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const baseName = `ecc-bundle-base-${deadPid}-gone`;
+      const full = path.join(tmpRoot, baseName);
+      assert.ok(!fs.existsSync(full));
+      let worktreeRemoveCalls = 0;
+      const runGit = (args) => {
+        if (args[0] === 'worktree' && args[1] === 'remove') worktreeRemoveCalls += 1;
+        return { status: 0, stdout: '', stderr: '' };
+      };
+      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: tmpRoot, runGit });
+      assert.strictEqual(worktreeRemoveCalls, 0);
     });
   });
 

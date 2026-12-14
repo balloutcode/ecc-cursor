@@ -191,7 +191,7 @@ function runTests() {
     const repo = fs.mkdtempSync(path.join('/tmp', 'ecc-env-install-'));
     const fakeBin = fs.mkdtempSync(path.join('/tmp', 'ecc-env-npm-'));
     const gitEnv = {
-      ...process.env,
+      ...envWithoutGitConfigOverrides(),
       GIT_AUTHOR_NAME: 'ecc',
       GIT_AUTHOR_EMAIL: 'ecc@example.com',
       GIT_COMMITTER_NAME: 'ecc',
@@ -227,19 +227,25 @@ function runTests() {
       assert.strictEqual(modeOf('yarn.lock'), 0o644);
       assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644);
 
+      const shells = [{ bin: 'sh', flags: ['-c', '-ec'] }];
+      if (spawnSync('bash', ['-c', 'exit 0'], { encoding: 'utf8' }).status === 0) {
+        shells.push({ bin: 'bash', flags: ['-c', '-ec'] });
+      }
       for (const npmExit of [1, 0]) {
-        for (const flag of ['-c', '-ec']) {
-          git(['checkout', '--', 'yarn.lock', 'scripts/memory-mcp.mjs']);
-          const r = spawnSync('sh', [flag, env.install], {
-            cwd: repo,
-            env: { ...gitEnv, NPM_EXIT: String(npmExit) },
-            encoding: 'utf8',
-          });
-          assert.strictEqual(r.status, npmExit, `sh ${flag} exit ${npmExit}: ${r.stderr || r.stdout}`);
-          assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), lockBody, `yarn.lock sh ${flag} ${npmExit}`);
-          assert.strictEqual(fs.readFileSync(mcpPath, 'utf8'), mcpBody, `memory-mcp sh ${flag} ${npmExit}`);
-          assert.strictEqual(modeOf('yarn.lock'), 0o644, `yarn.lock mode sh ${flag}`);
-          assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644, `memory-mcp mode sh ${flag}`);
+        for (const { bin, flags } of shells) {
+          for (const flag of flags) {
+            git(['checkout', '--', 'yarn.lock', 'scripts/memory-mcp.mjs']);
+            const r = spawnSync(bin, [flag, env.install], {
+              cwd: repo,
+              env: { ...gitEnv, NPM_EXIT: String(npmExit) },
+              encoding: 'utf8',
+            });
+            assert.strictEqual(r.status, npmExit, `${bin} ${flag} exit ${npmExit}: ${r.stderr || r.stdout}`);
+            assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), lockBody, `yarn.lock ${bin} ${flag} ${npmExit}`);
+            assert.strictEqual(fs.readFileSync(mcpPath, 'utf8'), mcpBody, `memory-mcp ${bin} ${flag} ${npmExit}`);
+            assert.strictEqual(modeOf('yarn.lock'), 0o644, `yarn.lock mode ${bin} ${flag}`);
+            assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644, `memory-mcp mode ${bin} ${flag}`);
+          }
         }
       }
     } finally {
