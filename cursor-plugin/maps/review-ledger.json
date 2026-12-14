@@ -8,7 +8,8 @@
     {"id":"H5A-S1","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","verdict":"findings"},
     {"id":"H5A-F2","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"final","round":2,"reviewer":"grok-4.7 xhigh","verdict":"clean"},
     {"id":"H5A-S2","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","verdict":"clean"},
-    {"id":"H5B-R1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","verdict":"findings"}
+    {"id":"H5B-R1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","verdict":"findings"},
+    {"id":"H5B-R2","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","verdict":"findings"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
@@ -22,6 +23,9 @@
     {"id":"H5A-009","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","class":"miss","severity":"low","status":"closed","closedBy":"cc7bf0ace199efc764f8a6233ffaa57b78ea8228","text":"No test that bundle-diff prune runs at CLI/verify start"},
     {"id":"H5A-010","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","class":"bug","severity":"medium","status":"closed","closedBy":"cc7bf0ace199efc764f8a6233ffaa57b78ea8228","text":"isProcessAlive treated only EPERM as live process"},
     {"id":"H5B-001","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"miss","severity":"medium","status":"closed","closedBy":"13b05bd957e5d9ecfd72aab228f5153b9b1074d5","text":"Review-ledger validator rules lacked dedicated negative regression tests"},
-    {"id":"H5B-002","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"miss","severity":"low","status":"closed","closedBy":"13b05bd957e5d9ecfd72aab228f5153b9b1074d5","text":"pruneOrphanBundleTempDirs missing-base test did not hit lstat ENOENT race branch"}
+    {"id":"H5B-002","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"miss","severity":"low","status":"closed","closedBy":"13b05bd957e5d9ecfd72aab228f5153b9b1074d5","text":"pruneOrphanBundleTempDirs missing-base test did not hit lstat ENOENT race branch"},
+    {"id":"H5B-003","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"miss","severity":"low","status":"closed","closedBy":"ca4f3b50416476dc16e7dc64fa79c309568b911e","text":"ENOENT race test did not assert placeholder survives skip (not forceRemoveWorktree)"},
+    {"id":"H5B-004","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"miss","severity":"low","status":"closed","closedBy":"ca4f3b50416476dc16e7dc64fa79c309568b911e","text":"closedBy sha alphabet not regression-tested (g Z A accepted if SHA_RE weakened)"},
+    {"id":"H5B-005","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"bug","severity":"low","status":"closed","closedBy":"ca4f3b50416476dc16e7dc64fa79c309568b911e","text":"reviewKey omitted phase; duplicate keys overwrote reviews silently"}
   ]
 }
