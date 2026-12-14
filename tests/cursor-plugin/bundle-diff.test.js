@@ -960,6 +960,10 @@ async function runTests() {
         },
       });
       assert.strictEqual(worktreeRemoveCalls, 0);
+      assert.ok(
+        fs.existsSync(full),
+        'placeholder must remain when lstat races ENOENT (skip, not forceRemoveWorktree)',
+      );
     });
   });
 

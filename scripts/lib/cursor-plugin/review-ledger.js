@@ -18,7 +18,11 @@ const ENTRY_KEYS = new Set([
 const DOC_KEYS = new Set(['version', 'comment', 'reviews', 'entries']);
 
 function reviewKey(r) {
-  return `${r.branch}\0${r.stage}\0${r.round}\0${r.reviewer}`;
+  return `${r.branch}\0${r.phase}\0${r.stage}\0${r.round}\0${r.reviewer}`;
+}
+
+function formatReviewKeyForError(rk) {
+  return rk.replace(/\0/g, '/');
 }
 
 function loadLedger(filePath) {
@@ -70,7 +74,12 @@ function validateLedger(doc) {
       errors.push(`${p}: round must be integer >= 1`);
     }
     if (!VERDICTS.has(r.verdict)) errors.push(`${p}: invalid verdict ${JSON.stringify(r.verdict)}`);
-    reviewsByKey.set(reviewKey(r), r);
+    const rk = reviewKey(r);
+    if (reviewsByKey.has(rk)) {
+      errors.push(`${p}: duplicate review key ${formatReviewKeyForError(rk)}`);
+    } else {
+      reviewsByKey.set(rk, r);
+    }
   }
 
   const entryIds = new Set();
@@ -105,7 +114,7 @@ function validateLedger(doc) {
     }
     if (e.status === 'closed') {
       if (typeof e.closedBy !== 'string' || !SHA_RE.test(e.closedBy)) {
-        errors.push(`${p}: closed requires 40-char hex closedBy`);
+        errors.push(`${p}: closed requires 40-char lowercase hex closedBy`);
       }
     } else if (e.closedBy != null) {
       errors.push(`${p}: open/rejected must have closedBy null`);
@@ -119,7 +128,7 @@ function validateLedger(doc) {
   for (const [rk, entries] of findingsByReviewKey) {
     const review = reviewsByKey.get(rk);
     if (!review) {
-      errors.push(`entries without matching review: ${rk.replace(/\0/g, '/')}`);
+      errors.push(`entries without matching review: ${formatReviewKeyForError(rk)}`);
       continue;
     }
     if (review && review.verdict === 'clean' && entries.length > 0) {

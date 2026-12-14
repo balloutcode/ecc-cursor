@@ -20,7 +20,7 @@ const { REPO_ROOT } = require('../lib/cursor-plugin/bundle-diff');
 function main() {
   const args = process.argv.slice(2);
   for (const arg of args) {
-    if (arg.startsWith('--')) {
+    if (arg.startsWith('-')) {
       console.error(`unknown option: ${arg}`);
       process.exit(1);
     }
