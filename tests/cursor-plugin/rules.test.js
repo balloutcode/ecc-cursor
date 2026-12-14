@@ -208,7 +208,7 @@ function runTests() {
     assert.strictEqual(n, 91);
   });
 
-  // 5. alwaysApply: true exactly on the 10 common rules (PLAN.md section 2)
+  // 5. alwaysApply: true exactly on the 8 common rules (PLAN.md section 2)
   t('alwaysApply: true on exactly the 8 shipped common rules', () => {
     const always = listBuiltRules().filter(f => {
       const fm = T.splitFrontmatter(fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8')).frontmatter;
@@ -708,7 +708,7 @@ function runTests() {
       description, alwaysApply: false, globs: ['*.md'], fileLabel: label,
     });
     for (const description of [
-      literal, folded, 'a\tb', 'a\r\nb', 'bell\u0007', 'line\u2028sep',
+      literal, folded, 'a\tb', 'a\r\nb', 'bell\u0007', 'line\u2028sep', 'para\u2029sep', 'nul\u0000x', 'us\u001fx',
       'emoji 😀 "q" \\ colon: # hash',
     ]) {
       const emitted = emit(description);
