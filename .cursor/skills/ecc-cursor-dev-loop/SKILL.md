@@ -12,6 +12,11 @@ Read [docs/cursor-plugin/AGENT-RULES.md](../../../docs/cursor-plugin/AGENT-RULES
 For each finding: reproduce with a test or corpus case (with `line`) **before**
 changing production code. Fix only listed findings — no drive-by edits.
 
+**Minimal fix:** smallest change that closes the finding; no new locks, caches,
+daemons, config fields, or abstractions unless the finding requires them (extra
+ideas → report **«Предложения»**). Fix cheap, non-blocking reviewer notes in the
+same round when they are in scope.
+
 **Required check** (run from repo root; `GIT_CONFIG_*` unset):
 
 ```bash
@@ -70,5 +75,11 @@ the task touches the built plugin surface.
 Each finding: `path:line`, reproduction steps, severity. Report sections:
 **1** findings · **1а** corpus proposals · **2** branch rules · **2а** deferred ·
 **3** checks run · **4** verdict (CLEAN / NOT CLEAN).
+
+**«Попробуй сломать»** (mandatory): parallel runs (2+ processes), `kill -9`
+mid-work, missing/empty/corrupt inputs, Windows paths, spaces, dotfiles,
+`base = HEAD`, bad refs/args; assert exit codes and `/tmp` cleanup. Report each
+attempt. Documented unsupported behavior is not a finding when observed behavior
+matches AGENT-RULES / this skill.
 
 Dev-harness marker: ECC-NATIVE-S1

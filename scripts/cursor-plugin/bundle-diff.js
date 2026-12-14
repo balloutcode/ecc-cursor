@@ -23,6 +23,7 @@ const {
   snapshotHeadBundle,
   formatBuildFailure,
   HEAD_SNAPSHOT_PARALLEL_MSG,
+  pruneOrphanBundleTempDirs,
 } = require('../lib/cursor-plugin/bundle-diff');
 
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
@@ -110,6 +111,9 @@ function runBundleDiffCli(argv, options = {}) {
   }
 
   try {
+    (options.pruneOrphanBundleTempDirs || pruneOrphanBundleTempDirs)({
+      repoRoot: REPO_ROOT,
+    });
     const base = args.base || resolveDefaultBase(REPO_ROOT);
     const liveBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
     const spawnBuild = options.spawnNodeBuild || spawnNodeBuild;
@@ -135,7 +139,7 @@ function runBundleDiffCli(argv, options = {}) {
 
     const baseMat = ensureBaseBundle(base, { repoRoot: REPO_ROOT });
     if (!baseMat.ok) {
-      return fail(baseMat.error);
+      return fail(formatBuildFailure(baseMat.error));
     }
 
     const diff = compareBundleTrees(baseMat.bundleRoot, headSnap.bundleRoot);

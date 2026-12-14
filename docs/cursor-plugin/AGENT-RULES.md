@@ -31,7 +31,7 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 - Do not edit upstream surfaces: `skills/`, `agents/`, `rules/`, `commands/`,
   `hooks/`, and other non-cursor-plugin `scripts/` trees.
 - Do not edit root `package.json`, root npm scripts, `.github/`, `.cursor/`
-  (except the four `devHarnessPaths`; see § Native dev harness), or root `AGENTS.md`.
+  (except `devHarnessPaths` in `scope.json`; see § Native dev harness), or root `AGENTS.md`.
 - Do not commit `yarn.lock`. If `npm ci` dirty it, restore with
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
@@ -71,6 +71,10 @@ The built plugin must describe **Grok Build** (formerly Cursor), not Claude Code
 ## Narrow-fix rules
 
 - Fix only the listed findings. No drive-by prose sweeps.
+- **Minimal fix:** close each finding with the smallest change that works; do not
+  add locks, caches, daemons, config fields, or abstractions unless the finding
+  requires them (park extra ideas in the report **«Предложения»** section).
+- Cheap non-blocking reviewer notes in scope may be fixed in the same pass.
 - Mechanical string rewrites belong in build maps/transforms with unit tests —
   not hand-edited across hundreds of files.
 - Explicitly deferred items are not findings; leave them alone.
@@ -122,6 +126,11 @@ for report-only. Modes
 are only `none` and `allow` (`allow` requires non-empty `paths`). Child
 profiles may only **narrow** (`none` stricter than `allow`; allow masks cannot
 widen).
+
+**Orphan `/tmp` cleanup:** at the start of `bundle-diff` CLI and `verify.js`,
+remove `/tmp/ecc-bundle-head-<pid>-*` and `/tmp/ecc-bundle-base-<pid>-*` when
+`process.kill(pid, 0)` is `ESRCH` (live pids are untouched); base paths use
+`git worktree remove --force` when needed, then `git worktree prune`.
 
 **Temp files, caches, snapshots:** base cache keys use the **full** git sha;
 `manifest.json` records sha, file count, entries hash, and `report.json` hash;
@@ -230,7 +239,7 @@ Capitalized word).
 
 ## Native dev harness
 
-Variant **B** (owner-approved): four repo-root paths outside the five trees are
+Variant **B** (owner-approved): repo-root paths outside the five trees are
 writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
 
 - `.cursor/rules/ecc-cursor-dev-always.mdc` — always-on process limits (marker
@@ -241,6 +250,10 @@ writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
   `ECC-NATIVE-S1`).
 - `.claude/settings.json` — `PostToolUse` hook →
   `scripts/cursor-plugin/dev-hooks/post-tool.js`.
+- `.cursor/environment.json` — Cloud Agent `install` script (see
+  https://cursor.com/docs/cloud-agent/setup and
+  https://www.cursor.com/schemas/environment.schema.json); not copied into the
+  plugin bundle.
 
 Cloud agents load project `.cursor/rules/*.mdc` and `.cursor/skills/*` from
 **main at session start**; these surfaces take effect after merge to `main`.

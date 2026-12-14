@@ -55,7 +55,8 @@
       ".cursor/rules/ecc-cursor-dev-always.mdc",
       ".cursor/rules/ecc-cursor-dev-facts.mdc",
       ".cursor/skills/ecc-cursor-dev-loop/SKILL.md",
-      ".claude/settings.json"
+      ".claude/settings.json",
+      ".cursor/environment.json"
     ]
   },
   "phases": {

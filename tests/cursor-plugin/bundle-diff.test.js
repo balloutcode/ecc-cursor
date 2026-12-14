@@ -10,7 +10,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 
 const {
   normalizeLineEndings,
@@ -39,6 +39,8 @@ const {
   linkHostNodeModules,
   validateBundleDiffConfig,
   formatBuildFailure,
+  pruneOrphanBundleTempDirs,
+  isProcessAlive,
 } = require('../../scripts/lib/cursor-plugin/bundle-diff');
 const {
   loadPhaseProfile,
@@ -105,7 +107,7 @@ function writeFile(dir, rel, body) {
   else fs.writeFileSync(abs, body, 'utf8');
 }
 
-function runTests() {
+async function runTests() {
   console.log('\n=== Testing cursor-plugin bundle-diff ===\n');
   let passed = 0;
   let failed = 0;
@@ -364,12 +366,16 @@ function runTests() {
     withTempDir(dir => {
       const wt = path.join(dir, 'wt');
       fs.mkdirSync(wt);
+      fs.mkdirSync(path.join(dir, 'node_modules'));
+      let symlinkCalled = false;
       const orig = fs.symlinkSync;
-      fs.symlinkSync = () => {
+      fs.symlinkSync = (...args) => {
+        symlinkCalled = true;
         throw new Error('symlink denied');
       };
       try {
         assert.doesNotThrow(() => linkHostNodeModules(wt, dir));
+        assert.strictEqual(symlinkCalled, true, 'must reach symlinkSync');
       } finally {
         fs.symlinkSync = orig;
       }
@@ -573,19 +579,145 @@ function runTests() {
     });
   });
 
-  check('two parallel publishCacheAtomic races → valid winner cache', () => {
+  check('publishCacheAtomic ENOENT on trash rename → reuse valid peer cache', () => {
     withTempDir(dir => {
       const sha = 'd'.repeat(40);
       const cacheDir = path.join(dir, 'cache');
       const bundleA = path.join(dir, 'a');
       const bundleB = path.join(dir, 'b');
-      writeFile(bundleA, 'rules/a.mdc', 'a');
-      writeFile(bundleB, 'rules/a.mdc', 'a');
+      writeFile(bundleA, 'rules/a.mdc', 'peer');
+      writeFile(bundleB, 'rules/a.mdc', 'peer');
       publishCacheAtomic(bundleA, null, cacheDir, sha);
-      publishCacheAtomic(bundleB, null, cacheDir, sha);
-      assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, true);
+      fs.writeFileSync(path.join(cacheDir, 'ecc-cursor', 'rules/a.mdc'), 'tampered');
+      assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, false);
+      let trashRenames = 0;
+      const origRename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (String(to).includes('.trash-')) {
+          trashRenames += 1;
+          if (trashRenames === 1) {
+            const saved = fs.renameSync;
+            fs.renameSync = origRename;
+            publishCacheAtomic(bundleA, null, cacheDir, sha);
+            fs.renameSync = saved;
+            const err = new Error('ENOENT rename trash');
+            err.code = 'ENOENT';
+            throw err;
+          }
+        }
+        return origRename(from, to);
+      };
+      try {
+        publishCacheAtomic(bundleB, null, cacheDir, sha);
+        assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, true);
+      } finally {
+        fs.renameSync = origRename;
+      }
     });
   });
+
+  check('ensureBaseBundle base build failure is one line via formatBuildFailure', () => {
+    const stderr = [
+      "Error: boom",
+      '    at Object.rmSync (node:fs:1:1)',
+    ].join('\n');
+    const wtDir = path.join(os.tmpdir(), `ecc-bundle-base-test-${process.pid}`);
+    rmDirQuiet(wtDir);
+    const res = ensureBaseBundle('deadbeef', {
+      repoRoot: path.join(__dirname, '..', '..'),
+      worktreeDir: wtDir,
+      cacheDir: path.join(os.tmpdir(), `ecc-bundle-cache-${'f'.repeat(40)}-test`),
+      runGit(args) {
+        const cmd = args.join(' ');
+        if (cmd.includes('rev-parse')) {
+          return { status: 0, stdout: `${'f'.repeat(40)}\n`, stderr: '' };
+        }
+        if (cmd.includes('worktree add')) {
+          fs.mkdirSync(wtDir, { recursive: true });
+          return { status: 0, stdout: '', stderr: '' };
+        }
+        if (cmd.includes('worktree')) {
+          return { status: 0, stdout: '', stderr: '' };
+        }
+        return { status: 0, stdout: '', stderr: '' };
+      },
+      spawnNode() {
+        return { status: 1, stdout: '', stderr };
+      },
+    });
+    rmDirQuiet(wtDir);
+    assert.strictEqual(res.ok, false);
+    assert.ok(res.error.includes('build failed'), res.error);
+    assert.ok(!res.error.includes('    at '), res.error);
+  });
+
+  check('pruneOrphanBundleTempDirs removes dead pid only', () => {
+    withTempDir(tmpRoot => {
+      const deadPid = 2147483646;
+      assert.strictEqual(isProcessAlive(deadPid), false);
+      const headDir = path.join(tmpRoot, `ecc-bundle-head-${deadPid}-deadbeef`);
+      const liveDir = path.join(tmpRoot, `ecc-bundle-head-${process.pid}-cafe`);
+      fs.mkdirSync(headDir);
+      fs.mkdirSync(liveDir);
+      fs.writeFileSync(path.join(headDir, 'marker'), 'x');
+      fs.writeFileSync(path.join(liveDir, 'marker'), 'y');
+      const runGit = () => ({ status: 0, stdout: '', stderr: '' });
+      const removed = pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: tmpRoot, runGit });
+      assert.ok(removed.some(p => p === headDir));
+      assert.ok(!fs.existsSync(headDir));
+      assert.ok(fs.existsSync(liveDir));
+      rmDirQuiet(liveDir);
+    });
+  });
+
+  if (await testAsync('two parallel publishCacheAtomic races (spawn) → valid winner cache', () => new Promise((resolve, reject) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-bundle-diff-race-'));
+    const sha = 'd'.repeat(40);
+    const cacheDir = path.join(dir, 'cache');
+    const bundleA = path.join(dir, 'a');
+    const bundleB = path.join(dir, 'b');
+    writeFile(bundleA, 'rules/a.mdc', 'race');
+    writeFile(bundleB, 'rules/a.mdc', 'race');
+    const lib = require.resolve('../../scripts/lib/cursor-plugin/bundle-diff');
+    const childJs = `
+      const { publishCacheAtomic } = require(${JSON.stringify(lib)});
+      publishCacheAtomic(process.argv[1], null, process.argv[2], process.argv[3]);
+    `;
+    const runChild = (bundle) => spawn(process.execPath, ['-e', childJs, bundle, cacheDir, sha], {
+      stdio: 'pipe',
+    });
+    const c1 = runChild(bundleA);
+    const c2 = runChild(bundleB);
+    let closed = 0;
+    let exitErr = null;
+    const finish = (err) => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (err) reject(err);
+      else resolve();
+    };
+    const done = () => {
+      closed += 1;
+      if (closed < 2) return;
+      if (exitErr) finish(exitErr);
+      else {
+        try {
+          assert.strictEqual(verifyCacheManifest(cacheDir, sha).ok, true);
+          finish(null);
+        } catch (e) {
+          finish(e);
+        }
+      }
+    };
+    c1.on('exit', (code) => {
+      if (code !== 0) exitErr = new Error(`child1 exit ${code}`);
+      done();
+    });
+    c2.on('exit', (code) => {
+      if (code !== 0) exitErr = new Error(`child2 exit ${code}`);
+      done();
+    });
+  }))) passed += 1;
+  else failed += 1;
 
   console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);

@@ -34,6 +34,7 @@ const {
   snapshotHeadBundle,
   validateBundleDiffConfig,
   formatBuildFailure,
+  pruneOrphanBundleTempDirs,
   DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
 } = require('./bundle-diff');
 
@@ -1226,6 +1227,8 @@ function runVerify(options = {}) {
 
   const baseline = options.baseline || loadBaseline(options.baselinePath || BASELINE_PATH);
   const base = args.base || options.base || resolveDefaultBase(repoRoot);
+
+  (options.pruneOrphanBundleTempDirs || pruneOrphanBundleTempDirs)({ repoRoot });
 
   try {
   // a) preflight

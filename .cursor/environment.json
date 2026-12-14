@@ -1,0 +1,3 @@
+{
+  "install": "npm ci --ignore-scripts && git checkout -- yarn.lock scripts/memory-mcp.mjs"
+}

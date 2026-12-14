@@ -412,6 +412,49 @@ function uniqueWorktreeDir() {
   return path.join('/tmp', `ecc-bundle-base-${process.pid}-${rand}`);
 }
 
+const ORPHAN_BUNDLE_TMP_RE = /^ecc-bundle-(head|base)-(\d+)-/;
+
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/**
+ * Remove /tmp/ecc-bundle-head|base-<pid>-* dirs whose owning pid is dead.
+ * Live pids are left untouched. Locked base worktrees use force remove + prune.
+ */
+function pruneOrphanBundleTempDirs(options = {}) {
+  const tmpRoot = options.tmpRoot || '/tmp';
+  const repoRoot = options.repoRoot || REPO_ROOT;
+  const runGit = options.runGit || runGitDefault;
+  let names;
+  try {
+    names = fs.readdirSync(tmpRoot);
+  } catch (_) {
+    return [];
+  }
+  const removed = [];
+  for (const name of names) {
+    const m = name.match(ORPHAN_BUNDLE_TMP_RE);
+    if (!m) continue;
+    const pid = Number(m[2]);
+    if (!Number.isFinite(pid) || isProcessAlive(pid)) continue;
+    const full = path.join(tmpRoot, name);
+    if (m[1] === 'base') {
+      forceRemoveWorktree(runGit, repoRoot, full);
+    } else {
+      rmDirQuiet(full);
+    }
+    removed.push(full);
+  }
+  runGit(['worktree', 'prune'], repoRoot);
+  return removed;
+}
+
 function uniqueStagingDir(cacheDir) {
   const rand = crypto.randomBytes(4).toString('hex');
   return `${cacheDir}.staging-${process.pid}-${rand}`;
@@ -440,10 +483,28 @@ function renameReplaceCache(staging, cacheDir, sha) {
   }
   const trash = `${cacheDir}.trash-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   if (fs.existsSync(cacheDir)) {
-    fs.renameSync(cacheDir, trash);
+    try {
+      fs.renameSync(cacheDir, trash);
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        if (fs.existsSync(cacheDir) && verifyCacheManifest(cacheDir, sha).ok) {
+          rmDirQuiet(staging);
+          return;
+        }
+      } else {
+        throw err;
+      }
+    }
   }
   try {
     fs.renameSync(staging, cacheDir);
+  } catch (err) {
+    if (['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(err.code)
+      && verifyCacheManifest(cacheDir, sha).ok) {
+      rmDirQuiet(staging);
+      return;
+    }
+    throw err;
   } finally {
     rmDirQuiet(trash);
   }
@@ -625,7 +686,7 @@ function ensureBaseBundle(baseRef, options = {}) {
       if (build.status !== 0) {
         return {
           ok: false,
-          error: `base build failed: ${(build.stderr || build.stdout || '').trim()}`,
+          error: formatBuildFailure(build.stderr || build.stdout || 'base build failed'),
         };
       }
       const bundleBuilt = path.join(wtDir, DEFAULT_BUNDLE_REL);
@@ -754,4 +815,7 @@ module.exports = {
   HEAD_SNAPSHOT_PARALLEL_MSG,
   rmDirQuiet,
   renameReplaceCache,
+  pruneOrphanBundleTempDirs,
+  isProcessAlive,
+  ORPHAN_BUNDLE_TMP_RE,
 };
