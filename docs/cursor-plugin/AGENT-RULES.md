@@ -89,7 +89,52 @@ Run from repo root:
 
 ```bash
 node scripts/cursor-plugin/verify.js --base <base>
+node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
+
+`bundle-diff` compares the **built** plugin tree at HEAD to the tree built at
+`<base>` (base ref defaults like verify). Verify and the CLI take a **snapshot**
+of HEAD immediately after a successful build of **this run**, then compare
+snapshots (not the live `build/` tree). Snapshot file count must match
+`report.json` `counts.files`, and the copied tree's entries hash must still
+match the live tree. A missing or invalid `report.json` (no `counts.files`) is
+a FAIL — the file-count check is not skipped. Mismatch, copy error, or hash
+mismatch → explicit FAIL
+`HEAD bundle changed during snapshot (parallel build?)` — not a silent diff.
+**Parallel builds in one clone are not supported.** The race is not only the
+snapshot: `build.js` `fs.rmSync` of the bundle can throw `ENOTEMPTY` before a
+snapshot exists. Callers catch that failure or any other build exception and
+exit 1 with text, not a Node stack:
+`build failed: <first line> (parallel builds in one clone are not supported; rerun alone)`.
+No snapshot is taken and that process leaves no `/tmp/ecc-bundle-head-*`.
+A parallel run is either PASS or a non-zero exit with an explicit `build failed`
+/ `parallel build` message — never a false diff with exit 0, and never a Node
+stack. The same race can emit false build warnings on unchanged sources
+(`bare-claude allowlist missing file: scripts/harness-audit.js`,
+`scripts/lib/session-aliases.js`) and leave `build/` truncated; the next single
+build rewrites it. Use before a fix/review report to see
+added/removed/changed paths and per-category counts. Phase profiles set
+`bundleDiff`: `{ "mode": "none" }` (any change fails verify),
+`{ "mode": "allow", "paths": ["rules/**"] }` (only paths matching listed globs
+may change — child `allow` masks must each be **covered** by a parent mask:
+equal, or parent `<P>/**` (no other `*`) and child starts with `<P>/`), or omit
+for report-only. Modes
+are only `none` and `allow` (`allow` requires non-empty `paths`). Child
+profiles may only **narrow** (`none` stricter than `allow`; allow masks cannot
+widen).
+
+**Temp files, caches, snapshots:** base cache keys use the **full** git sha;
+`manifest.json` records sha, file count, entries hash, and `report.json` hash;
+publish via staging dir + rename (invalid winner → trash + one retry). Worktree
+and HEAD snapshot paths are unique per process (`pid` + random); snapshots are
+always removed (verify `finally`; CLI cleanup **before** exit — `process.exit`
+skips `finally`). A race can happen in the build itself (`rmSync` / `ENOTEMPTY`),
+not only in the snapshot: catch it at the caller and print the `build failed`
+text above, not a stack. Check `worktree remove`; on failure `rmSync` + `git worktree
+prune`. Bundle files are read as **Buffer** (CRLF→LF only for valid UTF-8 text
+without NUL; symlinks hashed by target). New verify steps must not break
+`runVerify` tests (mock `bundle-diff` or `--skip`). Do not document guarantees
+without a test backing each claim.
 
 Paste the `## SUMMARY` block into the report **verbatim**. Do not invent a
 pass/fail narrative beyond that block. The table below is reference only
@@ -101,6 +146,7 @@ pass/fail narrative beyond that block. The table below is reference only
 | preflight | node engines + `node_modules` modules required by build (`js-yaml`, `ajv`) |
 | scope-guard `--base` | no OUT OF SCOPE |
 | `build.js` | 0 warnings; bundle counters match `verify-baseline.json` |
+| `bundle-diff` (after build) | per phase `bundleDiff` profile; harness uses `mode: none` |
 | **facts** (after build) | `cursor-plugin/maps/bundle-facts.json`: block hits / zero-class >0 / ratchet above baseline / frozen change → FAIL; observe hits are ok but listed |
 | `validate.js` | 0 warnings |
 | `ECC_TEST_ONLY=cursor-plugin` tests | 0 failures |

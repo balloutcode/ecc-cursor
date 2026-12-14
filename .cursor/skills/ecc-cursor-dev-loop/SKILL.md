@@ -17,6 +17,7 @@ changing production code. Fix only listed findings — no drive-by edits.
 ```bash
 node scripts/cursor-plugin/scope-guard.js --base <base>
 node scripts/cursor-plugin/verify.js --base <base>
+node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
 
 **Resilience check** — same `verify.js` command with noisy env (must still PASS
@@ -34,6 +35,22 @@ Restore `yarn.lock` if dirty; after `npm ci` / `yarn install`, run `git status` 
 `git checkout -- <path>` on any changed upstream file (including mode-only diffs).
 Bundle tree must match base (`diff -rq build/cursor-plugin/ecc-cursor`).
 
+**Temp / cache / snapshots (bundle-diff):** full-sha cache + manifest
+(file/entries/report hashes); staging+rename with trash retry; HEAD snapshot
+right after successful build with `counts.files` check and a live entries-hash
+recheck. Parallel builds in one clone are unsupported: the outcome is PASS, or
+a non-zero exit with explicit `build failed` / `parallel build` text (never a
+false diff with exit 0, never a Node stack). The race is not only the snapshot:
+the build itself can throw `rmSync` / `ENOTEMPTY` — catch that at the caller and
+emit text, not a stack. A race can also print false build warnings
+(`bare-claude allowlist missing file` for `scripts/harness-audit.js` and
+`scripts/lib/session-aliases.js`) on unchanged sources and leave `build/`
+truncated; the next single build rewrites it. Missing or invalid `report.json`
+is a FAIL (the file-count check is not skipped). Snapshot cleanup in verify
+`finally`; CLI cleanup before exit (`process.exit` skips `finally`); unique
+worktree paths; `worktree remove` + prune; binary Buffer reads; extend
+`verify.test.js` when adding verify steps; document only tested guarantees.
+
 Report: commit hash, push confirmation (no PR), per-finding before/after (built
 bundle when relevant), numeric check results, `## SUMMARY` verbatim.
 
@@ -46,6 +63,9 @@ positive, missed regression/corpus case, wrong fact or rule text, branch-rule
 violation (same section). Branch is **CLEAN** only with zero findings; **LOW**
 still blocks. Paraphrases outside the corpus go under **«Предложения в корпус»**
 and do not block.
+
+Attach output of `node scripts/cursor-plugin/bundle-diff.js --base <base>` when
+the task touches the built plugin surface.
 
 Each finding: `path:line`, reproduction steps, severity. Report sections:
 **1** findings · **1а** corpus proposals · **2** branch rules · **2а** deferred ·

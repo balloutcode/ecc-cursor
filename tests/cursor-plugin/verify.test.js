@@ -1106,7 +1106,7 @@ function runTests() {
         args: {
           base: 'HEAD',
           phase: 'harness',
-          skip: ['preflight', 'scope-guard', 'build', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
           allowDirty: true,
         },
         baseline: {
@@ -1140,6 +1140,121 @@ function runTests() {
     });
   });
 
+  check('bundle-diff SKIPPED when build step skipped', () => {
+    const result = runVerify({
+      args: {
+        base: 'HEAD',
+        phase: 'harness',
+        skip: ['preflight', 'scope-guard', 'build', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+        fast: true,
+        allowDirty: true,
+      },
+      runPreflight: () => ({ ok: true, details: 'stub', missing: [], hint: null }),
+      spawnNode: () => ({ status: 0, stdout: '', stderr: '', error: null }),
+      runBundleDiffStep: () => {
+        throw new Error('bundle-diff must not run when build skipped');
+      },
+    });
+    const bd = result.steps.find(s => s.id === 'bundle-diff');
+    assert.strictEqual(bd.status, 'SKIPPED');
+    assert.strictEqual(bd.details, 'build skipped');
+    assert.strictEqual(bd.countsAsFail, false);
+  });
+
+  check('bundle-diff skipped when build FAILs (no comparison)', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({ counts: {}, warnings: [1] }));
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phase: 'harness',
+          skip: ['preflight', 'scope-guard', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+          fast: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('build.js')) {
+            return { status: 1, stdout: '', stderr: 'build failed', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        runBundleDiffStep: (ctx) => {
+          if (ctx.buildOk) {
+            throw new Error('bundle-diff must not compare when build failed');
+          }
+          return require('../../scripts/lib/cursor-plugin/bundle-diff').runBundleDiffStep(ctx);
+        },
+      });
+      const bd = result.steps.find(s => s.id === 'bundle-diff');
+      assert.ok(bd);
+      assert.strictEqual(bd.status, 'FAIL');
+      assert.strictEqual(bd.details, 'build failed, bundle-diff not run');
+    });
+  });
+
+  check('build crash ENOTEMPTY → FAIL text without stack, no snapshot', () => {
+    const err = new Error("ENOTEMPTY: directory not empty, rm '/x'");
+    err.stack = `${err.message}\n    at Object.rmSync (node:fs:1:1)\n    at build (build.js:1012:3)`;
+    let snapped = false;
+    const stderr = [
+      'node:fs:1241',
+      "Error: ENOTEMPTY: directory not empty, rm '/x'",
+      '    at Object.rmSync (node:fs:1241:18)',
+    ].join('\n');
+    const run = (spawnNode) => runVerify({
+      args: {
+        base: 'HEAD',
+        phase: 'harness',
+        skip: ['preflight', 'scope-guard', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+        allowDirty: true,
+        fast: true,
+      },
+      spawnNode,
+      snapshotHeadBundle: () => {
+        snapped = true;
+        return { ok: true, cleanup() {} };
+      },
+      runBundleDiffStep: (ctx) => {
+        if (ctx.buildOk) throw new Error('bundle-diff must not compare when build crashed');
+        return require('../../scripts/lib/cursor-plugin/bundle-diff').runBundleDiffStep(ctx);
+      },
+    });
+    const thrown = run((script) => {
+      if (String(script).replace(/\\/g, '/').endsWith('build.js')) throw err;
+      return { status: 0, stdout: '', stderr: '', error: null };
+    });
+    const build = thrown.steps.find(s => s.id === 'build');
+    assert.strictEqual(build.status, 'FAIL');
+    assert.ok(build.details.includes('build failed'), build.details);
+    assert.ok(build.details.includes('parallel'), build.details);
+    assert.ok(!build.details.includes('    at '), build.details);
+    assert.strictEqual(snapped, false);
+    assert.strictEqual(
+      thrown.steps.find(s => s.id === 'bundle-diff').details,
+      'build failed, bundle-diff not run'
+    );
+    const crashed = run(() => ({ status: 1, stdout: '', stderr, error: null }));
+    const build2 = crashed.steps.find(s => s.id === 'build');
+    assert.strictEqual(build2.status, 'FAIL');
+    assert.ok(build2.details.includes('build failed'), build2.details);
+    assert.ok(build2.details.includes('parallel'), build2.details);
+    assert.ok(!build2.details.includes('    at '), build2.details);
+    assert.strictEqual(snapped, false);
+  });
+
   check('--skip tests yields exit 1 and SKIPPED in SUMMARY (mocked runners)', () => {
     withTempDir(dir => {
       const reportPath = path.join(dir, 'report.json');
@@ -1170,6 +1285,7 @@ function runTests() {
           consumer: { score: 0, max: 39 },
         },
       };
+      const snapDir = path.join(dir, 'mock-head-snap');
       const result = runVerify({
         args: {
           base: 'HEAD',
@@ -1181,6 +1297,15 @@ function runTests() {
         baseline,
         reportJsonPath: reportPath,
         runPreflight: () => ({ ok: true, details: 'stub', missing: [], hint: null }),
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          fs.writeFileSync(path.join(snapDir, 'ecc-cursor', 'stub.txt'), 'x');
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
         spawnNode: (script) => {
           const name = String(script).replace(/\\/g, '/');
           if (name.endsWith('scope-guard.js')) {
@@ -1219,7 +1344,16 @@ function runTests() {
         runSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
         runChangedJsSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
         collectDirtyPaths: () => [],
+        runBundleDiffStep: () => ({
+          ok: true,
+          details: '+0 -0 ~0 (mode none)',
+        }),
       });
+      assert.ok(!fs.existsSync(snapDir));
+      const headTmp = fs.readdirSync(os.tmpdir()).filter(
+        n => n.startsWith(`ecc-bundle-head-${process.pid}`)
+      );
+      assert.strictEqual(headTmp.length, 0);
       assert.strictEqual(result.exitCode, 1);
       assert.ok(result.summary.includes('| tests | SKIPPED |'));
       assert.ok(/VERIFY: FAIL/.test(result.summary));

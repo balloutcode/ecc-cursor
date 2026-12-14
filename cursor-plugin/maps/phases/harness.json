@@ -3,5 +3,6 @@
   "extends": null,
   "scope": {},
   "checks": [],
-  "acceptance": "Harness step 3: verify includes core facts step after build (bundle-facts.json). Bundle counters and audit scores must match verify-baseline.json. Observe fact hits are reported; block/zero/ratchet/frozen failures FAIL. No quality verdicts — SUMMARY facts only."
+  "bundleDiff": { "mode": "none" },
+  "acceptance": "Harness step 4: verify includes bundle-diff after build (mode none — bundle must match base). Bundle counters and audit scores must match verify-baseline.json. Observe fact hits are reported; block/zero/ratchet/frozen failures FAIL. No quality verdicts — SUMMARY facts only."
 }

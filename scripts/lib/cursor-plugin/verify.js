@@ -28,6 +28,14 @@ const {
   factsHitsForJson,
   DEFAULT_REGISTRY_PATH,
 } = require('./facts');
+const {
+  mergeBundleDiff,
+  runBundleDiffStep,
+  snapshotHeadBundle,
+  validateBundleDiffConfig,
+  formatBuildFailure,
+  DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
+} = require('./bundle-diff');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -52,6 +60,7 @@ const CORE_STEP_IDS = Object.freeze([
   'preflight',
   'scope-guard',
   'build',
+  'bundle-diff',
   'facts',
   'validate',
   'tests',
@@ -185,7 +194,18 @@ function loadPhaseProfile(phaseId, options = {}) {
     scope: raw.scope && typeof raw.scope === 'object' ? { ...raw.scope } : {},
     checks: Array.isArray(raw.checks) ? raw.checks.map(c => ({ ...c })) : [],
     acceptance: raw.acceptance == null ? '' : String(raw.acceptance),
+    bundleDiff: raw.bundleDiff && typeof raw.bundleDiff === 'object'
+      ? { ...raw.bundleDiff, paths: raw.bundleDiff.paths ? [...raw.bundleDiff.paths] : undefined }
+      : undefined,
   };
+
+  if (self.bundleDiff) {
+    try {
+      validateBundleDiffConfig(self.bundleDiff, phaseId);
+    } catch (err) {
+      throw new PhaseLoadError(err.message, 'INVALID_BUNDLE_DIFF');
+    }
+  }
 
   if (!self.extends) return self;
 
@@ -270,12 +290,19 @@ function mergePhaseProfiles(parent, child) {
     checkIds.add(c.id);
     checks.push({ ...c });
   }
+  let bundleDiff;
+  try {
+    bundleDiff = mergeBundleDiff(parent.bundleDiff, child.bundleDiff, child.id);
+  } catch (err) {
+    throw new PhaseLoadError(err.message, 'BUNDLE_DIFF_ENLARGE');
+  }
   return {
     id: child.id,
     extends: child.extends,
     scope,
     checks,
     acceptance: child.acceptance || parent.acceptance || '',
+    bundleDiff,
   };
 }
 
@@ -787,6 +814,13 @@ function parseBuildStdout(stdout) {
   };
 }
 
+/** Uncaught build crash (ENOTEMPTY / Node stack), not a normal warning failure. */
+function buildOutputLooksLikeCrash(text) {
+  const raw = String(text || '');
+  if (/ENOTEMPTY|EBUSY/.test(raw)) return true;
+  return /(^|\n)[ \t]+at\s+\S/.test(raw);
+}
+
 function spawnNode(scriptRelOrAbs, scriptArgs, options = {}) {
   const cwd = options.cwd || REPO_ROOT;
   const envBuilder = options.childEnv || childEnv;
@@ -1147,6 +1181,11 @@ function runVerify(options = {}) {
   let guardFilesChanged = '';
   let phaseProfile = null;
   let exitCode = 0;
+  let buildStepOk = false;
+  let buildStepSkipped = false;
+  let headBundleSnapshotRoot = null;
+  let headSnapshotError = null;
+  let releaseHeadBundleSnapshot = null;
 
   const mark = (result) => {
     steps.push(result);
@@ -1188,6 +1227,7 @@ function runVerify(options = {}) {
   const baseline = options.baseline || loadBaseline(options.baselinePath || BASELINE_PATH);
   const base = args.base || options.base || resolveDefaultBase(repoRoot);
 
+  try {
   // a) preflight
   {
     const skipped = maybeSkip('preflight');
@@ -1268,6 +1308,9 @@ function runVerify(options = {}) {
   let buildWarnings = null;
   {
     const skipped = maybeSkip('build');
+    if (skipped) {
+      buildStepSkipped = true;
+    }
     if (!skipped) {
       const t0 = Date.now();
       const reportPath = options.reportJsonPath || REPORT_JSON_PATH;
@@ -1275,38 +1318,119 @@ function runVerify(options = {}) {
       if (fs.existsSync(reportPath)) {
         mtimeBefore = fs.statSync(reportPath).mtimeMs;
       }
-      const result = (options.spawnNode || spawnNode)(
-        path.join('scripts', 'cursor-plugin', 'build.js'),
-        [],
-        { cwd: repoRoot }
+      let result = null;
+      let thrown = null;
+      try {
+        result = (options.spawnNode || spawnNode)(
+          path.join('scripts', 'cursor-plugin', 'build.js'),
+          [],
+          { cwd: repoRoot }
+        );
+      } catch (err) {
+        thrown = err;
+      }
+      const crashText = thrown
+        ? ''
+        : `${(result && result.stderr) || ''}\n${(result && result.stdout) || ''}`;
+      const crashed = thrown != null || result == null || (
+        result.status !== 0 && buildOutputLooksLikeCrash(crashText)
       );
-      const parsed = parseBuildStdout(result.stdout);
-      buildWarnings = parsed.warnings;
-      const freshness = (options.assertFreshReport || assertFreshReport)(
-        reportPath,
-        mtimeBefore,
-        t0
-      );
-      if (freshness.ok) {
-        try {
-          const report = readJson(reportPath);
-          buildCounts = report.counts;
-          if (Array.isArray(report.warnings)) buildWarnings = report.warnings.length;
-        } catch (_) {
-          /* ignore parse — missing counts handled below */
+      if (crashed) {
+        mark(createStepResult(
+          'build',
+          'FAIL',
+          formatBuildFailure(thrown || crashText || 'build failed'),
+          Date.now() - t0
+        ));
+        buildStepOk = false;
+      } else {
+        const parsed = parseBuildStdout(result.stdout);
+        buildWarnings = parsed.warnings;
+        const freshness = (options.assertFreshReport || assertFreshReport)(
+          reportPath,
+          mtimeBefore,
+          t0
+        );
+        if (freshness.ok) {
+          try {
+            const report = readJson(reportPath);
+            buildCounts = report.counts;
+            if (Array.isArray(report.warnings)) buildWarnings = report.warnings.length;
+          } catch (_) {
+            /* ignore parse — missing counts handled below */
+          }
+        }
+        const countCmp = buildCounts
+          ? compareBundleCounts(buildCounts, baseline.bundle)
+          : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
+        const warnOk = buildWarnings === 0;
+        const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
+        buildStepOk = ok;
+        const parts = [
+          `exit ${result.status}`,
+          `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
+          countCmp.details,
+        ];
+        mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
+        if (ok && buildCounts && buildCounts.files != null) {
+          const liveBundle = options.bundleRoot
+            || path.join(repoRoot, BUNDLE_DIFF_DEFAULT_REL);
+          const snapFn = options.snapshotHeadBundle || snapshotHeadBundle;
+          const snap = snapFn(liveBundle, {
+            ...(options.headSnapshotOptions || {}),
+            expectedFileCount: buildCounts.files,
+          });
+          if (snap.ok) {
+            headBundleSnapshotRoot = snap.bundleRoot;
+            releaseHeadBundleSnapshot = snap.cleanup;
+          } else {
+            headSnapshotError = snap.details;
+          }
         }
       }
-      const countCmp = buildCounts
-        ? compareBundleCounts(buildCounts, baseline.bundle)
-        : { ok: false, details: freshness.ok ? 'missing report.json counts' : freshness.details };
-      const warnOk = buildWarnings === 0;
-      const ok = result.status === 0 && warnOk && freshness.ok && countCmp.ok;
-      const parts = [
-        `exit ${result.status}`,
-        `warnings ${buildWarnings == null ? '?' : buildWarnings}`,
-        countCmp.details,
-      ];
-      mark(createStepResult('build', ok ? 'ok' : 'FAIL', parts.join('; '), Date.now() - t0));
+    }
+  }
+
+  // c2) bundle-diff — after build
+  {
+    const skipped = maybeSkip('bundle-diff');
+    if (!skipped) {
+      const t0 = Date.now();
+      if (buildStepSkipped) {
+        mark(createStepResult(
+          'bundle-diff',
+          'SKIPPED',
+          'build skipped',
+          0,
+          { countsAsFail: false }
+        ));
+      } else {
+        const buildStep = steps.find(s => s.id === 'build');
+        const buildOk = buildStep
+          ? buildStep.status === 'ok'
+          : buildStepOk;
+        const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
+        const bundleDiffResult = bundleDiffRunner({
+          base,
+          repoRoot,
+          buildOk,
+          headSnapshotError: options.headSnapshotError != null
+            ? options.headSnapshotError
+            : headSnapshotError,
+          bundleDiffConfig: phaseProfile.bundleDiff,
+          runGit: options.runGit || runGit,
+          spawnNode: options.spawnNode || spawnNode,
+          headBundleRoot: options.headBundleSnapshotRoot != null
+            ? options.headBundleSnapshotRoot
+            : headBundleSnapshotRoot,
+        });
+        mark(createStepResult(
+          'bundle-diff',
+          bundleDiffResult.ok ? 'ok' : 'FAIL',
+          bundleDiffResult.details || bundleDiffResult.error || '',
+          Date.now() - t0
+        ));
+      }
     }
   }
 
@@ -1613,6 +1737,13 @@ function runVerify(options = {}) {
     totalMs,
     baseline,
   };
+  } finally {
+    if (typeof releaseHeadBundleSnapshot === 'function') {
+      try {
+        releaseHeadBundleSnapshot();
+      } catch (_) { /* ignore */ }
+    }
+  }
 }
 
 function renderFullReport(result) {
@@ -1688,4 +1819,7 @@ module.exports = {
   runBundleFactsStep,
   formatFactsReportSection,
   factsHitsForJson,
+  runBundleDiffStep,
+  mergeBundleDiff,
+  snapshotHeadBundle,
 };
