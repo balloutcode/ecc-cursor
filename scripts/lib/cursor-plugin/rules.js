@@ -226,9 +226,16 @@ function extractH1(body) {
   return m ? m[1].replace(/[#*`[\]]/g, '').trim() : null;
 }
 
-/** YAML double-quoted scalar. */
+/** YAML double-quoted scalar. Controls are escapes so the value stays one line. */
 function yamlQuote(value) {
-  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
+    if (ch === '\\') return '\\\\';
+    if (ch === '"') return '\\"';
+    if (ch === '\n') return '\\n';
+    if (ch === '\r') return '\\r';
+    if (ch === '\t') return '\\t';
+    return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  })}"`;
 }
 
 /** Whether a single glob can appear in the canonical comma-joined scalar. */
@@ -414,8 +421,8 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
   ));
   const h1 = extractH1(renamed.body);
   const description = h1 || `ECC ${namespace} rules (${relFile.replace(/\.md$/, '')})`;
-  // PLAN.md section 2: alwaysApply true for the 10 common rules (as in
-  // .cursor/rules); false whenever globs are present.
+  // Shipped common rules are alwaysApply (8 after exclusions). Other
+  // namespaces stay false and keep globs when present.
   const alwaysApply = namespace === 'common';
 
   const fmOut = buildRuleFrontmatter({

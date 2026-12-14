@@ -173,6 +173,7 @@ function runTests() {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
       assert.ok(outcome.details.includes('bad.mdc'));
+      assert.match(outcome.details, /missing frontmatter/);
     });
   });
 

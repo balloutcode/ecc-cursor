@@ -49,6 +49,26 @@ function listBuiltRules() {
   return fs.readdirSync(dir).filter(f => f.endsWith('.mdc')).sort();
 }
 
+function splitLoaded(scalar) {
+  const parts = [];
+  let buf = '';
+  let depth = 0;
+  for (const c of scalar) {
+    if (c === '{') depth += 1;
+    else if (c === '}') {
+      if (depth === 0) throw new Error('oracle unbalanced brace');
+      depth -= 1;
+    } else if (c === ',' && depth === 0) {
+      parts.push(buf.trim());
+      buf = '';
+      continue;
+    }
+    buf += c;
+  }
+  parts.push(buf.trim());
+  return parts;
+}
+
 function test(name, fn) {
   try {
     fn();
@@ -442,25 +462,6 @@ function runTests() {
   t('parseGlobsField: js-yaml oracle; explicit list only if JSON_SCHEMA cannot load', () => {
     const yaml = require('js-yaml');
     const explicitGlobs = {};
-    const splitLoaded = scalar => {
-      const parts = [];
-      let buf = '';
-      let depth = 0;
-      for (const c of scalar) {
-        if (c === '{') depth += 1;
-        else if (c === '}') {
-          if (depth === 0) throw new Error('oracle unbalanced brace');
-          depth -= 1;
-        } else if (c === ',' && depth === 0) {
-          parts.push(buf.trim());
-          buf = '';
-          continue;
-        }
-        buf += c;
-      }
-      parts.push(buf.trim());
-      return parts;
-    };
     const files = [];
     const addTree = dir => {
       if (!fs.existsSync(dir)) return;
@@ -601,26 +602,8 @@ function runTests() {
   });
 
   t('built rules with globs: list matches independent js-yaml paths/globs on sources', () => {
+    assert.ok(fs.existsSync(path.join(OUT_ROOT, 'rules')), 'run build first');
     const yaml = require('js-yaml');
-    const splitLoaded = scalar => {
-      const parts = [];
-      let buf = '';
-      let depth = 0;
-      for (const c of scalar) {
-        if (c === '{') depth += 1;
-        else if (c === '}') {
-          if (depth === 0) throw new Error('oracle unbalanced brace');
-          depth -= 1;
-        } else if (c === ',' && depth === 0) {
-          parts.push(buf.trim());
-          buf = '';
-          continue;
-        }
-        buf += c;
-      }
-      parts.push(buf.trim());
-      return parts;
-    };
     const exclusions = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')
     );
@@ -712,6 +695,99 @@ function runTests() {
     const good = R.formatCanonicalGlobsLine(['**/*.ts', 'a{b,c}'], label);
     assert.strictEqual(good, 'globs: "**/*.ts,a{b,c}"');
     assert.deepStrictEqual(R.parseGlobsField(good), ['**/*.ts', 'a{b,c}']);
+  });
+
+  t('buildRuleFrontmatter escapes controls so yaml.load description matches', () => {
+    const yaml = require('js-yaml');
+    const literal = yaml.load('description: |\n  hello\n  world\n', { schema: yaml.JSON_SCHEMA }).description;
+    const folded = yaml.load('description: >\n  hello\n  world\n', { schema: yaml.JSON_SCHEMA }).description;
+    assert.strictEqual(literal, 'hello\nworld\n');
+    assert.strictEqual(folded, 'hello world\n');
+    const label = 'synthetic/rule.md';
+    const emit = description => R.buildRuleFrontmatter({
+      description, alwaysApply: false, globs: ['*.md'], fileLabel: label,
+    });
+    for (const description of [
+      literal, folded, 'a\tb', 'a\r\nb', 'bell\u0007', 'line\u2028sep',
+      'emoji 😀 "q" \\ colon: # hash',
+    ]) {
+      const emitted = emit(description);
+      const back = yaml.load(emitted, { schema: yaml.JSON_SCHEMA });
+      assert.strictEqual(back.description, description, JSON.stringify(description));
+      assert.deepStrictEqual(R.parseGlobsField(emitted), ['*.md']);
+      const descLine = emitted.split('\n').find(line => line.startsWith('description:'));
+      assert.ok(descLine && !/[\u0000-\u001F\u2028\u2029]/.test(descLine), descLine);
+    }
+    assert.ok(emit(literal).includes('description: "hello\\nworld\\n"'));
+    assert.ok(emit('a\tb').includes('description: "a\\tb"'));
+    assert.ok(emit('a\r\nb').includes('"a\\r\\nb"'));
+    assert.ok(emit('bell\u0007').includes('\\u0007'));
+    assert.ok(emit('line\u2028sep').includes('\\u2028'));
+    assert.ok(emit('say "hi"').includes('description: "say \\"hi\\""'));
+    assert.ok(emit('a\\b').includes('description: "a\\\\b"'));
+  });
+
+  t('formatCanonicalGlobsLine leading space fails round-trip with file label', () => {
+    const label = 'typescript/lint.md';
+    assert.throws(
+      () => R.formatCanonicalGlobsLine([' a'], label),
+      err => err.message.includes(label) && /canonical globs failed round-trip/.test(err.message)
+    );
+  });
+
+  t('loadRuleFrontmatterFields rejects broken YAML and non-mappings', () => {
+    const label = 'ns/file.md';
+    const expectInvalid = fm => {
+      assert.throws(
+        () => R.loadRuleFrontmatterFields(fm, label),
+        err => err.message.includes(label) && /invalid YAML frontmatter/.test(err.message)
+      );
+      assert.throws(
+        () => R.transformRule({
+          namespace: 'ns',
+          relFile: 'file.md',
+          content: null,
+          nativeContent: `---\n${fm}---\n# Body\n`,
+          siblingFiles: new Set(),
+        }),
+        err => err.message.includes(label) && /invalid YAML frontmatter/.test(err.message)
+      );
+    };
+    expectInvalid('description: [\n');
+    expectInvalid('null\n');
+    expectInvalid('~\n');
+    expectInvalid('123\n');
+    expectInvalid('- a\n');
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'ns',
+        relFile: 'file.md',
+        content: null,
+        nativeContent: '---\n\n---\n# Body\n',
+        siblingFiles: new Set(),
+      }),
+      err => err.message.includes(label) && /missing description/.test(err.message)
+    );
+  });
+
+  t('transformRule upstream BOM keeps description and globs', () => {
+    const plain = '---\npaths:\n  - "*.ts"\n  - "*.tsx"\n---\n\n# Lint title\n';
+    const run = content => R.transformRule({
+      namespace: 'typescript',
+      relFile: 'lint.md',
+      content,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    const base = run(plain);
+    assert.strictEqual(base.meta.description, 'Lint title');
+    assert.strictEqual(base.meta.globs, 2);
+    for (const content of [`\uFEFF${plain}`, `\uFEFF${plain.replace(/\n/g, '\r\n')}`]) {
+      const out = run(content);
+      assert.strictEqual(out.meta.description, base.meta.description);
+      assert.strictEqual(out.meta.globs, base.meta.globs);
+      assert.ok(out.content.includes('globs: "*.ts,*.tsx"'), out.content.slice(0, 160));
+    }
   });
 
   // 11. determinism

@@ -214,7 +214,8 @@ function validateRules(pluginRoot = PLUGIN_ROOT, failFn = fail) {
     }
     if (/^globs:/m.test(fm)) {
       try {
-        R.parseGlobsField(fm);
+        const parsed = R.parseGlobsField(fm);
+        if (parsed == null) failFn(`rule globs field empty or invalid: ${rel}`);
       } catch (err) {
         failFn(`rule globs field empty or invalid: ${rel} (${err.message})`);
       }

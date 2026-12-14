@@ -60,6 +60,34 @@ function runTests() {
     assert.ok(fails.some(f => /must be strings/.test(f)), fails.join(' | '));
   });
 
+  function writeRule(id, body) {
+    const root = path.join(base, id);
+    const rules = path.join(root, 'rules');
+    fs.mkdirSync(rules, { recursive: true });
+    fs.writeFileSync(path.join(rules, 'bad.mdc'), body);
+    const fails = [];
+    validateRules(root, msg => fails.push(msg));
+    return fails;
+  }
+
+  t('globs:foo and globs:"a" fail with the rule path', () => {
+    const samples = [['tight', 'globs:foo'], ['quoted', 'globs:"a"']];
+    for (const [id, line] of samples) {
+      const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: false\n---\n\n`);
+      assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | ') || '(no fails)');
+      assert.ok(fails.some(f => /globs field empty or invalid/.test(f)), fails.join(' | '));
+    }
+  });
+
+  t('globsX and indented globs are not a top-level globs field', () => {
+    const samples = [['not-key', 'globsX: a'], ['indent', '  globs: a']];
+    for (const [id, line] of samples) {
+      const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: false\n---\n\n`);
+      assert.ok(fails.some(f => f.includes('rules/bad.mdc') && /no globs/.test(f)), fails.join(' | ') || '(no fails)');
+      assert.ok(!fails.some(f => /empty or invalid/.test(f)), fails.join(' | '));
+    }
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   fs.rmSync(base, { recursive: true, force: true });
   process.exit(failed > 0 ? 1 : 0);
