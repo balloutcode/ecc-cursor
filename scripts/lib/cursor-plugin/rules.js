@@ -387,12 +387,12 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
     const nativeStripped = stripLeadingBom(nativeContent);
     const parts = T.splitFrontmatter(nativeStripped);
     const frontmatter = parts.frontmatter || '';
+    const { description, alwaysApply } = loadRuleFrontmatterFields(frontmatter, fileLabel);
     const renamed = applyAgentRefs(transformRuleBody(
-      parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeStripped,
+      parts.body.replace(/^\r?\n/, ''),
       namespace,
       siblingFiles
     ));
-    const { description, alwaysApply } = loadRuleFrontmatterFields(frontmatter, fileLabel);
     const globsList = parseGlobsField(frontmatter) || [];
     const fmOut = buildRuleFrontmatter({
       description,

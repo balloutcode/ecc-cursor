@@ -85,7 +85,7 @@ function run(ctx) {
     } catch (err) {
       return { ok: false, details: `${name}: ${err.message}` };
     }
-    const globsLine = fm.match(/^globs:[ \t]*.*$/m);
+    const globsLine = fm.match(/^globs:.*$/m);
     if (!globsLine || globsLine[0] !== expectedLine) {
       return {
         ok: false,

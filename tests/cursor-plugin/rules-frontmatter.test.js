@@ -179,6 +179,11 @@ function runTests() {
       ['---\ndescription: "x"\n"globs": "*.ts"\nalwaysApply: false\n---\n', 'non-empty string list'],
       ['---\ndescription: "x"\nglobs: [1]\nalwaysApply: false\n---\n', 'must be strings'],
       ['---\ndescription: "x"\nglobs: "a,,b"\nalwaysApply: false\n---\n', 'empty comma-separated'],
+      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'requires globs'],
+      ['---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs:\nalwaysApply: false\n---\n', 'globs: empty value'],
+      ['---\ndescription: "x"\nglobs: x\nalwaysApply: false\n---\n', 'globs line not canonical'],
     ];
     for (const [body, needle] of rows) {
       withRulesDir({ 'bad.mdc': body }, dir => {

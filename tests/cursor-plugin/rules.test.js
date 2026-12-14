@@ -536,22 +536,26 @@ function runTests() {
       R.loadRuleFrontmatterFields('description: a # b\nalwaysApply: false', label).description,
       'a'
     );
-    assert.throws(
-      () => R.loadRuleFrontmatterFields('description: " "\nalwaysApply: false', label),
-      /non-empty string/
-    );
-    assert.throws(
-      () => R.loadRuleFrontmatterFields('description: 123\nalwaysApply: false', label),
-      /non-empty string/
-    );
-    assert.throws(
-      () => R.loadRuleFrontmatterFields('description: true\nalwaysApply: false', label),
-      /non-empty string/
-    );
-    assert.throws(
-      () => R.loadRuleFrontmatterFields('alwaysApply: false', label),
-      /description must be a non-empty string/
-    );
+    const expectNonEmpty = () => {
+      const msg = `${label}: description must be a non-empty string`;
+      assert.throws(
+        () => R.loadRuleFrontmatterFields('description: " "\nalwaysApply: false', label),
+        err => err.message === msg
+      );
+      assert.throws(
+        () => R.loadRuleFrontmatterFields('description: 123\nalwaysApply: false', label),
+        err => err.message === msg
+      );
+      assert.throws(
+        () => R.loadRuleFrontmatterFields('description: true\nalwaysApply: false', label),
+        err => err.message === msg
+      );
+      assert.throws(
+        () => R.loadRuleFrontmatterFields('alwaysApply: false', label),
+        err => err.message === msg
+      );
+    };
+    expectNonEmpty();
     assert.throws(
       () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: "false"', label),
       /alwaysApply must be boolean/
@@ -581,6 +585,18 @@ function runTests() {
       }),
       err => err.message.includes('common/bare.md') && /missing description/.test(err.message)
     );
+  });
+
+  t('transformRule native body keeps internal newlines after frontmatter', () => {
+    const out = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'lines.md',
+      content: null,
+      nativeContent: '---\ndescription: x\nglobs: "a"\nalwaysApply: false\n---\nLine1\nLine2\n',
+      siblingFiles: new Set(),
+    });
+    const body = T.splitFrontmatter(out.content).body;
+    assert.ok(body.includes('Line1\nLine2'), body);
   });
 
   t('transformRule native: BOM+CRLF and description round-trip via yaml.load', () => {
@@ -789,6 +805,10 @@ function runTests() {
       () => R.buildRuleFrontmatter({ description: '', alwaysApply: false, globs: ['a'], fileLabel: label }),
       err => err.message === `${label}: missing description`
     );
+    assert.throws(
+      () => R.buildRuleFrontmatter({ description: '', alwaysApply: false, globs: ['a'] }),
+      err => err.message === 'rule: missing description'
+    );
     const fm = R.buildRuleFrontmatter({
       description: 'x', alwaysApply: true, globs: [], fileLabel: label,
     });
@@ -924,6 +944,83 @@ function runTests() {
       assert.strictEqual(out.meta.globs, base.meta.globs);
       assert.ok(out.content.includes('globs: "*.ts,*.tsx"'), out.content.slice(0, 160));
     }
+    const noFm = '\uFEFF# Title\n\nBody\n';
+    const bare = run(noFm);
+    assert.strictEqual(bare.meta.description, 'Title');
+    const body = T.splitFrontmatter(bare.content).body;
+    assert.ok(body.startsWith('# Title'), body.slice(0, 40));
+    assert.ok(!body.startsWith('\uFEFF'), 'leading BOM must be stripped from upstream body');
+    const bomCrlf = '\uFEFF# Title\r\n\r\nBody\r\n';
+    const crlf = run(bomCrlf);
+    assert.strictEqual(crlf.meta.description, 'Title');
+    assert.ok(!T.splitFrontmatter(crlf.content).body.includes('\uFEFF'));
+  });
+
+  t('transformRule preserves interior U+FEFF in description and body', () => {
+    const native = '---\ndescription: "a\uFEFFb"\nglobs: "*.ts"\nalwaysApply: false\n---\n\n# H\uFEFF1\n';
+    const nativeOut = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'native.md',
+      content: null,
+      nativeContent: native,
+      siblingFiles: new Set(),
+    });
+    assert.ok(nativeOut.content.includes('a\uFEFFb'), nativeOut.content.slice(0, 120));
+    assert.ok(nativeOut.content.includes('H\uFEFF1'), nativeOut.content);
+    const upstream = `# Ti\uFEFFtle\n\npara\n`;
+    const upOut = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'up.md',
+      content: upstream,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(upOut.meta.description, 'Ti\uFEFFtle');
+    assert.ok(upOut.content.includes('Ti\uFEFFtle'), upOut.content);
+  });
+
+  t('transformRule double leading BOM and native without frontmatter after load order', () => {
+    const plain = '---\npaths:\n  - a\n---\n\n# T\n';
+    const dbl = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'dbl.md',
+      content: `\uFEFF\uFEFF${plain}`,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(dbl.meta.description, 'T');
+    const dblBody = T.splitFrontmatter(dbl.content).body;
+    assert.ok(dblBody.includes('# T'), dblBody.slice(0, 60));
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'common',
+        relFile: 'nb.md',
+        content: null,
+        nativeContent: `\uFEFF\uFEFF# only\n`,
+        siblingFiles: new Set(),
+      }),
+      err => err.message === 'common/nb.md: missing description'
+    );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 'ok.md',
+        content: null,
+        nativeContent: `\uFEFF\uFEFF---\ndescription: z\nglobs: "a"\nalwaysApply: false\n---\n\n# B\n`,
+        siblingFiles: new Set(),
+      }),
+      err => err.message === 'typescript/ok.md: missing description'
+    );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 'nf.md',
+        content: null,
+        nativeContent: '# no fm\n',
+        siblingFiles: new Set(),
+      }),
+      err => err.message === 'typescript/nf.md: missing description'
+    );
   });
 
   // 11. determinism
