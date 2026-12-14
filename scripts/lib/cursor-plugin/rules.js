@@ -160,7 +160,7 @@ function globsFromYaml(fragment, key, flow) {
 }
 
 function globsFromPlain(raw, key) {
-  const hashAt = [raw.indexOf(' #'), raw.indexOf('\t#')].filter(i => i >= 0).sort((a, b) => a - b)[0] ?? -1;
+  const hashAt = raw.search(/[ \t]#/);
   const scalar = (hashAt === -1 ? raw : raw.slice(0, hashAt)).trim();
   if (scalar === '') globsFieldError(key, 'empty value');
   return splitComma(scalar, key).map(part => rejectPlain(part.trim(), key));

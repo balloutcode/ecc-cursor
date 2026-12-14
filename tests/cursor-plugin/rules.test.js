@@ -306,6 +306,8 @@ function runTests() {
       ['globs : ["a"]', ['a']], ['globs\t: ["b"]', ['b']], ['globs:  ["a"]', ['a']], ['globs:\ta', ['a']],
       ['globs :\n  - a\n  - b', ['a', 'b']], ['globs\t:\n  - a', ['a']],
       ['globs: a\t# c', ['a']], ['globs: a\t#c', ['a']], ['globs: "a\t#b"', ['a\t#b']],
+      ['globs: *.ts\t# see issue #123', ['*.ts']],
+      ['globs: a #x\t#y', ['a']],
       ['description: x\nglobs: ["**/*.ts"]\nalwaysApply: false', ['**/*.ts']],
     ];
     for (const [fm, expected] of ok) expectOk(fm, expected);
@@ -434,6 +436,9 @@ function runTests() {
     for (const name of fs.readdirSync(builtDir).filter(f => f.endsWith('.mdc')).sort()) {
       files.push(path.join(builtDir, name));
     }
+    const isBuiltRel = rel => T.toPosix(rel).startsWith('build/');
+    assert.strictEqual(isBuiltRel('build\\cursor-plugin\\ecc-cursor\\rules\\x.mdc'), true);
+    assert.strictEqual(isBuiltRel('.cursor\\rules\\x.mdc'), false);
     let sourceN = 0;
     let builtN = 0;
     let yamlN = 0;
@@ -442,7 +447,7 @@ function runTests() {
       const fm = T.splitFrontmatter(fs.readFileSync(abs, 'utf8')).frontmatter;
       if (!fm || !/^globs:/m.test(fm)) continue;
       const rel = T.toPosix(path.relative(REPO_ROOT, abs));
-      if (rel.startsWith('build/')) builtN += 1;
+      if (isBuiltRel(rel)) builtN += 1;
       else sourceN += 1;
       let expected;
       try {
