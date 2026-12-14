@@ -566,17 +566,17 @@ function runTests() {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
     const s = summarize(doc);
-    assert.strictEqual(s.entryTotal, 19);
-    assert.strictEqual(s.byClass.bug, 7);
+    assert.strictEqual(s.entryTotal, 20);
+    assert.strictEqual(s.byClass.bug, 8);
     assert.strictEqual(s.byClass.miss, 9);
     assert.strictEqual(s.byClass['wrong-fact'], 3);
     assert.strictEqual(s.byClass['false-positive'], 0);
     assert.strictEqual(s.byClass['branch-rule'], 0);
-    assert.strictEqual(s.byPhase.harness, 19);
-    assert.strictEqual(s.byStatus.closed, 19);
-    assert.strictEqual(s.reviewTotal, 12);
-    assert.strictEqual(s.reviewClean, 5);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2]);
+    assert.strictEqual(s.byPhase.harness, 20);
+    assert.strictEqual(s.byStatus.closed, 20);
+    assert.strictEqual(s.reviewTotal, 14);
+    assert.strictEqual(s.reviewClean, 6);
+    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1]);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {
@@ -598,8 +598,8 @@ function runTests() {
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
-    assert.ok(outcome.details.includes('entries=19'));
-    assert.ok(outcome.details.includes('reviews=12 clean=5'));
+    assert.ok(outcome.details.includes('entries=20'));
+    assert.ok(outcome.details.includes('reviews=14 clean=6'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -613,7 +613,7 @@ function runTests() {
     const step = result.steps.find(s => s.id === 'review-ledger');
     assert.ok(step, result.steps.map(s => s.id).join(', '));
     assert.strictEqual(step.status, 'ok');
-    assert.ok(step.details.includes('entries=19'));
+    assert.ok(step.details.includes('entries=20'));
   });
 
   check('phase check returns ok false for an invalid ledger', () => {
@@ -713,8 +713,8 @@ function runTests() {
       encoding: 'utf8',
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
-    assert.ok(r.stdout.includes('entries=19'));
-    assert.ok(r.stdout.includes('reviews=12 clean=5'));
+    assert.ok(r.stdout.includes('entries=20'));
+    assert.ok(r.stdout.includes('reviews=14 clean=6'));
   });
 
   check('CLI prints unknown option and exits 1', () => {
@@ -817,7 +817,7 @@ function runTests() {
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2\]/.test(line), line);
+    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2,1\]/.test(line), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);
