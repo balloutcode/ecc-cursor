@@ -158,6 +158,35 @@ function runTests() {
     });
   });
 
+  t('synthetic: empty rules tree fails (not ok:true)', () => {
+    withRulesDir({}, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.match(outcome.details, /no built rules/);
+    });
+  });
+
+  t('synthetic: missing frontmatter fails with filename', () => {
+    withRulesDir({
+      'bad.mdc': '# no frontmatter\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+    });
+  });
+
+  t('synthetic: flow single glob with comma fails emit (globs: ["a,b"])', () => {
+    withRulesDir({
+      'bad.mdc': '---\ndescription: "x"\nglobs: ["a,b"]\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(outcome.details.includes('bad.mdc'));
+      assert.match(outcome.details, /comma outside braces/);
+    });
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed > 0 ? 1 : 0);
 }

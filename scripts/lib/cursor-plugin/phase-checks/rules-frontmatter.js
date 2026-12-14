@@ -84,7 +84,12 @@ function run(ctx) {
     }
     globsN += 1;
 
-    const expectedLine = globsLineCanon(list);
+    let expectedLine;
+    try {
+      expectedLine = globsLineCanon(list);
+    } catch (err) {
+      return { ok: false, details: `${name}: ${err.message}` };
+    }
     const globsLine = fm.match(/^globs:[ \t]*.*$/m);
     if (!globsLine || globsLine[0] !== expectedLine) {
       return {

@@ -137,7 +137,8 @@ function runTests() {
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'rules', 'common-hooks.mdc')));
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'rules', 'react-hooks.mdc')), 'react-hooks is React hooks, not harness hooks');
 
-    const unquote = v => (v == null ? v : String(v).replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1'));
+    const yaml = require('js-yaml');
+    const fmDoc = fm => yaml.load(fm, { schema: yaml.JSON_SCHEMA });
 
     for (const [name, absPath] of native) {
       if (excludedFlats.has(name)) {
@@ -148,17 +149,13 @@ function runTests() {
       assert.ok(fs.existsSync(builtPath), `native rule missing in build: ${name}`);
       const nativeFm = T.splitFrontmatter(fs.readFileSync(absPath, 'utf8')).frontmatter;
       const builtFm = T.splitFrontmatter(fs.readFileSync(builtPath, 'utf8')).frontmatter;
-      const nativeAlways = T.getFrontmatterField(nativeFm, 'alwaysApply') === 'true';
-      const builtAlways = T.getFrontmatterField(builtFm, 'alwaysApply') === 'true';
-      assert.strictEqual(builtAlways, nativeAlways, `${name}: alwaysApply mismatch`);
-      assert.strictEqual(
-        unquote(T.getFrontmatterField(builtFm, 'description')),
-        unquote(T.getFrontmatterField(nativeFm, 'description')),
-        `${name}: description mismatch`
-      );
+      const nativeDoc = fmDoc(nativeFm);
+      const builtDoc = fmDoc(builtFm);
+      assert.strictEqual(builtDoc.alwaysApply, nativeDoc.alwaysApply, `${name}: alwaysApply mismatch`);
+      assert.strictEqual(builtDoc.description, nativeDoc.description, `${name}: description mismatch`);
       const nativeGlobs = R.parseGlobsField(nativeFm);
       const builtGlobs = R.parseGlobsField(builtFm);
-      if (nativeAlways) {
+      if (nativeDoc.alwaysApply) {
         assert.strictEqual(builtGlobs, null, `${name}: built must omit globs when alwaysApply true`);
       } else {
         assert.deepStrictEqual(builtGlobs, nativeGlobs, `${name}: globs list mismatch`);
@@ -515,6 +512,207 @@ function runTests() {
     console.log('parseGlobs oracle files: source=' + sourceN + ' built=' + builtN + ' yaml=' + yamlN + ' explicit=' + explicitN);
   });
 
+
+  t('loadRuleFrontmatterFields: yaml-true values for description and alwaysApply', () => {
+    const label = 'synthetic/native.md';
+    assert.strictEqual(
+      R.loadRuleFrontmatterFields("description: \"it's\"\nalwaysApply: false", label).description,
+      "it's"
+    );
+    assert.strictEqual(
+      R.loadRuleFrontmatterFields('description: "say \\"hi\\""\nalwaysApply: false', label).description,
+      'say "hi"'
+    );
+    assert.strictEqual(
+      R.loadRuleFrontmatterFields('description: a # b\nalwaysApply: false', label).description,
+      'a'
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: " "\nalwaysApply: false', label),
+      /non-empty string/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: 123\nalwaysApply: false', label),
+      /non-empty string/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: true\nalwaysApply: false', label),
+      /non-empty string/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('alwaysApply: false', label),
+      /description must be a non-empty string/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: "false"', label),
+      /alwaysApply must be boolean/
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: yes', label),
+      /alwaysApply must be boolean/
+    );
+  });
+
+  t('transformRule native without frontmatter throws with file label', () => {
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'common',
+        relFile: 'bare.md',
+        content: null,
+        nativeContent: '# only body\n',
+        siblingFiles: new Set(),
+      }),
+      err => err.message.includes('common/bare.md') && /missing description/.test(err.message)
+    );
+  });
+
+  t('transformRule native: BOM+CRLF and description round-trip via yaml.load', () => {
+    const body = '\r\n# Title\r\n';
+    const native = `\uFEFF---\r\ndescription: 'it''s'\r\nglobs: "*.ts"\r\nalwaysApply: false\r\n---${body}`;
+    const out = R.transformRule({
+      namespace: 'common',
+      relFile: 'synthetic.md',
+      content: null,
+      nativeContent: native,
+      siblingFiles: new Set(),
+    });
+    const yaml = require('js-yaml');
+    const builtFm = T.splitFrontmatter(out.content).frontmatter;
+    const doc = yaml.load(builtFm, { schema: yaml.JSON_SCHEMA });
+    assert.strictEqual(doc.description, "it's");
+    assert.ok(!builtFm.includes("it''s"), 'must not re-escape yaml single-quote style');
+    assert.match(out.content, /^---\n/);
+  });
+
+  t('transformRule: upstream paths flow-array and comma string become canonical globs', () => {
+    const mk = pathsLine => R.transformRule({
+      namespace: 'typescript',
+      relFile: 'lint.md',
+      content: `---\n${pathsLine}\n---\n\n# Lint\n`,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    const flow = mk('paths: ["**/*.ts", "**/*.tsx"]');
+    assert.ok(flow.content.includes('globs: "**/*.ts,**/*.tsx"'), flow.content.slice(0, 120));
+    const scalar = mk('paths: foo.ts, bar.ts');
+    assert.ok(scalar.content.includes('globs: "foo.ts,bar.ts"'), scalar.content);
+    const block = mk('paths:\n  - a\n  - b');
+    assert.ok(block.content.includes('globs: "a,b"'), block.content);
+  });
+
+  t('built rules with globs: list matches independent js-yaml paths/globs on sources', () => {
+    const yaml = require('js-yaml');
+    const splitLoaded = scalar => {
+      const parts = [];
+      let buf = '';
+      let depth = 0;
+      for (const c of scalar) {
+        if (c === '{') depth += 1;
+        else if (c === '}') {
+          if (depth === 0) throw new Error('oracle unbalanced brace');
+          depth -= 1;
+        } else if (c === ',' && depth === 0) {
+          parts.push(buf.trim());
+          buf = '';
+          continue;
+        }
+        buf += c;
+      }
+      parts.push(buf.trim());
+      return parts;
+    };
+    const exclusions = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')
+    );
+    const excludedFlats = new Set();
+    for (const key of Object.keys(exclusions.rules || {})) {
+      const parts = key.split('/');
+      if (parts[0] !== 'rules' || parts.length < 3) continue;
+      excludedFlats.add(`${parts[1]}-${parts.slice(2).join('-').replace(/\.md$/, '')}`);
+    }
+    const flatToUpstream = new Map();
+    const rulesRoot = path.join(REPO_ROOT, 'rules');
+    for (const ns of R.listRuleNamespaces(REPO_ROOT)) {
+      const walk = (dir, relPrefix) => {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, e.name);
+          if (e.isDirectory()) walk(full, relPrefix ? `${relPrefix}/${e.name}` : e.name);
+          else if (e.isFile() && e.name.endsWith('.md')) {
+            const rel = relPrefix ? `${relPrefix}/${e.name}` : e.name;
+            const flat = T.flattenRuleName(ns, rel);
+            if (flat) flatToUpstream.set(flat.replace(/\.mdc$/, ''), path.join(rulesRoot, ns, rel));
+          }
+        }
+      };
+      walk(path.join(rulesRoot, ns), '');
+    }
+    const nativeMap = R.listNativeRules(REPO_ROOT);
+    let n = 0;
+    for (const f of listBuiltRules()) {
+      const builtFm = T.splitFrontmatter(fs.readFileSync(path.join(OUT_ROOT, 'rules', f), 'utf8')).frontmatter;
+      if (T.getFrontmatterField(builtFm, 'alwaysApply') !== 'false') continue;
+      const flat = f.slice(0, -4);
+      let sourceFm = null;
+      if (nativeMap.has(flat) && !excludedFlats.has(flat)) {
+        sourceFm = T.splitFrontmatter(fs.readFileSync(nativeMap.get(flat), 'utf8')).frontmatter;
+      } else {
+        const upstream = flatToUpstream.get(flat);
+        if (upstream && fs.existsSync(upstream)) {
+          sourceFm = T.splitFrontmatter(fs.readFileSync(upstream, 'utf8')).frontmatter;
+        }
+      }
+      assert.ok(sourceFm, `${f}: no source frontmatter`);
+      const key = /^globs:/m.test(sourceFm) ? 'globs' : 'paths';
+      const value = yaml.load(sourceFm, { schema: yaml.JSON_SCHEMA })[key];
+      const expected = typeof value === 'string' ? splitLoaded(value) : value;
+      const builtList = R.parseGlobsField(builtFm);
+      assert.deepStrictEqual(builtList, expected, `${f}: globs list vs source ${key}`);
+      n += 1;
+    }
+    assert.strictEqual(n, 91);
+  });
+
+  t('transformRule: alwaysApply true omits globs key in build output', () => {
+    const native = '---\ndescription: x\nglobs: "*.ts"\nalwaysApply: true\n---\n\n# B\n';
+    const nativeOut = R.transformRule({
+      namespace: 'common',
+      relFile: 'agents.md',
+      content: null,
+      nativeContent: native,
+      siblingFiles: new Set(),
+    });
+    const nativeFm = T.splitFrontmatter(nativeOut.content).frontmatter;
+    assert.ok(!/^globs:/m.test(nativeFm), 'native alwaysApply true must drop globs');
+    const upstream = '---\npaths:\n  - "**/*.ts"\n---\n\n# Common\n';
+    const upOut = R.transformRule({
+      namespace: 'common',
+      relFile: 'testing.md',
+      content: upstream,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    const upFm = T.splitFrontmatter(upOut.content).frontmatter;
+    assert.ok(!/^globs:/m.test(upFm), 'common namespace must omit globs (alwaysApply true)');
+  });
+
+  t('assertGlobCanonElement and formatCanonicalGlobsLine rejections name file label', () => {
+    const label = 'typescript/lint.md';
+    const expectReject = (glob, re) => {
+      assert.throws(() => R.assertGlobCanonElement(glob, label), err => {
+        assert.ok(err.message.includes(label), err.message);
+        assert.match(err.message, re);
+        return true;
+      });
+    };
+    expectReject('a\nb', /newline/);
+    expectReject('a"b', /cannot be emitted/);
+    expectReject('a\\b', /cannot be emitted/);
+    expectReject('a,b', /comma outside braces/);
+    expectReject('a{b', /unbalanced brace/);
+    const good = R.formatCanonicalGlobsLine(['**/*.ts', 'a{b,c}'], label);
+    assert.strictEqual(good, 'globs: "**/*.ts,a{b,c}"');
+    assert.deepStrictEqual(R.parseGlobsField(good), ['**/*.ts', 'a{b,c}']);
+  });
 
   // 11. determinism
   t('two builds are byte-identical (phase 2)', () => {

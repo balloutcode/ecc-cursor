@@ -196,30 +196,31 @@ function validateSkills() {
   return count;
 }
 
-function validateRules() {
+function validateRules(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
-  for (const file of listMd(path.join(PLUGIN_ROOT, 'rules'), '.mdc')) {
+  for (const file of listMd(path.join(pluginRoot, 'rules'), '.mdc')) {
     count += 1;
     const content = fs.readFileSync(file, 'utf8');
-    const rel = path.relative(PLUGIN_ROOT, file);
+    const rel = path.relative(pluginRoot, file);
     const fm = T.splitFrontmatter(content).frontmatter;
     if (!fm) {
-      fail(`rule without frontmatter: ${rel}`);
+      failFn(`rule without frontmatter: ${rel}`);
       continue;
     }
-    if (!T.getFrontmatterField(fm, 'description')) fail(`rule without description: ${rel}`);
-    if (T.getFrontmatterField(fm, 'alwaysApply') === null) fail(`rule without alwaysApply: ${rel}`);
+    if (!T.getFrontmatterField(fm, 'description')) failFn(`rule without description: ${rel}`);
+    if (T.getFrontmatterField(fm, 'alwaysApply') === null) failFn(`rule without alwaysApply: ${rel}`);
     if (T.getFrontmatterField(fm, 'alwaysApply') === 'false' && !/^globs:/m.test(fm)) {
-      fail(`rule with alwaysApply: false but no globs: ${rel}`);
+      failFn(`rule with alwaysApply: false but no globs: ${rel}`);
     }
     if (/^globs:/m.test(fm)) {
-      const globs = R.parseGlobsField(fm);
-      if (!globs || globs.length === 0) {
-        fail(`rule globs field empty or invalid: ${rel}`);
+      try {
+        R.parseGlobsField(fm);
+      } catch (err) {
+        failFn(`rule globs field empty or invalid: ${rel} (${err.message})`);
       }
     }
-    if (/^paths:/m.test(fm)) fail(`rule still has Claude-style paths: ${rel}`);
-    if (content.includes('.claude/')) fail(`rule references .claude/: ${rel}`);
+    if (/^paths:/m.test(fm)) failFn(`rule still has Claude-style paths: ${rel}`);
+    if (content.includes('.claude/')) failFn(`rule references .claude/: ${rel}`);
   }
   return count;
 }
@@ -329,6 +330,7 @@ if (require.main === module) {
 
 module.exports = {
   validateManifest,
+  validateRules,
   validateMcp,
   undeclaredMcpVariables,
   authorKeyErrors,

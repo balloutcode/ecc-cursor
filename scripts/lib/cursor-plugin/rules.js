@@ -329,6 +329,37 @@ function transformRuleBody(body, namespace, siblingFiles) {
  * names) after the phase-2 link fixes. Bare agent references are renamed to
  * the plugin's ecc-* agents; the replacement count lands in meta.
  */
+/**
+ * Load description and alwaysApply from rule frontmatter via js-yaml JSON_SCHEMA
+ * (same contract as rules-frontmatter phase-check).
+ */
+function loadRuleFrontmatterFields(frontmatter, fileLabel) {
+  if (!frontmatter || String(frontmatter).trim() === '') {
+    throw new Error(`${fileLabel}: missing description`);
+  }
+  let doc;
+  try {
+    doc = yaml.load(frontmatter, { schema: YAML_GLOBS_SCHEMA });
+  } catch (e) {
+    throw new Error(`${fileLabel}: invalid YAML frontmatter`);
+  }
+  if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
+    throw new Error(`${fileLabel}: invalid YAML frontmatter`);
+  }
+  const description = doc.description;
+  if (typeof description !== 'string' || description.trim() === '') {
+    throw new Error(`${fileLabel}: description must be a non-empty string`);
+  }
+  if (typeof doc.alwaysApply !== 'boolean') {
+    throw new Error(`${fileLabel}: alwaysApply must be boolean`);
+  }
+  return { description, alwaysApply: doc.alwaysApply };
+}
+
+function stripLeadingBom(text) {
+  return String(text).replace(/^\uFEFF/, '');
+}
+
 function transformRule({ namespace, relFile, content, nativeContent, agentRefs, siblingFiles }) {
   const applyAgentRefs = body => {
     if (!agentRefs) return { body, agentRefReplacements: 0, agentRefStructured: 0 };
@@ -343,18 +374,15 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
   const fileLabel = `${namespace}/${relFile}`;
 
   if (nativeContent !== null && nativeContent !== undefined) {
-    const parts = T.splitFrontmatter(nativeContent);
+    const nativeStripped = stripLeadingBom(nativeContent);
+    const parts = T.splitFrontmatter(nativeStripped);
     const frontmatter = parts.frontmatter || '';
     const renamed = applyAgentRefs(transformRuleBody(
-      parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeContent,
+      parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeStripped,
       namespace,
       siblingFiles
     ));
-    const rawDesc = T.getFrontmatterField(frontmatter, 'description');
-    const description = rawDesc != null
-      ? rawDesc.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')
-      : null;
-    const alwaysApply = T.getFrontmatterField(frontmatter, 'alwaysApply') === 'true';
+    const { description, alwaysApply } = loadRuleFrontmatterFields(frontmatter, fileLabel);
     const globsList = parseGlobsField(frontmatter) || [];
     const fmOut = buildRuleFrontmatter({
       description,
@@ -376,10 +404,11 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
     };
   }
 
-  const parts = T.splitFrontmatter(content);
+  const upstreamStripped = stripLeadingBom(content);
+  const parts = T.splitFrontmatter(upstreamStripped);
   const globsList = parseGlobsField(parts.frontmatter, 'paths') || [];
   const renamed = applyAgentRefs(transformRuleBody(
-    parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content,
+    parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : upstreamStripped,
     namespace,
     siblingFiles
   ));
@@ -453,7 +482,9 @@ module.exports = {
   listRuleNamespaces,
   parseGlobsField,
   parsePathsList,
+  loadRuleFrontmatterFields,
   formatCanonicalGlobsLine,
+  assertGlobCanonElement,
   buildRuleFrontmatter,
   extractH1,
   transformRuleBody,
