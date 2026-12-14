@@ -24,6 +24,7 @@ const {
   formatBuildFailure,
   HEAD_SNAPSHOT_PARALLEL_MSG,
   pruneOrphanBundleTempDirs,
+  resolveBaseSha,
 } = require('../lib/cursor-plugin/bundle-diff');
 
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
@@ -115,6 +116,10 @@ function runBundleDiffCli(argv, options = {}) {
       repoRoot: REPO_ROOT,
     });
     const base = args.base || resolveDefaultBase(REPO_ROOT);
+    const shaRes = (options.resolveBaseSha || resolveBaseSha)(base, REPO_ROOT);
+    if (!shaRes.ok) {
+      return fail(shaRes.error);
+    }
     const liveBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
     const spawnBuild = options.spawnNodeBuild || spawnNodeBuild;
     let build;

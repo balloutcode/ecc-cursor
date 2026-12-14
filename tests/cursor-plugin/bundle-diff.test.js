@@ -40,6 +40,8 @@ const {
   validateBundleDiffConfig,
   formatBuildFailure,
   pruneOrphanBundleTempDirs,
+  pruneOrphanBundleWorktreeRegistrations,
+  resolveBaseSha,
   isProcessAlive,
 } = require('../../scripts/lib/cursor-plugin/bundle-diff');
 const {
@@ -47,6 +49,8 @@ const {
   PhaseLoadError,
 } = require('../../scripts/lib/cursor-plugin/verify');
 const { runGit: runGitDefault } = require('../../scripts/lib/cursor-plugin/git-paths');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 function test(name, fn) {
   try {
@@ -367,10 +371,19 @@ async function runTests() {
   check('runBundleDiffCli cleans head snapshot on failure (no process.exit)', () => {
     const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
     const before = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
-    const code = runBundleDiffCli(['node', 'bundle-diff.js', '--base', 'not-a-git-ref-zzz']);
-    assert.strictEqual(code, 1);
+    const captured = withStderr(() => runBundleDiffCli(
+      ['node', 'bundle-diff.js', '--base', 'not-a-git-ref-zzz']
+    ));
+    assert.strictEqual(captured.code, 1);
+    assert.strictEqual(captured.text.trim(), 'base ref not found: not-a-git-ref-zzz');
     const after = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
     assert.deepStrictEqual(after, before);
+  });
+
+  check('resolveBaseSha returns one-line error for missing ref', () => {
+    const res = resolveBaseSha('nosuchref', REPO_ROOT);
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.error, 'base ref not found: nosuchref');
   });
 
   check('forceRemoveWorktree falls back when git worktree remove returns non-zero', () => {
@@ -726,6 +739,45 @@ async function runTests() {
       });
       assert.ok(fs.existsSync(path.join(target, 'keep.txt')));
       assert.ok(!fs.existsSync(link));
+    });
+  });
+
+  check('pruneOrphanBundleWorktreeRegistrations parses -z worktree path with embedded newline', () => {
+    const deadPid = 2147483646;
+    const tmpRoot = '/tmp';
+    const evilPath = `${tmpRoot}/ecc-bundle-base-${deadPid}-zz\nTAIL`;
+    const stdout = `worktree ${evilPath}\0HEAD ${'a'.repeat(40)}\0\n`;
+    let removedPath = null;
+    const runGit = (args) => {
+      const cmd = args.join(' ');
+      if (cmd.includes('worktree list') && cmd.includes('-z')) {
+        return { status: 0, stdout, stderr: '' };
+      }
+      if (args[0] === 'worktree' && args[1] === 'remove') {
+        removedPath = args[args.length - 1];
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      if (args[0] === 'worktree' && args[1] === 'prune') {
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    pruneOrphanBundleWorktreeRegistrations(runGit, REPO_ROOT, tmpRoot);
+    assert.strictEqual(removedPath, evilPath);
+  });
+
+  check('pruneOrphanBundleTempDirs removes dead-pid worktree when path has spaces', () => {
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const repo = path.join(tmpRoot, 'repo');
+      initTestRepo(repo);
+      const wtPath = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-has space`);
+      gitIn(repo, ['worktree', 'add', '--detach', wtPath]);
+      fs.rmSync(wtPath, { recursive: true, force: true });
+      const runGit = args => runGitDefault(args, repo);
+      pruneOrphanBundleTempDirs({ tmpRoot, repoRoot: repo, runGit });
+      const list = gitIn(repo, ['worktree', 'list']);
+      assert.ok(!list.includes(wtPath), list);
     });
   });
 

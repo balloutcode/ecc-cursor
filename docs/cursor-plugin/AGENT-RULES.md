@@ -252,16 +252,18 @@ writable via `devHarnessPaths` in `cursor-plugin/maps/scope.json`:
   `ECC-NATIVE-S1`).
 - `.claude/settings.json` — `PostToolUse` hook →
   `scripts/cursor-plugin/dev-hooks/post-tool.js`.
-- `.cursor/environment.json` — Cloud Agent `install` script (`npm ci --ignore-scripts`,
-  then restore `yarn.lock` and `scripts/memory-mcp.mjs` even on failure; see
+- `.cursor/environment.json` — Cloud Agent `install` script (`s=0; npm ci
+  --ignore-scripts || s=$?; git checkout -- yarn.lock scripts/memory-mcp.mjs;
+  exit $s` so restore runs even under `sh -e`; see
   https://cursor.com/docs/cloud-agent/setup and
   https://www.cursor.com/schemas/environment.schema.json); not copied into the
   plugin bundle.
 
 Builds use the configuration from the environment's default branch
-(https://cursor.com/docs/cloud-agent/configuration-in-code); committed
-`.cursor/environment.json` changes apply after merge to the default branch and
-a new Build.
+(https://cursor.com/docs/cloud-agent/configuration-in-code). For feature branch
+changes, commit and push the configuration, then start an agent on the branch.
+Grok Build checks out the requested branch on top of the active Build, and the
+agent can rerun the install command when the branch changes dependencies.
 
 Cloud agents load project `.cursor/rules/*.mdc` and `.cursor/skills/*` from
 **main at session start**; these surfaces take effect after merge to `main`.

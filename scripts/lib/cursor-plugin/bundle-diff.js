@@ -393,12 +393,9 @@ function mergeBundleDiff(parentCfg, childCfg, phaseId) {
 }
 
 function resolveBaseSha(baseRef, repoRoot, runGit = runGitDefault) {
-  const rev = runGit(['rev-parse', '--verify', baseRef], repoRoot);
+  const rev = runGit(['rev-parse', '--verify', `${baseRef}^{commit}`], repoRoot);
   if (rev.status !== 0) {
-    return {
-      ok: false,
-      error: (rev.stderr || rev.stdout || `invalid ref ${baseRef}`).trim(),
-    };
+    return { ok: false, error: `base ref not found: ${baseRef}` };
   }
   return { ok: true, sha: (rev.stdout || '').trim() };
 }
@@ -434,12 +431,12 @@ function orphanBundleWorktreePathRe(tmpRoot) {
 }
 
 function pruneOrphanBundleWorktreeRegistrations(runGit, repoRoot, tmpRoot) {
-  const list = runGit(['worktree', 'list', '--porcelain'], repoRoot);
+  const list = runGit(['worktree', 'list', '--porcelain', '-z'], repoRoot);
   if (list.status !== 0) return;
   const pathRe = orphanBundleWorktreePathRe(tmpRoot);
-  for (const line of (list.stdout || '').split(/\r?\n/)) {
-    if (!line.startsWith('worktree ')) continue;
-    const wtPath = line.slice('worktree '.length);
+  for (const part of String(list.stdout || '').split('\0')) {
+    if (!part.startsWith('worktree ')) continue;
+    const wtPath = part.slice('worktree '.length);
     const m = wtPath.match(pathRe);
     if (!m) continue;
     const pid = Number(m[2]);
@@ -881,6 +878,7 @@ module.exports = {
   rmDirQuiet,
   renameReplaceCache,
   pruneOrphanBundleTempDirs,
+  pruneOrphanBundleWorktreeRegistrations,
   isProcessAlive,
   ORPHAN_BUNDLE_TMP_RE,
 };
