@@ -32,7 +32,6 @@ function loadLedger(filePath) {
 
 function unknownFields(obj, allowed, prefix) {
   const errors = [];
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return errors;
   for (const k of Object.keys(obj)) {
     if (!allowed.has(k)) errors.push(`${prefix}: unknown field "${k}"`);
   }
@@ -150,29 +149,39 @@ function validateLedger(doc) {
   return errors;
 }
 
+function isLedgerRecord(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
 function summarize(doc) {
   const byClass = Object.fromEntries([...CLASSES].map(c => [c, 0]));
   const byPhase = Object.create(null);
   const byStatus = Object.fromEntries([...STATUSES].map(s => [s, 0]));
   let reviewTotal = 0;
   let reviewClean = 0;
+  let entryTotal = 0;
+  const findingsPerReview = {};
 
-  for (const r of doc.reviews || []) {
-    reviewTotal += 1;
-    if (r.verdict === 'clean') reviewClean += 1;
+  if (isLedgerRecord(doc)) {
+    const reviews = Array.isArray(doc.reviews) ? doc.reviews : [];
+    const entries = Array.isArray(doc.entries) ? doc.entries : [];
+
+    for (const r of reviews) {
+      if (!isLedgerRecord(r)) continue;
+      reviewTotal += 1;
+      if (r.verdict === 'clean') reviewClean += 1;
+    }
+
+    for (const e of entries) {
+      if (!isLedgerRecord(e)) continue;
+      entryTotal += 1;
+      if (CLASSES.has(e.class)) byClass[e.class] += 1;
+      byPhase[e.phase] = (byPhase[e.phase] || 0) + 1;
+      if (STATUSES.has(e.status)) byStatus[e.status] += 1;
+      const rk = reviewKey(e);
+      findingsPerReview[rk] = (findingsPerReview[rk] || 0) + 1;
+    }
   }
-
-  const findingsPerReview = Object.create(null);
-  for (const e of doc.entries || []) {
-    if (byClass[e.class] !== undefined) byClass[e.class] += 1;
-    byPhase[e.phase] = (byPhase[e.phase] || 0) + 1;
-    if (byStatus[e.status] !== undefined) byStatus[e.status] += 1;
-    const rk = reviewKey(e);
-    findingsPerReview[rk] = (findingsPerReview[rk] || 0) + 1;
-  }
-
-  const findingsCounts = Object.values(findingsPerReview);
-  const entryTotal = (doc.entries || []).length;
 
   return {
     entryTotal,
@@ -181,7 +190,7 @@ function summarize(doc) {
     byStatus,
     reviewTotal,
     reviewClean,
-    findingsPerReview: findingsCounts,
+    findingsPerReview: Object.values(findingsPerReview),
   };
 }
 

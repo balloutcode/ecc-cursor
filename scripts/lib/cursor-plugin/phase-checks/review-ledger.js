@@ -14,7 +14,10 @@ function run(ctx) {
   try {
     doc = loadLedger(ledgerPath);
   } catch (err) {
-    return { ok: false, details: err.message || String(err) };
+    const details = err instanceof SyntaxError
+      ? 'invalid JSON'
+      : String((err && err.message) || err).split('\n')[0];
+    return { ok: false, details };
   }
   const errors = validateLedger(doc);
   if (errors.length) {

@@ -11,7 +11,13 @@
     {"id":"H5B-R1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","verdict":"findings"},
     {"id":"H5B-R2","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","verdict":"findings"},
     {"id":"H5B-F1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
-    {"id":"H5B-S1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","verdict":"findings"}
+    {"id":"H5B-S1","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","verdict":"findings"},
+    {"id":"H5B-F2","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"final","round":2,"reviewer":"grok-4.7 xhigh","verdict":"clean"},
+    {"id":"H5B-S2","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","verdict":"clean"},
+    {"id":"H5C-F1","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
+    {"id":"H5C-S1","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","verdict":"clean"},
+    {"id":"H5C-F2","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":2,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
+    {"id":"H5C-S2","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","verdict":"findings"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
@@ -32,6 +38,11 @@
     {"id":"H5B-006","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","class":"bug","severity":"low","status":"closed","closedBy":"0965f7d919e84ec841cd0137db25124e7a3add1f","text":"open/rejected entries missing the closedBy key passed validateLedger"},
     {"id":"H5B-007","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"second-opinion","round":1,"reviewer":"gemini-4-neon high","class":"miss","severity":"low","status":"closed","closedBy":"0965f7d919e84ec841cd0137db25124e7a3add1f","text":"Negative tests missed root, comment, arrays, required strings, phase-check and CLI"},
     {"id":"H5B-008","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","class":"miss","severity":"low","status":"closed","closedBy":"0965f7d919e84ec841cd0137db25124e7a3add1f","text":"Same untested validator, phase-check, and CLI error branches, found independently"},
-    {"id":"H5B-009","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","class":"wrong-fact","severity":"low","status":"closed","closedBy":"0965f7d919e84ec841cd0137db25124e7a3add1f","text":"Deferred note wrongly claimed the environment.json schema is too large"}
+    {"id":"H5B-009","branch":"cursor-plugin/harness-5b-ledger","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","class":"wrong-fact","severity":"low","status":"closed","closedBy":"0965f7d919e84ec841cd0137db25124e7a3add1f","text":"Deferred note wrongly claimed the environment.json schema is too large"},
+    {"id":"H5C-001","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":1,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"low","status":"closed","closedBy":"50d32fbc31f2c6fc12dc15e6d22ca907c752fdab","text":"summarize crashed on array/null roots and inherited entries iterator"},
+    {"id":"H5C-002","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","class":"miss","severity":"low","status":"closed","closedBy":"c53a71241a7d944f443699e623ddab64f4feebf5","text":"Redundant isLedgerRecord(doc) in summarize helpers; mutating any one layer survived"},
+    {"id":"H5C-003","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","class":"miss","severity":"low","status":"closed","closedBy":"c53a71241a7d944f443699e623ddab64f4feebf5","text":"Non-array entries fixture used a string, so doc.entries || [] still passed"},
+    {"id":"H5C-004","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"second-opinion","round":2,"reviewer":"gemini-4-neon high","class":"miss","severity":"low","status":"closed","closedBy":"c53a71241a7d944f443699e623ddab64f4feebf5","text":"No hostile status test; byStatus lookup would create an own constructor key"},
+    {"id":"H5C-005","branch":"cursor-plugin/harness-5c-tails","phase":"harness","stage":"final","round":2,"reviewer":"grok-4.7 xhigh","class":"miss","severity":"low","status":"closed","closedBy":"c53a71241a7d944f443699e623ddab64f4feebf5","text":"Same untested hostile status path in summarize, found independently"}
   ]
 }
