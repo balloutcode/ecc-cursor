@@ -1364,6 +1364,39 @@ function runTests() {
     });
   });
 
+  check('runVerify removes a dead-pid orphan head dir when steps are skipped', () => {
+    const full = '/tmp/ecc-bundle-head-2147483646-verify-orphan';
+    fs.rmSync(full, { recursive: true, force: true });
+    fs.mkdirSync(full);
+    try {
+      const result = runVerify({
+        args: { skip: [...CORE_STEP_IDS], base: 'nosuchref-orphan-verify' },
+      });
+      assert.ok(!fs.existsSync(full), 'orphan head dir removed');
+      assert.ok(result.summary.includes('## SUMMARY'));
+    } finally {
+      fs.rmSync(full, { recursive: true, force: true });
+    }
+  });
+
+  check('runVerify keeps going when orphan prune throws', () => {
+    let pruned = false;
+    let result;
+    try {
+      result = runVerify({
+        args: { skip: [...CORE_STEP_IDS] },
+        pruneOrphanBundleTempDirs() {
+          pruned = true;
+          throw new Error('PRUNE_BOOM');
+        },
+      });
+    } catch (err) {
+      assert.fail(`prune error escaped: ${err.message}`);
+    }
+    assert.strictEqual(pruned, true);
+    assert.ok(result.summary.includes('## SUMMARY'));
+  });
+
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);
   return failed === 0 ? 0 : 1;
 }

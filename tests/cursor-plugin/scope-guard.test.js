@@ -173,56 +173,78 @@ function runTests() {
     }
   });
 
-  check('.cursor/environment.json install validates against environment schema', () => {
+  check('.cursor/environment.json install restores yarn.lock and memory-mcp.mjs', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: environment.json install (win32)');
+      return;
+    }
     const envPath = path.join(REPO_ROOT, '.cursor', 'environment.json');
-    const env = JSON.parse(fs.readFileSync(envPath, 'utf8'));
-    const Ajv = require('ajv');
-    const https = require('https');
-    const schemaUrl = 'https://www.cursor.com/schemas/environment.schema.json';
-    const schemaJson = spawnSync('curl', ['-fsSL', schemaUrl], {
-      encoding: 'utf8',
-      timeout: 60000,
-    });
-    assert.strictEqual(schemaJson.status, 0, schemaJson.stderr);
-    const ajv = new Ajv({ allErrors: true, strict: false, validateSchema: false });
-    const validate = ajv.compile(JSON.parse(schemaJson.stdout));
-    assert.ok(validate(env), JSON.stringify(validate.errors));
-    const install = env.install;
-    assert.ok(install.includes('|| s=$?'), install);
-    const runners = ['sh -c', 'sh -ec', 'bash -c'];
-    const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-env-install-fake-'));
+    const raw = fs.readFileSync(envPath, 'utf8');
+    assert.ok(raw.endsWith('\n'), 'environment.json must end with a newline');
+    const env = JSON.parse(raw);
+    assert.ok(env && typeof env === 'object' && !Array.isArray(env), 'JSON object');
+    assert.deepStrictEqual(Object.keys(env), ['install']);
+    assert.strictEqual(typeof env.install, 'string');
+    const expected = 's=0; npm ci --ignore-scripts || s=$?; git checkout -- yarn.lock scripts/memory-mcp.mjs; exit $s';
+    assert.strictEqual(env.install, expected);
+
+    const repo = fs.mkdtempSync(path.join('/tmp', 'ecc-env-install-'));
+    const fakeBin = fs.mkdtempSync(path.join('/tmp', 'ecc-env-npm-'));
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'ecc',
+      GIT_AUTHOR_EMAIL: 'ecc@example.com',
+      GIT_COMMITTER_NAME: 'ecc',
+      GIT_COMMITTER_EMAIL: 'ecc@example.com',
+      PATH: `${fakeBin}:${process.env.PATH || ''}`,
+    };
+    const git = (args) => {
+      const r = spawnSync('git', args, { cwd: repo, env: gitEnv, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${(r.stderr || r.stdout || '').trim()}`);
+    };
     try {
-      fs.writeFileSync(path.join(fakeBin, 'npm'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      for (const runner of runners) {
-        const shell = runner.split(' ')[0];
-        const flag = runner.includes('-ec') ? '-ec' : '-c';
-        const r = spawnSync(shell, [flag, install], {
-          cwd: REPO_ROOT,
-          env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
-          encoding: 'utf8',
-        });
-        assert.notStrictEqual(r.status, 0, runner);
-        const dirty = spawnSync('git', ['status', '--porcelain', 'yarn.lock'], {
-          cwd: REPO_ROOT,
-          encoding: 'utf8',
-        });
-        assert.strictEqual((dirty.stdout || '').trim(), '', runner);
+      fs.writeFileSync(path.join(fakeBin, 'npm'), [
+        '#!/bin/sh',
+        "printf 'DIRTY\\n' >> yarn.lock",
+        'chmod 755 scripts/memory-mcp.mjs',
+        'exit "${NPM_EXIT:-1}"',
+        '',
+      ].join('\n'), { mode: 0o755 });
+      git(['init', '-b', 'main']);
+      git(['config', 'core.filemode', 'true']);
+      fs.mkdirSync(path.join(repo, 'scripts'));
+      const lockBody = 'lock-v1\n';
+      const mcpBody = 'console.log("mcp")\n';
+      const lockPath = path.join(repo, 'yarn.lock');
+      const mcpPath = path.join(repo, 'scripts', 'memory-mcp.mjs');
+      fs.writeFileSync(lockPath, lockBody, { mode: 0o644 });
+      fs.writeFileSync(mcpPath, mcpBody, { mode: 0o644 });
+      fs.chmodSync(lockPath, 0o644);
+      fs.chmodSync(mcpPath, 0o644);
+      git(['add', 'yarn.lock', 'scripts/memory-mcp.mjs']);
+      git(['-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
+      const modeOf = (rel) => fs.statSync(path.join(repo, rel)).mode & 0o777;
+      assert.strictEqual(modeOf('yarn.lock'), 0o644);
+      assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644);
+
+      for (const npmExit of [1, 0]) {
+        for (const flag of ['-c', '-ec']) {
+          git(['checkout', '--', 'yarn.lock', 'scripts/memory-mcp.mjs']);
+          const r = spawnSync('sh', [flag, env.install], {
+            cwd: repo,
+            env: { ...gitEnv, NPM_EXIT: String(npmExit) },
+            encoding: 'utf8',
+          });
+          assert.strictEqual(r.status, npmExit, `sh ${flag} exit ${npmExit}: ${r.stderr || r.stdout}`);
+          assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), lockBody, `yarn.lock sh ${flag} ${npmExit}`);
+          assert.strictEqual(fs.readFileSync(mcpPath, 'utf8'), mcpBody, `memory-mcp sh ${flag} ${npmExit}`);
+          assert.strictEqual(modeOf('yarn.lock'), 0o644, `yarn.lock mode sh ${flag}`);
+          assert.strictEqual(modeOf('scripts/memory-mcp.mjs'), 0o644, `memory-mcp mode sh ${flag}`);
+        }
       }
     } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
       fs.rmSync(fakeBin, { recursive: true, force: true });
-    }
-    if (fs.existsSync(path.join(REPO_ROOT, 'package-lock.json'))) {
-      for (let i = 0; i < 2; i += 1) {
-        const r = spawnSync('sh', ['-c', install], { cwd: REPO_ROOT, encoding: 'utf8' });
-        assert.strictEqual(r.status, 0, `real npm run ${i}: ${r.stderr}`);
-      }
-      for (const tracked of ['yarn.lock', 'scripts/memory-mcp.mjs']) {
-        const st = spawnSync('git', ['status', '--porcelain', '--', tracked], {
-          cwd: REPO_ROOT,
-          encoding: 'utf8',
-        });
-        assert.strictEqual((st.stdout || '').trim(), '', tracked);
-      }
     }
   });
 

@@ -1228,7 +1228,11 @@ function runVerify(options = {}) {
   const baseline = options.baseline || loadBaseline(options.baselinePath || BASELINE_PATH);
   const base = args.base || options.base || resolveDefaultBase(repoRoot);
 
-  (options.pruneOrphanBundleTempDirs || pruneOrphanBundleTempDirs)({ repoRoot });
+  try {
+    (options.pruneOrphanBundleTempDirs || pruneOrphanBundleTempDirs)({ repoRoot });
+  } catch (_) {
+    /* orphan cleanup is best-effort */
+  }
 
   try {
   // a) preflight

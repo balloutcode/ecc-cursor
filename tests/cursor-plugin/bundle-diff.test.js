@@ -370,20 +370,119 @@ async function runTests() {
 
   check('runBundleDiffCli cleans head snapshot on failure (no process.exit)', () => {
     const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
-    const before = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
+    const destRoot = `/tmp/ecc-bundle-head-${process.pid}-clifail`;
+    const reportPath = path.join(os.tmpdir(), `ecc-cli-report-${process.pid}.json`);
+    fs.rmSync(destRoot, { recursive: true, force: true });
+    fs.writeFileSync(reportPath, JSON.stringify({ counts: { files: 1 } }));
+    let created = false;
+    try {
+      const captured = withStderr(() => runBundleDiffCli(
+        ['node', 'bundle-diff.js', '--base', 'HEAD'],
+        {
+          pruneOrphanBundleTempDirs: () => [],
+          spawnNodeBuild: () => ({ status: 0, stdout: '', stderr: '' }),
+          reportPath,
+          snapshotHeadBundle() {
+            created = true;
+            fs.mkdirSync(destRoot, { recursive: true });
+            return {
+              ok: true,
+              bundleRoot: destRoot,
+              destRoot,
+              cleanup() {
+                fs.rmSync(destRoot, { recursive: true, force: true });
+              },
+            };
+          },
+          ensureBaseBundle: () => ({ ok: false, error: 'base build exploded' }),
+        }
+      ));
+      assert.strictEqual(created, true, 'failure must happen after snapshotHeadBundle');
+      assert.strictEqual(captured.code, 1);
+      assert.ok(captured.text.includes('build failed'), captured.text);
+      assert.ok(!captured.text.includes('    at '), captured.text);
+      assert.ok(!fs.existsSync(destRoot), `head snapshot still present: ${destRoot}`);
+    } finally {
+      fs.rmSync(destRoot, { recursive: true, force: true });
+      fs.rmSync(reportPath, { force: true });
+    }
+  });
+
+  check('runBundleDiffCli rejects empty --base with one line', () => {
+    const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
+    const argvs = [
+      ['node', 'bundle-diff.js', '--base', ''],
+      ['node', 'bundle-diff.js', '--base='],
+      ['node', 'bundle-diff.js', '--base'],
+    ];
+    for (const argv of argvs) {
+      const captured = withStderr(() => runBundleDiffCli(argv, {
+        pruneOrphanBundleTempDirs: () => [],
+        spawnNodeBuild() { throw new Error('spawn should not run'); },
+      }));
+      assert.strictEqual(captured.code, 1, argv.join(' '));
+      assert.strictEqual(captured.text.trim(), 'base ref is empty', captured.text);
+      assert.strictEqual(
+        captured.text.split(/\n/).filter(line => line.trim()).length,
+        1,
+        captured.text
+      );
+    }
+  });
+
+  check('runBundleDiffCli ignores prune errors and still reports the base ref', () => {
+    const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
+    let pruned = false;
     const captured = withStderr(() => runBundleDiffCli(
-      ['node', 'bundle-diff.js', '--base', 'not-a-git-ref-zzz']
+      ['node', 'bundle-diff.js', '--base', 'nosuchref-prune-boom'],
+      {
+        pruneOrphanBundleTempDirs() {
+          pruned = true;
+          throw new Error('PRUNE_BOOM');
+        },
+      }
     ));
+    assert.strictEqual(pruned, true);
     assert.strictEqual(captured.code, 1);
-    assert.strictEqual(captured.text.trim(), 'base ref not found: not-a-git-ref-zzz');
-    const after = fs.readdirSync('/tmp').filter(n => n.startsWith(`ecc-bundle-head-${process.pid}`));
-    assert.deepStrictEqual(after, before);
+    assert.strictEqual(captured.text.trim(), 'base ref not found: nosuchref-prune-boom');
+    assert.ok(!captured.text.includes('PRUNE_BOOM'), captured.text);
+  });
+
+  check('runBundleDiffCli removes a dead-pid orphan head dir at start', () => {
+    const { runBundleDiffCli } = require('../../scripts/cursor-plugin/bundle-diff');
+    const full = '/tmp/ecc-bundle-head-2147483646-cli-orphan';
+    fs.rmSync(full, { recursive: true, force: true });
+    fs.mkdirSync(full);
+    try {
+      const captured = withStderr(() => runBundleDiffCli(
+        ['node', 'bundle-diff.js', '--base', 'nosuchref-orphan-cli']
+      ));
+      assert.strictEqual(captured.code, 1);
+      assert.strictEqual(captured.text.trim(), 'base ref not found: nosuchref-orphan-cli');
+      assert.ok(!fs.existsSync(full), 'orphan head dir removed');
+    } finally {
+      fs.rmSync(full, { recursive: true, force: true });
+    }
   });
 
   check('resolveBaseSha returns one-line error for missing ref', () => {
     const res = resolveBaseSha('nosuchref', REPO_ROOT);
     assert.strictEqual(res.ok, false);
     assert.strictEqual(res.error, 'base ref not found: nosuchref');
+  });
+
+  check('resolveBaseSha uses rev-parse --verify --end-of-options ref^{commit}', () => {
+    let seen = null;
+    const sha = 'ab'.repeat(20);
+    const res = resolveBaseSha('HEAD', REPO_ROOT, (args) => {
+      seen = args;
+      return { status: 0, stdout: `${sha}\n`, stderr: '' };
+    });
+    assert.deepStrictEqual(seen, [
+      'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}',
+    ]);
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.sha, sha);
   });
 
   check('forceRemoveWorktree falls back when git worktree remove returns non-zero', () => {
@@ -746,7 +845,7 @@ async function runTests() {
     const deadPid = 2147483646;
     const tmpRoot = '/tmp';
     const evilPath = `${tmpRoot}/ecc-bundle-base-${deadPid}-zz\nTAIL`;
-    const stdout = `worktree ${evilPath}\0HEAD ${'a'.repeat(40)}\0\n`;
+    const stdout = `worktree ${evilPath}\0HEAD ${'a'.repeat(40)}\0\0`;
     let removedPath = null;
     const runGit = (args) => {
       const cmd = args.join(' ');
@@ -763,6 +862,25 @@ async function runTests() {
       return { status: 0, stdout: '', stderr: '' };
     };
     pruneOrphanBundleWorktreeRegistrations(runGit, REPO_ROOT, tmpRoot);
+    assert.strictEqual(removedPath, evilPath);
+  });
+
+  check('pruneOrphanBundleWorktreeRegistrations matches tmpRoot with a trailing slash', () => {
+    const deadPid = 2147483646;
+    const evilPath = `/tmp/ecc-bundle-base-${deadPid}-trail`;
+    const stdout = `worktree ${evilPath}\0HEAD ${'a'.repeat(40)}\0\0`;
+    let removedPath = null;
+    const runGit = (args) => {
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        return { status: 0, stdout, stderr: '' };
+      }
+      if (args[0] === 'worktree' && args[1] === 'remove') {
+        removedPath = args[args.length - 1];
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    pruneOrphanBundleWorktreeRegistrations(runGit, REPO_ROOT, '/tmp/');
     assert.strictEqual(removedPath, evilPath);
   });
 
@@ -816,6 +934,76 @@ async function runTests() {
       assert.ok(fs.existsSync(liveWt));
       assert.ok(list.includes(liveWt), list);
       gitIn(repo, ['worktree', 'remove', '-f', liveWt]);
+    });
+  });
+
+  check('pruneOrphanBundleTempDirs ignores ENOENT while unlinking a symlink', () => {
+    if (process.platform === 'win32') {
+      console.log('  SKIP: symlink ENOENT race (Windows)');
+      return;
+    }
+    const deadPid = 2147483646;
+    withTempDir(tmpRoot => {
+      const target = path.join(tmpRoot, 'target');
+      fs.mkdirSync(target);
+      const headLink = path.join(tmpRoot, `ecc-bundle-head-${deadPid}-race`);
+      const baseLink = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-race`);
+      const wtLink = path.join(tmpRoot, `ecc-bundle-base-${deadPid}-wtlink`);
+      fs.symlinkSync(target, headLink);
+      fs.symlinkSync(target, baseLink);
+      fs.symlinkSync(target, wtLink);
+      const orig = fs.unlinkSync;
+      let unlinks = 0;
+      fs.unlinkSync = (p) => {
+        unlinks += 1;
+        const err = new Error(`ENOENT: ${p}`);
+        err.code = 'ENOENT';
+        throw err;
+      };
+      const runGit = () => ({ status: 0, stdout: '', stderr: '' });
+      try {
+        assert.doesNotThrow(() => pruneOrphanBundleTempDirs({
+          tmpRoot,
+          repoRoot: tmpRoot,
+          runGit,
+        }));
+        assert.doesNotThrow(() => forceRemoveWorktree(runGit, tmpRoot, wtLink));
+      } finally {
+        fs.unlinkSync = orig;
+      }
+      assert.ok(unlinks >= 3, `unlinkSync calls: ${unlinks}`);
+    });
+  });
+
+  check('isProcessAlive treats non-ESRCH and out-of-range pids as live', () => {
+    const origKill = process.kill;
+    const throwCode = (code) => {
+      const err = new Error(code);
+      err.code = code;
+      throw err;
+    };
+    try {
+      process.kill = () => throwCode('ESRCH');
+      assert.strictEqual(isProcessAlive(2147483648), true);
+      assert.strictEqual(isProcessAlive(123456), false);
+      process.kill = () => throwCode('EINVAL');
+      assert.strictEqual(isProcessAlive(123456), true);
+      process.kill = () => throwCode('EPERM');
+      assert.strictEqual(isProcessAlive(123456), true);
+    } finally {
+      process.kill = origKill;
+    }
+    assert.strictEqual(isProcessAlive(2147483648), true);
+    withTempDir(tmpRoot => {
+      const headDir = path.join(tmpRoot, 'ecc-bundle-head-2147483648-outofrange');
+      fs.mkdirSync(headDir);
+      const removed = pruneOrphanBundleTempDirs({
+        tmpRoot,
+        repoRoot: tmpRoot,
+        runGit: () => ({ status: 0, stdout: '', stderr: '' }),
+      });
+      assert.ok(!removed.includes(headDir));
+      assert.ok(fs.existsSync(headDir));
     });
   });
 

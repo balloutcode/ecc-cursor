@@ -393,7 +393,10 @@ function mergeBundleDiff(parentCfg, childCfg, phaseId) {
 }
 
 function resolveBaseSha(baseRef, repoRoot, runGit = runGitDefault) {
-  const rev = runGit(['rev-parse', '--verify', `${baseRef}^{commit}`], repoRoot);
+  const rev = runGit(
+    ['rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`],
+    repoRoot
+  );
   if (rev.status !== 0) {
     return { ok: false, error: `base ref not found: ${baseRef}` };
   }
@@ -412,11 +415,13 @@ function uniqueWorktreeDir() {
 const ORPHAN_BUNDLE_TMP_RE = /^ecc-bundle-(head|base)-(\d+)-/;
 
 function isProcessAlive(pid) {
+  // Outside the signed 32-bit range kill(2) is not ESRCH; leave those dirs alone.
+  if (typeof pid === 'number' && pid >= 2147483648) return true;
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
-    return err.code === 'EPERM';
+    return err.code !== 'ESRCH';
   }
 }
 
@@ -425,7 +430,7 @@ function isProcessAlive(pid) {
  * Live pids are left untouched. Locked base worktrees use force remove + prune.
  */
 function orphanBundleWorktreePathRe(tmpRoot) {
-  const root = tmpRoot || '/tmp';
+  const root = String(tmpRoot || '/tmp').replace(/\/+$/, '');
   const esc = root.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
   return new RegExp(`^${esc}/ecc-bundle-(head|base)-(\\d+)-`);
 }
@@ -470,7 +475,7 @@ function pruneOrphanBundleTempDirs(options = {}) {
         st = null;
       }
       if (st && st.isSymbolicLink()) {
-        fs.unlinkSync(full);
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else if (st && !st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else {
@@ -484,7 +489,7 @@ function pruneOrphanBundleTempDirs(options = {}) {
         st = null;
       }
       if (st && st.isSymbolicLink()) {
-        fs.unlinkSync(full);
+        try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else if (st && !st.isDirectory()) {
         try { fs.unlinkSync(full); } catch (_) { /* ignore */ }
       } else {
@@ -591,7 +596,7 @@ function forceRemoveWorktree(runGit, repoRoot, wtDir) {
     st = null;
   }
   if (st && st.isSymbolicLink()) {
-    fs.unlinkSync(wtDir);
+    try { fs.unlinkSync(wtDir); } catch (_) { /* ignore */ }
     runGit(['worktree', 'prune'], repoRoot);
     return;
   }

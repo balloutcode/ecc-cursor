@@ -35,6 +35,7 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 - Do not commit `yarn.lock`. If `npm ci` dirty it, restore with
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
+- A branch diff stays within ~500 lines; split it when the change is larger.
 - Never run `scripts/cursor-plugin/install-local.js` in any form.
 - Temp scripts only under `/tmp`; delete them before finishing.
 
@@ -129,8 +130,10 @@ widen).
 
 **Orphan `/tmp` cleanup:** at the start of `bundle-diff` CLI and `verify.js`,
 remove `/tmp/ecc-bundle-head-<pid>-*` and `/tmp/ecc-bundle-base-<pid>-*` when
-`process.kill(pid, 0)` is `ESRCH` (live pids are untouched); symlinks under those
-names are unlinked only (no `git worktree remove` on the target); base paths use
+`process.kill(pid, 0)` is `ESRCH` (any other error, and pids `>= 2147483648`,
+count as live and are untouched); symlinks under those
+names are unlinked only (no `git worktree remove` on the target); `ENOENT` from
+unlink or rm is ignored, and a cleanup error does not fail the command; base paths use
 `git worktree remove -f -f` when needed, then orphan registrations under the same
 `/tmp/ecc-bundle-*` pattern with dead pids, then `git worktree prune`.
 
