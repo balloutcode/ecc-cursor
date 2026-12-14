@@ -294,6 +294,7 @@ JSON object: `version` (must be `1`), `comment`, `reviews[]`, `entries[]`.
   `verdict` (`findings` | `clean`).
 - **entries** — one finding: `id`, `branch`, `phase`, `stage`, `round`,
   `reviewer`, `class`, `severity`, `status`, `closedBy`, `text` (English, ≤140).
+  Entry ids carry a branch/phase prefix (H5C-…, P51-…); bare numbers are forbidden.
   - `class`: `bug` (§ Fact-check 1) | `false-positive` (2) | `miss` (3) |
     `wrong-fact` (4) | `branch-rule` (5).
   - `severity`: `high` | `medium` | `low`.

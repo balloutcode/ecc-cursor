@@ -649,18 +649,18 @@ function runTests() {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
     const s = summarize(doc);
-    assert.strictEqual(s.entryTotal, 33);
-    assert.strictEqual(s.byClass.bug, 10);
-    assert.strictEqual(s.byClass.miss, 20);
-    assert.strictEqual(s.byClass['wrong-fact'], 3);
+    assert.strictEqual(s.entryTotal, 42);
+    assert.strictEqual(s.byClass.bug, 16);
+    assert.strictEqual(s.byClass.miss, 21);
+    assert.strictEqual(s.byClass['wrong-fact'], 4);
     assert.strictEqual(s.byClass['false-positive'], 0);
-    assert.strictEqual(s.byClass['branch-rule'], 0);
+    assert.strictEqual(s.byClass['branch-rule'], 1);
     assert.strictEqual(s.byPhase.harness, 24);
-    assert.strictEqual(s.byPhase['phase-5-1'], 9);
-    assert.strictEqual(s.byStatus.closed, 33);
-    assert.strictEqual(s.reviewTotal, 19);
+    assert.strictEqual(s.byPhase['phase-5-1'], 18);
+    assert.strictEqual(s.byStatus.closed, 42);
+    assert.strictEqual(s.reviewTotal, 20);
     assert.strictEqual(s.reviewClean, 8);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1, 9]);
+    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1, 9, 9]);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {
@@ -678,6 +678,7 @@ function runTests() {
     assert.ok(text.includes('H5B-007'));
     assert.ok(text.includes('H5B-008'));
     assert.ok(text.includes('first-seen review key in `entries[]`'));
+    assert.ok(text.includes('Entry ids carry a branch/phase prefix (H5C-…, P51-…); bare numbers are forbidden'));
   });
 
   check('phase check loadLedger throw with multiline message uses first line only', () => {
@@ -734,8 +735,8 @@ function runTests() {
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
-    assert.ok(outcome.details.includes('entries=33'));
-    assert.ok(outcome.details.includes('reviews=19 clean=8'));
+    assert.ok(outcome.details.includes('entries=42'));
+    assert.ok(outcome.details.includes('reviews=20 clean=8'));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -749,7 +750,7 @@ function runTests() {
     const step = result.steps.find(s => s.id === 'review-ledger');
     assert.ok(step, result.steps.map(s => s.id).join(', '));
     assert.strictEqual(step.status, 'ok');
-    assert.ok(step.details.includes('entries=33'));
+    assert.ok(step.details.includes('entries=42'));
   });
 
   check('phase check returns ok false for an invalid ledger', () => {
@@ -849,8 +850,8 @@ function runTests() {
       encoding: 'utf8',
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
-    assert.ok(r.stdout.includes('entries=33'));
-    assert.ok(r.stdout.includes('reviews=19 clean=8'));
+    assert.ok(r.stdout.includes('entries=42'));
+    assert.ok(r.stdout.includes('reviews=20 clean=8'));
   });
 
   check('CLI prints unknown option and exits 1', () => {
@@ -953,7 +954,7 @@ function runTests() {
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2,1,3,1,9\]/.test(line), line);
+    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2,1,3,1,9,9\]/.test(line), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);
