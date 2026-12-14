@@ -19,9 +19,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const T = require('./transforms');
 
 const NATIVE_RULES_DIR = path.join('.cursor', 'rules');
+const YAML_GLOBS_SCHEMA = yaml.JSON_SCHEMA;
 
 /** Map of flat rule name (no extension) -> absolute native copy path. */
 function listNativeRules(repoRoot) {
@@ -41,6 +43,156 @@ function listRuleNamespaces(repoRoot) {
     .filter(e => e.isDirectory())
     .map(e => e.name)
     .sort();
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function globsFieldError(key, detail) {
+  throw new Error(`${key}: ${detail}`);
+}
+
+/** Commas at brace depth 0. A `}` that would make depth negative is an error. */
+function splitComma(scalar, key) {
+  const parts = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < scalar.length; i += 1) {
+    const c = scalar[i];
+    if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth < 0) globsFieldError(key, 'unbalanced brace');
+    } else if (c === ',' && depth === 0) {
+      parts.push(buf);
+      buf = '';
+      continue;
+    }
+    buf += c;
+  }
+  parts.push(buf);
+  return parts;
+}
+
+function isYamlIndicator(token) {
+  return token.startsWith('#')
+    || token.startsWith('|')
+    || token.startsWith('>')
+    || token.startsWith('&')
+    || token.startsWith('!')
+    || token.startsWith('?')
+    || (token[0] === '-' && (token.length === 1 || token[1] === ' ' || token[1] === '\t'))
+    || token.startsWith(']')
+    || token.startsWith('{')
+    || token.startsWith('@')
+    || token.startsWith('`');
+}
+
+function isReservedPlain(token) {
+  const lower = token.toLowerCase();
+  if (lower === '~' || lower === 'null' || lower === 'true' || lower === 'false') return true;
+  return /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
+}
+
+function rejectPlain(token, key) {
+  if (token === '') globsFieldError(key, 'empty comma-separated element');
+  if (isReservedPlain(token) || isYamlIndicator(token)) {
+    globsFieldError(key, 'invalid glob scalar');
+  }
+  return token;
+}
+
+function nonemptyCommaParts(scalar, key) {
+  return splitComma(scalar, key).map(part => {
+    const token = part.trim();
+    if (token === '') globsFieldError(key, 'empty comma-separated element');
+    return token;
+  });
+}
+
+/**
+ * Key line plus following lines that are empty, space- or tab-indented,
+ * or comments (`#` in any column, including 0). Stops before the next
+ * top-level line. Tabs are kept so js-yaml rejects tab indentation and a
+ * tab inside quotes survives.
+ */
+function collectFragment(lines, start) {
+  const out = [lines[start]];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line === '' || line.startsWith(' ') || line.startsWith('\t') || line.startsWith('#')) {
+      out.push(line);
+      continue;
+    }
+    break;
+  }
+  return out.join('\n');
+}
+
+function globsFromLoaded(value, key, flow) {
+  if (typeof value === 'string') {
+    if (value === '') globsFieldError(key, 'empty value');
+    return nonemptyCommaParts(value, key);
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) globsFieldError(key, flow ? 'empty flow array' : 'empty value');
+    const emptyItem = flow ? 'empty flow array element' : 'empty block list element';
+    const typeItem = flow ? 'flow array elements must be strings' : 'block list elements must be strings';
+    return value.map(el => {
+      if (typeof el !== 'string') globsFieldError(key, typeItem);
+      if (el.trim() === '') globsFieldError(key, emptyItem);
+      return el;
+    });
+  }
+  globsFieldError(key, 'invalid glob scalar');
+}
+
+function globsFromYaml(fragment, key, flow) {
+  let doc;
+  try {
+    doc = yaml.load(fragment, { schema: YAML_GLOBS_SCHEMA });
+  } catch (e) {
+    globsFieldError(key, String(e.message).split('\n')[0]);
+  }
+  if (doc === null || typeof doc !== 'object' || Array.isArray(doc) || !Object.prototype.hasOwnProperty.call(doc, key)) globsFieldError(key, 'invalid glob scalar');
+  return globsFromLoaded(doc[key], key, flow);
+}
+
+function globsFromPlain(raw, key) {
+  const hashAt = raw.search(/[ \t]#/);
+  const scalar = (hashAt === -1 ? raw : raw.slice(0, hashAt)).trim();
+  if (scalar === '') globsFieldError(key, 'empty value');
+  return splitComma(scalar, key).map(part => rejectPlain(part.trim(), key));
+}
+
+/**
+ * Parse a top-level `globs` or `paths` field. Narrow contract, fail-closed.
+ * `[`, `"`, `'`, or an empty key line (block) go to js-yaml JSON_SCHEMA.
+ * Anything else is a plain scalar on that line, or an Error named with `key`.
+ * No top-level key → null. A second top-level key is `duplicate key`.
+ *
+ * @returns {string[]|null}
+ */
+function parseGlobsField(frontmatter, key = 'globs') {
+  if (frontmatter == null) return null;
+  const text = frontmatter.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  const re = new RegExp(`^${escapeRegExp(key)}[ \\t]*:(.*)$`);
+  const hits = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(re);
+    if (!m || (m[1] !== '' && m[1][0] !== ' ' && m[1][0] !== '\t' && m[1][0] !== '[')) continue;
+    hits.push({ i, after: m[1] });
+  }
+  if (hits.length === 0) return null;
+  if (hits.length > 1) globsFieldError(key, 'duplicate key');
+  const { i, after } = hits[0];
+  const trimmed = after.trim();
+  if (trimmed === '' || trimmed.startsWith('[') || trimmed.startsWith('"') || trimmed.startsWith("'")) {
+    return globsFromYaml(collectFragment(lines, i), key, trimmed.startsWith('['));
+  }
+  return globsFromPlain(after, key);
 }
 
 /** Parse a `paths:` YAML list out of Claude-style rule frontmatter. */
@@ -236,6 +388,7 @@ function buildContextSkill(id, content) {
 module.exports = {
   listNativeRules,
   listRuleNamespaces,
+  parseGlobsField,
   parsePathsList,
   extractH1,
   transformRuleBody,

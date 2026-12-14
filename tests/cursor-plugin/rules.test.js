@@ -237,7 +237,242 @@ function runTests() {
     assert.strictEqual(broken.rules.size, 0, `broken rule refs: ${[...broken.rules.keys()].join(', ')}`);
   });
 
-  // 10. determinism
+  // 10. parseGlobsField (parser only; the build above is reused, not repeated)
+  function expectOk(fm, expected, key) {
+    let got;
+    try {
+      got = key === undefined ? R.parseGlobsField(fm) : R.parseGlobsField(fm, key);
+    } catch (err) {
+      assert.fail(`${JSON.stringify(fm)} threw ${err.message}`);
+    }
+    assert.deepStrictEqual(got, expected, JSON.stringify(fm));
+  }
+  function expectThrow(fm, re, key) {
+    const name = key || 'globs';
+    assert.throws(() => (key === undefined ? R.parseGlobsField(fm) : R.parseGlobsField(fm, key)), err => {
+      assert.ok(err instanceof Error);
+      assert.strictEqual(err.message.includes('\n'), false, err.message);
+      assert.ok(err.message.startsWith(`${name}:`), `assert: ${err.message}`);
+      assert.match(err.message, re, err.message);
+      return true;
+    }, JSON.stringify(fm));
+  }
+
+  t('parseGlobsField: narrow contract', () => {
+    const ok = [
+      ['globs:\n  - "**/*.ts"\n  - \'**/*.tsx\'\n  - "**/*.js"\n  - "**/*.jsx"\nalwaysApply: false', ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx']],
+      ['globs: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"]', ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx']],
+      ['globs: **/*.ts, **/*.tsx, **/*.js, **/*.jsx', ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx']],
+      ['globs: *.ts', ['*.ts']],
+      ['globs: *.ts, *.js', ['*.ts', '*.js']],
+      ['globs: **/*.ts', ['**/*.ts']],
+      ['globs: *alias', ['*alias']],
+      ['globs: a, *.ts', ['a', '*.ts']],
+      ['globs: a', ['a']],
+      ['globs: -a', ['-a']],
+      ['globs: +1', ['+1']],
+      ['globs: 01', ['01']],
+      ['globs: .5', ['.5']],
+      ['globs: a{b}', ['a{b}']],
+      ['globs: a#b, c', ['a#b', 'c']],
+      ['globs: a #b', ['a']],
+      ['globs:\n  - True', ['True']],
+      ['globs: a, b # c', ['a', 'b']],
+      ['globs: "a # b"', ['a # b']],
+      ['globs: "a, b" # c', ['a', 'b']],
+      ['globs: "null"', ['null']],
+      ['globs: "|"', ['|']],
+      ['globs: ["a\\"b"]', ['a"b']],
+      ["globs: 'a''b'", ["a'b"]],
+      ['globs: ["a",]', ['a']],
+      ['globs: ["a, b"]', ['a, b']],
+      ['globs: "a, b"', ['a', 'b']],
+      ["globs: 'a, b' # c", ['a', 'b']],
+      ['globs: **/*.{ts,tsx}, **/*.js', ['**/*.{ts,tsx}', '**/*.js']],
+      ['globs: a{b,c},d{e,f}', ['a{b,c}', 'd{e,f}']],
+      ['globs:\n  - a\n\n  - b', ['a', 'b']],
+      ['globs:\n  - a\n# note\n  - b', ['a', 'b']],
+      ['globs:\n  - a\nfoo: bar\n  - b', ['a']],
+      ['globs:\n  - a\nfoo: [1, 2', ['a']],
+      ['globs: [\n  "a",\n  "b"\n  ]', ['a', 'b']],
+      ['globs: [\n# c\n  "a"\n  ]', ['a']],
+      ['globs: a, b\r\nalwaysApply: false', ['a', 'b']],
+      ['globs:\r  - a\r  - b', ['a', 'b']],
+      ['globs: "a\r\n  b"', ['a b']],
+      ['\uFEFFglobs: ["x"]', ['x']],
+      ['globs: "a\tb"', ['a\tb']],
+      ['globs:\n  - "a\tb"', ['a\tb']],
+      ['globs: "a\tb, c"', ['a\tb', 'c']],
+      ['globs : ["a"]', ['a']], ['globs\t: ["b"]', ['b']], ['globs:  ["a"]', ['a']], ['globs:\ta', ['a']],
+      ['globs :\n  - a\n  - b', ['a', 'b']], ['globs\t:\n  - a', ['a']],
+      ['globs: a\t# c', ['a']], ['globs: a\t#c', ['a']], ['globs: "a\t#b"', ['a\t#b']],
+      ['globs: *.ts\t# see issue #123', ['*.ts']],
+      ['globs: a #x\t#y', ['a']],
+      ['description: x\nglobs: ["**/*.ts"]\nalwaysApply: false', ['**/*.ts']],
+    ];
+    for (const [fm, expected] of ok) expectOk(fm, expected);
+    expectOk('paths:\n  - a\n  - b', ['a', 'b'], 'paths');
+    expectOk('a+b: x', ['x'], 'a+b');
+    for (const fm of [null, undefined, '', 'description: only', 'globsX: a', 'meta:\n  globs: ["a"]', '# globs: a', ' globs: a', 'globs:foo', 'globs:foo: bar', 'globs:"a"', 'globs:#foo']) {
+      let got;
+      try { got = R.parseGlobsField(fm); }
+      catch (err) { assert.fail(JSON.stringify(fm) + ' threw ' + err.message); }
+      assert.strictEqual(got, null, JSON.stringify(fm));
+    }
+    const bad = [
+      ['globs: # comment', /empty value/],
+      ['globs:    # comment', /empty value/],
+      ['globs: |', /invalid glob scalar/],
+      ['globs: >', /invalid glob scalar/],
+      ['globs: &anchor a', /invalid glob scalar/],
+      ['globs: !tag a', /invalid glob scalar/],
+      ['globs: ? a', /invalid glob scalar/],
+      ['globs: - a', /invalid glob scalar/], ['globs: -', /invalid glob scalar/], ['globs: -\ta', /invalid glob scalar/],
+      ['globs: a, -', /invalid glob scalar/], ['globs: a,-,b', /invalid glob scalar/], ['globs: a,#b', /invalid glob scalar/],
+      ['globs: ]', /invalid glob scalar/],
+      ['globs: {a: b}', /invalid glob scalar/],
+      ['globs: @foo', /invalid glob scalar/],
+      ['globs: `x`', /invalid glob scalar/],
+      ['globs: null', /invalid glob scalar/],
+      ['globs: NULL', /invalid glob scalar/],
+      ['globs: ~', /invalid glob scalar/],
+      ['globs: true', /invalid glob scalar/],
+      ['globs: TRUE', /invalid glob scalar/],
+      ['globs: False', /invalid glob scalar/],
+      ['globs: a, TRUE', /invalid glob scalar/],
+      ['globs: 123', /invalid glob scalar/],
+      ['globs: -1', /invalid glob scalar/], ['globs: 0', /invalid glob scalar/],
+      ['globs: 0.5', /invalid glob scalar/], ['globs: 1e+2', /invalid glob scalar/],
+      ['globs: 1.5', /invalid glob scalar/],
+      ['globs: 1e2', /invalid glob scalar/],
+      ['globs: 1E2', /invalid glob scalar/],
+      ['globs: 1E-2', /invalid glob scalar/],
+      ['globs:\nalwaysApply: false', /empty value/],
+      ['globs: ""', /empty value/],
+      ['globs: []', /empty flow array/],
+      ['globs:\n  []', /empty value/],
+      ['globs:\n  - ""', /empty block list element/],
+      ['globs: ["a", ""]', /empty flow array element/], ['globs: ["   "]', /empty flow array element/],
+      ['globs:\n  - "   "', /empty block list element/], ['globs:\n  - 1', /block list elements must be strings/],
+      ['globs: [1, "a"]', /must be strings/],
+      ['globs:\n  1', /invalid glob scalar/],
+      ['globs: a,,b', /empty comma-separated/],
+      ['globs: "a,,b"', /empty comma-separated/],
+      ['globs: foo},bar', /unbalanced brace/],
+      ['globs: "foo}"', /unbalanced brace/],
+      ['globs: "a", "b"', /indentation/],
+      ['globs: ["a" "b"]', /missed comma/],
+      ['globs: ["a"] extra', /indentation/],
+      ['globs: [', /flow collection/],
+      ['globs: [**/*.{ts,tsx}, **/*.js]', /missed comma/],
+      ['globs:\n  - a\n  junk', /indentation/],
+      ['globs:\n\t- x\n\t- y', /tab characters/],
+      ['globs: a\nglobs: b', /duplicate key/], ['globs: a\nglobs : b', /duplicate key/],
+      ['globs: a\nglobs\t: b', /duplicate key/], ['globs: a\rglobs: b', /duplicate key/],
+    ];
+    for (const [fm, re] of bad) expectThrow(fm, re);
+    expectThrow('0:["a"]', /invalid glob scalar/, '0');
+    expectThrow('paths: |', /invalid glob scalar/, 'paths');
+    expectThrow('paths:\nalwaysApply: false', /empty value/, 'paths');
+    const yaml = require('js-yaml');
+    const origLoad = yaml.load;
+    const arrayDoc = ['z'];
+    arrayDoc.globs = ['s'];
+    try {
+      for (const doc of [null, Object.create({ globs: ['i'] }), arrayDoc, '0']) {
+        yaml.load = () => doc;
+        expectThrow(doc === '0' ? '0: ["a"]' : 'globs: ["x"]', /invalid glob scalar/, doc === '0' ? '0' : 'globs');
+      }
+    } finally { yaml.load = origLoad; }
+    const tabbed = 'globs: "a\tb"';
+    assert.strictEqual(yaml.load(tabbed, { schema: yaml.JSON_SCHEMA }).globs, 'a\tb');
+    expectOk(tabbed, ['a\tb']);
+    const flowOnly = 'globs: ["**/*.ts", "**/*.tsx"]';
+    assert.deepStrictEqual(R.parsePathsList(flowOnly.replace(/^globs:/m, 'paths:')), []);
+    expectOk(flowOnly, ['**/*.ts', '**/*.tsx']);
+    const fmOnly = 'globs: ["**/*.ts"]\nalwaysApply: false';
+    expectOk(T.splitFrontmatter('---\n' + fmOnly + '\n---\n\n# Note\nglobs: ["nope"]\n').frontmatter, ['**/*.ts']);
+    assert.strictEqual(R.parseGlobsField('globs: [' + Array.from({ length: 10000 }, (_, i) => '"g' + i + '"').join(', ') + ']').length, 10000);
+    const one = R.parseGlobsField('globs: ["' + 'x'.repeat(1024 * 1024) + '"]');
+    assert.strictEqual(one.length, 1);
+    assert.strictEqual(one[0].length, 1024 * 1024);
+  });
+
+  t('parseGlobsField: js-yaml oracle; explicit list only if JSON_SCHEMA cannot load', () => {
+    const yaml = require('js-yaml');
+    const explicitGlobs = {};
+    const splitLoaded = scalar => {
+      const parts = [];
+      let buf = '';
+      let depth = 0;
+      for (const c of scalar) {
+        if (c === '{') depth += 1;
+        else if (c === '}') {
+          if (depth === 0) throw new Error('oracle unbalanced brace');
+          depth -= 1;
+        } else if (c === ',' && depth === 0) {
+          parts.push(buf.trim());
+          buf = '';
+          continue;
+        }
+        buf += c;
+      }
+      parts.push(buf.trim());
+      return parts;
+    };
+    const files = [];
+    const addTree = dir => {
+      if (!fs.existsSync(dir)) return;
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) addTree(full);
+        else if (/\.(md|mdc)$/.test(ent.name)) files.push(full);
+      }
+    };
+    addTree(path.join(REPO_ROOT, '.cursor', 'rules'));
+    addTree(path.join(REPO_ROOT, 'rules'));
+    const builtDir = path.join(OUT_ROOT, 'rules');
+    assert.ok(fs.existsSync(builtDir), 'run build first');
+    for (const name of fs.readdirSync(builtDir).filter(f => f.endsWith('.mdc')).sort()) {
+      files.push(path.join(builtDir, name));
+    }
+    const isBuiltRel = rel => T.toPosix(rel).startsWith('build/');
+    assert.strictEqual(isBuiltRel('build\\cursor-plugin\\ecc-cursor\\rules\\x.mdc'), true);
+    assert.strictEqual(isBuiltRel('.cursor\\rules\\x.mdc'), false);
+    let sourceN = 0;
+    let builtN = 0;
+    let yamlN = 0;
+    let explicitN = 0;
+    for (const abs of files) {
+      const fm = T.splitFrontmatter(fs.readFileSync(abs, 'utf8')).frontmatter;
+      if (!fm || !/^globs:/m.test(fm)) continue;
+      const rel = T.toPosix(path.relative(REPO_ROOT, abs));
+      if (isBuiltRel(rel)) builtN += 1;
+      else sourceN += 1;
+      let expected;
+      try {
+        const value = yaml.load(fm, { schema: yaml.JSON_SCHEMA }).globs;
+        expected = typeof value === 'string' ? splitLoaded(value) : value;
+        if (!Array.isArray(expected)) throw new Error('oracle type');
+        yamlN += 1;
+      } catch (err) {
+        if (!Object.prototype.hasOwnProperty.call(explicitGlobs, rel)) {
+          assert.fail('no explicit globs for ' + rel + ': ' + err.message);
+        }
+        expected = explicitGlobs[rel];
+        explicitN += 1;
+      }
+      expectOk(fm, expected);
+    }
+    assert.strictEqual(sourceN, 31);
+    assert.strictEqual(builtN, 91);
+    assert.strictEqual(yamlN, 122);
+    assert.strictEqual(explicitN, 0);
+    console.log('parseGlobs oracle files: source=' + sourceN + ' built=' + builtN + ' yaml=' + yamlN + ' explicit=' + explicitN);
+  });
+
+
+  // 11. determinism
   t('two builds are byte-identical (phase 2)', () => {
     const before = hashTree(OUT_ROOT);
     const r = runNode([path.join('scripts', 'cursor-plugin', 'build.js')]);

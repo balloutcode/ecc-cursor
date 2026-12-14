@@ -294,6 +294,7 @@ JSON object: `version` (must be `1`), `comment`, `reviews[]`, `entries[]`.
   `verdict` (`findings` | `clean`).
 - **entries** — one finding: `id`, `branch`, `phase`, `stage`, `round`,
   `reviewer`, `class`, `severity`, `status`, `closedBy`, `text` (English, ≤140).
+  Entry ids carry a branch/phase prefix (H5C-…, P51-…); bare numbers are forbidden.
   - `class`: `bug` (§ Fact-check 1) | `false-positive` (2) | `miss` (3) |
     `wrong-fact` (4) | `branch-rule` (5).
   - `severity`: `high` | `medium` | `low`.
@@ -318,7 +319,8 @@ separate runs (distinct `stage` / `reviewer` / `round`), record one **entry per 
 Quality metric: findings per review run (by class / phase / round), printed by
 the CLI and harness verify step; `findings-per-review` counts only review keys
 that have entries (clean rounds are omitted), so the list is not index-aligned
-with `reviews[]`.
+with `reviews[]`. The order of values in `findings-per-review` follows the
+first-seen review key in `entries[]`, not the order of `reviews[]`.
 
 ## Scope profiles
 
