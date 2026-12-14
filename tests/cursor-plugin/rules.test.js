@@ -747,15 +747,128 @@ function runTests() {
     assert.ok(emit('a\\b').includes('description: "a\\\\b"'));
   });
 
-  t('formatCanonicalGlobsLine leading space fails round-trip with file label', () => {
+  t('formatCanonicalGlobsLine leading or trailing space fails round-trip with file label', () => {
     const label = 'typescript/lint.md';
-    for (const globs of [[' a'], ['a', ' b']]) {
+    for (const globs of [[' a'], ['a', ' b'], ['a ']]) {
       assert.throws(
         () => R.formatCanonicalGlobsLine(globs, label),
         err => err.message.includes(label) && /canonical globs failed round-trip/.test(err.message),
         JSON.stringify(globs)
       );
     }
+  });
+
+  t('formatCanonicalGlobsLine keeps duplicate globs and nullish empty inputs', () => {
+    const label = 'ns/rule.md';
+    assert.strictEqual(R.formatCanonicalGlobsLine(['a', 'a'], label), 'globs: "a,a"');
+    assert.strictEqual(R.formatCanonicalGlobsLine(null), null);
+    assert.strictEqual(R.formatCanonicalGlobsLine(undefined), null);
+    assert.strictEqual(R.formatCanonicalGlobsLine([]), null);
+    const dupNative = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'dup.md',
+      content: null,
+      nativeContent: '---\ndescription: x\nglobs: "*.ts,*.ts"\nalwaysApply: false\n---\n\n# B\n',
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(dupNative.meta.globs, 2);
+    assert.ok(dupNative.content.includes('globs: "*.ts,*.ts"'), dupNative.content.slice(0, 120));
+    assert.throws(
+      () => R.assertGlobCanonElement('a,b', undefined),
+      err => /^rule:/.test(err.message)
+    );
+    assert.throws(
+      () => R.formatCanonicalGlobsLine([' a']),
+      err => err.message === 'rule: canonical globs failed round-trip'
+    );
+  });
+
+  t('buildRuleFrontmatter rejects empty description and true alwaysApply omits globs line', () => {
+    const label = 'common/agents.md';
+    assert.throws(
+      () => R.buildRuleFrontmatter({ description: '', alwaysApply: false, globs: ['a'], fileLabel: label }),
+      err => err.message === `${label}: missing description`
+    );
+    const fm = R.buildRuleFrontmatter({
+      description: 'x', alwaysApply: true, globs: [], fileLabel: label,
+    });
+    assert.strictEqual(fm, 'description: "x"\nalwaysApply: true');
+    assert.ok(!fm.includes('\n\n'));
+    assert.ok(!/null/.test(fm));
+  });
+
+  t('transformRule upstream without paths and empty globs keep meta.globs null', () => {
+    const out = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'bare.md',
+      content: '# Bare title\n\nbody',
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(out.meta.alwaysApply, false);
+    assert.strictEqual(out.meta.globs, null);
+    assert.ok(!/^globs:/m.test(T.splitFrontmatter(out.content).frontmatter));
+    const commonBare = R.transformRule({
+      namespace: 'common',
+      relFile: 'solo.md',
+      content: '# Solo\n',
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(commonBare.meta.alwaysApply, true);
+    assert.strictEqual(commonBare.meta.globs, null);
+    const noGlobsFalse = R.transformRule({
+      namespace: 'typescript',
+      relFile: 'noglobs.md',
+      content: null,
+      nativeContent: '---\ndescription: x\nalwaysApply: false\n---\n\n# B\n',
+      siblingFiles: new Set(),
+    });
+    assert.strictEqual(noGlobsFalse.meta.globs, null);
+  });
+
+  t('loadRuleFrontmatterFields boolean gate and YAML_GLOBS_SCHEMA typing', () => {
+    const label = 'ns/file.md';
+    const yaml = require('js-yaml');
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: x\nglobs: "*.ts"', label),
+      err => err.message === `${label}: alwaysApply must be boolean`
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: True\nglobs: "*.ts"', label),
+      err => err.message === `${label}: alwaysApply must be boolean`
+    );
+    const dateFm = 'description: 2026-01-01\nalwaysApply: false';
+    const loaded = R.loadRuleFrontmatterFields(dateFm, label);
+    assert.strictEqual(loaded.description, '2026-01-01');
+    const parsed = yaml.load(dateFm, { schema: yaml.JSON_SCHEMA });
+    assert.strictEqual(typeof parsed.description, 'string');
+    assert.strictEqual(parsed.description, '2026-01-01');
+  });
+
+  t('transformRule emit errors use namespace/file label not rule:', () => {
+    const label = 'typescript/t.md';
+    const globFm = 'description: x\nglobs: "a\\"b"\nalwaysApply: false';
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 't.md',
+        content: null,
+        nativeContent: `---\n${globFm}\n---\n\n# B\n`,
+        siblingFiles: new Set(),
+      }),
+      err => err.message.includes(label) && !/^rule:/.test(err.message)
+    );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 't.md',
+        content: '---\npaths:\n  - a"b\n---\n\n# T\n',
+        nativeContent: null,
+        siblingFiles: new Set(),
+      }),
+      err => err.message.includes(label) && /cannot be emitted/.test(err.message)
+    );
   });
 
   t('loadRuleFrontmatterFields rejects broken YAML and non-mappings', () => {

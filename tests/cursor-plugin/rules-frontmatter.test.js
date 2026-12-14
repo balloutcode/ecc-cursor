@@ -112,34 +112,6 @@ function runTests() {
     });
   });
 
-  t('synthetic: alwaysApply false without globs fails', () => {
-    withRulesDir({
-      'bad.mdc': '---\ndescription: "x"\nalwaysApply: false\n---\n\n',
-    }, dir => {
-      const outcome = phaseCheck.run({ repoRoot: dir });
-      assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
-    });
-  });
-
-  t('synthetic: empty description fails', () => {
-    withRulesDir({
-      'bad.mdc': '---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n\n',
-    }, dir => {
-      const outcome = phaseCheck.run({ repoRoot: dir });
-      assert.strictEqual(outcome.ok, false);
-    });
-  });
-
-  t('synthetic: alwaysApply as string fails', () => {
-    withRulesDir({
-      'bad.mdc': '---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n\n',
-    }, dir => {
-      const outcome = phaseCheck.run({ repoRoot: dir });
-      assert.strictEqual(outcome.ok, false);
-    });
-  });
-
   t('synthetic: broken YAML fails', () => {
     withRulesDir({
       'bad.mdc': '---\ndescription: [unclosed\nglobs: "a"\nalwaysApply: false\n---\n\n',
@@ -164,6 +136,14 @@ function runTests() {
       assert.strictEqual(outcome.ok, false);
       assert.match(outcome.details, /no built rules/);
     });
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-rules-fm-bare-'));
+    try {
+      const outcome = phaseCheck.run({ repoRoot: bare });
+      assert.strictEqual(outcome.ok, false);
+      assert.match(outcome.details, /no built rules/);
+    } finally {
+      fs.rmSync(bare, { recursive: true, force: true });
+    }
   });
 
   t('synthetic: missing frontmatter fails with filename', () => {
@@ -182,13 +162,19 @@ function runTests() {
       ['---\nnull\n---\n', 'frontmatter must be a mapping'],
       ['---\n123\n---\n', 'frontmatter must be a mapping'],
       ['---\n- a\n---\n', 'frontmatter must be a mapping'],
+      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'requires globs'],
+      ['---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs : "a"\nalwaysApply: false\n---\n', 'globs line not canonical'],
+      ['---\ndescription: "x"\nglobs: ""\nalwaysApply: true\n---\n', 'alwaysApply true must not include globs'],
+      ['---\ndescription: "x"\nglobs: null\nalwaysApply: true\n---\n', 'alwaysApply true must not include globs'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: True\n---\n', 'alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: "*.ts"\n---\n', 'alwaysApply must be boolean'],
       ['---\ndescription: 123\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
       ['---\ndescription: {"a": 1}\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
       ['---\ndescription: "   "\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
       ['---\ndescription: "x"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
       ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: 0\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'requires globs'],
       ['---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n', 'empty flow array'],
       ['---\ndescription: "x"\n"globs": "*.ts"\nalwaysApply: false\n---\n', 'non-empty string list'],
       ['---\ndescription: "x"\nglobs: [1]\nalwaysApply: false\n---\n', 'must be strings'],
@@ -205,6 +191,15 @@ function runTests() {
         assert.ok(outcome.details.includes(needle), `${needle} not in ${outcome.details}`);
       });
     }
+  });
+
+  t('synthetic: description date stays string in phase-check', () => {
+    withRulesDir({
+      'ok.mdc': '---\ndescription: 2026-01-01\nglobs: "a"\nalwaysApply: false\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
   });
 
   t('synthetic: flow single glob with comma fails emit (globs: ["a,b"])', () => {

@@ -14,11 +14,6 @@ function listBuiltRules(repoRoot) {
   return fs.readdirSync(dir).filter(f => f.endsWith('.mdc')).sort();
 }
 
-function globsLineCanon(globs) {
-  const line = formatCanonicalGlobsLine(globs);
-  return line || '';
-}
-
 function run(ctx) {
   const repoRoot = ctx.repoRoot;
   const files = listBuiltRules(repoRoot);
@@ -86,7 +81,7 @@ function run(ctx) {
 
     let expectedLine;
     try {
-      expectedLine = globsLineCanon(list);
+      expectedLine = formatCanonicalGlobsLine(list);
     } catch (err) {
       return { ok: false, details: `${name}: ${err.message}` };
     }
