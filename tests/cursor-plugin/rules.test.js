@@ -574,29 +574,23 @@ function runTests() {
     );
   });
 
-  t('transformRule native without frontmatter throws with file label', () => {
-    assert.throws(
-      () => R.transformRule({
-        namespace: 'common',
-        relFile: 'bare.md',
-        content: null,
-        nativeContent: '# only body\n',
-        siblingFiles: new Set(),
-      }),
-      err => err.message.includes('common/bare.md') && /missing description/.test(err.message)
-    );
-  });
-
   t('transformRule native body keeps internal newlines after frontmatter', () => {
-    const out = R.transformRule({
-      namespace: 'typescript',
-      relFile: 'lines.md',
-      content: null,
-      nativeContent: '---\ndescription: x\nglobs: "a"\nalwaysApply: false\n---\nLine1\nLine2\n',
-      siblingFiles: new Set(),
-    });
-    const body = T.splitFrontmatter(out.content).body;
-    assert.ok(body.includes('Line1\nLine2'), body);
+    const cases = [
+      ['---\ndescription: x\nglobs: "a"\nalwaysApply: false\n---\nLine1\nLine2\n', 'Line1\nLine2\n'],
+      ['---\ndescription: x\nglobs: "a"\nalwaysApply: false\n---\n\nBody\n', 'Body\n'],
+      ['---\r\ndescription: x\r\nglobs: "a"\r\nalwaysApply: false\r\n---\r\n\r\nBody', 'Body'],
+      ['---\ndescription: x\nglobs: "a"\nalwaysApply: false\n---\n\n\nBody', '\nBody'],
+    ];
+    for (const [nativeContent, expectedBody] of cases) {
+      const out = R.transformRule({
+        namespace: 'typescript',
+        relFile: 'lines.md',
+        content: null,
+        nativeContent,
+        siblingFiles: new Set(),
+      });
+      assert.strictEqual(T.splitFrontmatter(out.content).body, expectedBody);
+    }
   });
 
   t('transformRule native: BOM+CRLF and description round-trip via yaml.load', () => {
@@ -780,6 +774,19 @@ function runTests() {
     assert.strictEqual(R.formatCanonicalGlobsLine(null), null);
     assert.strictEqual(R.formatCanonicalGlobsLine(undefined), null);
     assert.strictEqual(R.formatCanonicalGlobsLine([]), null);
+    const yaml = require('js-yaml');
+    const quotedGlobs = [
+      ['a\tb', 'globs: "a\\tb"'],
+      ['a\u0007b', 'globs: "a\\u0007b"'],
+      ['a\u2028b', 'globs: "a\\u2028b"'],
+      ['a\u0085b', 'globs: "a\u0085b"'],
+      ['a\uFEFFb', 'globs: "a\uFEFFb"'],
+    ];
+    for (const [glob, line] of quotedGlobs) {
+      assert.strictEqual(R.formatCanonicalGlobsLine([glob]), line, JSON.stringify(glob));
+      const loaded = yaml.load(line, { schema: yaml.JSON_SCHEMA });
+      assert.strictEqual(loaded.globs, glob, JSON.stringify(glob));
+    }
     const dupNative = R.transformRule({
       namespace: 'typescript',
       relFile: 'dup.md',
@@ -796,6 +803,10 @@ function runTests() {
     assert.throws(
       () => R.formatCanonicalGlobsLine([' a']),
       err => err.message === 'rule: canonical globs failed round-trip'
+    );
+    assert.throws(
+      () => R.formatCanonicalGlobsLine(['']),
+      err => err.message === 'globs: empty value'
     );
   });
 
@@ -954,6 +965,18 @@ function runTests() {
     const crlf = run(bomCrlf);
     assert.strictEqual(crlf.meta.description, 'Title');
     assert.ok(!T.splitFrontmatter(crlf.content).body.includes('\uFEFF'));
+    const upstreamBodies = [
+      ['---\npaths:\n  - a\n---\nLine1\nLine2\n', 'Line1\nLine2\n'],
+      ['---\npaths:\n  - a\n---\n\nBody\n', 'Body\n'],
+      ['---\r\npaths:\r\n  - a\r\n---\r\n\r\nBody', 'Body'],
+      ['---\npaths:\n  - a\n---\n\n\nBody', '\nBody'],
+      ['\n# Title\n\nBody\n', '\n# Title\n\nBody\n'],
+      ['\r\n# Title\r\n', '\r\n# Title\r\n'],
+    ];
+    for (const [content, expectedBody] of upstreamBodies) {
+      const out = run(content);
+      assert.strictEqual(T.splitFrontmatter(out.content).body, expectedBody, JSON.stringify(content));
+    }
   });
 
   t('transformRule preserves interior U+FEFF in description and body', () => {

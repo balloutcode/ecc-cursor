@@ -386,7 +386,7 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
   if (nativeContent !== null && nativeContent !== undefined) {
     const nativeStripped = stripLeadingBom(nativeContent);
     const parts = T.splitFrontmatter(nativeStripped);
-    const frontmatter = parts.frontmatter || '';
+    const frontmatter = parts.frontmatter;
     const { description, alwaysApply } = loadRuleFrontmatterFields(frontmatter, fileLabel);
     const renamed = applyAgentRefs(transformRuleBody(
       parts.body.replace(/^\r?\n/, ''),

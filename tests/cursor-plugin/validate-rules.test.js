@@ -92,6 +92,17 @@ function runTests() {
       assert.ok(fails.some(f => f.includes('rules/bad.mdc') && /no globs/.test(f)), fails.join(' | ') || '(no fails)');
       assert.ok(!fails.some(f => /empty or invalid/.test(f)), fails.join(' | '));
     }
+    const pinned = [
+      ['no-fm', '# no frontmatter\n', ['rule without frontmatter: rules/bad.mdc']],
+      ['no-desc', '---\nglobs: "a"\nalwaysApply: false\n---\n', ['rule without description: rules/bad.mdc']],
+      ['no-aa', '---\ndescription: "x"\nglobs: "a"\n---\n', ['rule without alwaysApply: rules/bad.mdc']],
+      ['paths-key', '---\ndescription: "x"\nglobs: "a"\nalwaysApply: false\npaths:\n  - b\n---\n', ['rule still has Claude-style paths: rules/bad.mdc']],
+      ['paths-in-description', '---\ndescription: "paths: kept"\nglobs: "a"\nalwaysApply: false\n---\n', []],
+      ['claude-ref', '---\ndescription: "x"\nglobs: "a"\nalwaysApply: false\n---\n\nsee `.claude/`\n', ['rule references .claude/: rules/bad.mdc']],
+    ];
+    for (const [id, body, exact] of pinned) {
+      assert.deepStrictEqual(writeRule(id, body), exact, id);
+    }
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
