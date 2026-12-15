@@ -43,6 +43,22 @@ function withRulesDir(files, fn) {
   }
 }
 
+function withRulesOrder(files, order, fn) {
+  const real = fs.readdirSync;
+  return withRulesDir(files, dir => {
+    fs.readdirSync = function (dirPath, opts) {
+      const names = real.call(fs, dirPath, opts);
+      if (path.basename(dirPath) === 'rules') return order.slice();
+      return names;
+    };
+    try {
+      return fn(dir);
+    } finally {
+      fs.readdirSync = real;
+    }
+  });
+}
+
 function validRule(globsCanon) {
   const globsLine = globsCanon ? `globs: "${globsCanon}"\n` : '';
   return `---\ndescription: "x"\n${globsLine}alwaysApply: ${globsCanon ? 'false' : 'true'}\n---\n\n# body\n`;
@@ -88,7 +104,7 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
+      assert.strictEqual(outcome.details, 'bad.mdc: globs line not canonical (expected globs: "a,b")');
     });
   });
 
@@ -98,7 +114,7 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
+      assert.strictEqual(outcome.details, 'bad.mdc: globs line not canonical (expected globs: "a,b")');
     });
   });
 
@@ -108,7 +124,7 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
+      assert.strictEqual(outcome.details, 'bad.mdc: alwaysApply true must not include globs');
     });
   });
 
@@ -164,50 +180,74 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
-      assert.match(outcome.details, /missing frontmatter/);
+      assert.strictEqual(outcome.details, 'bad.mdc: missing frontmatter');
     });
   });
 
   t('synthetic: frontmatter guard details', () => {
     const rows = [
-      ['---\nnull\n---\n', 'frontmatter must be a mapping'],
-      ['---\n123\n---\n', 'frontmatter must be a mapping'],
-      ['---\n- a\n---\n', 'frontmatter must be a mapping'],
-      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'requires globs'],
-      ['---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
-      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nglobs : "a"\nalwaysApply: false\n---\n', 'globs line not canonical'],
-      ['---\ndescription: "x"\nglobs: ""\nalwaysApply: true\n---\n', 'alwaysApply true must not include globs'],
-      ['---\ndescription: "x"\nglobs: null\nalwaysApply: true\n---\n', 'alwaysApply true must not include globs'],
-      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: True\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nglobs: "*.ts"\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: 123\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
-      ['---\ndescription: {"a": 1}\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
-      ['---\ndescription: "   "\nglobs: "a"\nalwaysApply: false\n---\n', 'non-empty string'],
-      ['---\ndescription: "x"\nalwaysApply: "false"\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: 0\n---\n', 'alwaysApply must be boolean'],
-      ['---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n', 'empty flow array'],
-      ['---\ndescription: "x"\n"globs": "*.ts"\nalwaysApply: false\n---\n', 'non-empty string list'],
-      ['---\ndescription: "x"\nglobs: [1]\nalwaysApply: false\n---\n', 'must be strings'],
-      ['---\ndescription: "x"\nglobs: "a,,b"\nalwaysApply: false\n---\n', 'empty comma-separated'],
-      ['---\ndescription: "x"\nglobs:\nalwaysApply: false\n---\n', 'globs: empty value'],
-      ['---\ndescription: "x"\nglobs: x\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "x")', true],
-      ['---\ndescription: "x"\n# globs: "a"\nglobs: ["a"]\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")', true],
-      ['---\ndescription: "x"\n# globs: "a"\nglobs:  "a"\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")', true],
-      ['---\ndescription: "x"\n#globs: "a"\n  globs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: invalid YAML frontmatter', true],
-      ['---\ndescription: "x"\nglobs: "a"\nglobs: "b"\nalwaysApply: false\n---\n', 'bad.mdc: invalid YAML frontmatter', true],
+      ['---\nnull\n---\n', 'bad.mdc: frontmatter must be a mapping'],
+      ['---\n123\n---\n', 'bad.mdc: frontmatter must be a mapping'],
+      ['---\n- a\n---\n', 'bad.mdc: frontmatter must be a mapping'],
+      ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'bad.mdc: alwaysApply false requires globs'],
+      ['---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: description must be a non-empty string'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'bad.mdc: alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs : "a"\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")'],
+      ['---\ndescription: "x"\nglobs: ""\nalwaysApply: true\n---\n', 'bad.mdc: alwaysApply true must not include globs'],
+      ['---\ndescription: "x"\nglobs: null\nalwaysApply: true\n---\n', 'bad.mdc: alwaysApply true must not include globs'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: True\n---\n', 'bad.mdc: alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: "*.ts"\n---\n', 'bad.mdc: alwaysApply must be boolean'],
+      ['---\ndescription: 123\nglobs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: description must be a non-empty string'],
+      ['---\ndescription: {"a": 1}\nglobs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: description must be a non-empty string'],
+      ['---\ndescription: "   "\nglobs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: description must be a non-empty string'],
+      ['---\ndescription: "x"\nalwaysApply: "false"\n---\n', 'bad.mdc: alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: 0\n---\n', 'bad.mdc: alwaysApply must be boolean'],
+      ['---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n', 'bad.mdc: globs: empty flow array'],
+      ['---\ndescription: "x"\n"globs": "*.ts"\nalwaysApply: false\n---\n', 'bad.mdc: globs must be a non-empty string list'],
+      ['---\ndescription: "x"\nglobs: [1]\nalwaysApply: false\n---\n', 'bad.mdc: globs: flow array elements must be strings'],
+      ['---\ndescription: "x"\nglobs: "a,,b"\nalwaysApply: false\n---\n', 'bad.mdc: globs: empty comma-separated element'],
+      ['---\ndescription: "x"\nglobs:\nalwaysApply: false\n---\n', 'bad.mdc: globs: empty value'],
+      ['---\ndescription: "x"\nglobs: x\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "x")'],
+      ['---\ndescription: "x"\n# globs: "a"\nglobs: ["a"]\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")'],
+      ['---\ndescription: "x"\n# globs: "a"\nglobs:  "a"\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")'],
+      ['---\ndescription: "x"\n#globs: "a"\n  globs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: invalid YAML frontmatter'],
+      ['---\ndescription: "x"\nglobs: "a"\nglobs: "b"\nalwaysApply: false\n---\n', 'bad.mdc: invalid YAML frontmatter'],
     ];
-    for (const [body, needle, exact] of rows) {
+    for (const [body, details] of rows) {
       withRulesDir({ 'bad.mdc': body }, dir => {
         let outcome;
         assert.doesNotThrow(() => {
           outcome = phaseCheck.run({ repoRoot: dir });
-        }, needle);
-        assert.strictEqual(outcome.ok, false, needle);
-        assert.ok(outcome.details.includes('bad.mdc'), outcome.details);
-        if (exact) assert.strictEqual(outcome.details, needle, outcome.details);
-        else assert.ok(outcome.details.includes(needle), `${needle} not in ${outcome.details}`);
+        }, details);
+        assert.strictEqual(outcome.ok, false, details);
+        assert.strictEqual(outcome.details, details);
+      });
+    }
+    const ordered = [
+      [
+        { 'z.mdc': '# z\n', 'a.mdc': '# a\n' },
+        ['z.mdc', 'a.mdc'],
+        'a.mdc: missing frontmatter',
+      ],
+      [
+        { 'c.mdc': '# c\n', 'a.mdc': '# a\n', 'b.mdc': '# b\n' },
+        ['c.mdc', 'a.mdc', 'b.mdc'],
+        'a.mdc: missing frontmatter',
+      ],
+      [
+        {
+          'a.mdc': '---\ndescription: "x"\nalwaysApply: true\n---\n',
+          'b.mdc': '# no\n',
+        },
+        ['a.mdc', 'b.mdc'],
+        'b.mdc: missing frontmatter',
+      ],
+    ];
+    for (const [files, order, details] of ordered) {
+      withRulesOrder(files, order, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, details);
+        assert.strictEqual(outcome.details, details);
       });
     }
   });
@@ -227,8 +267,10 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(outcome.details.includes('bad.mdc'));
-      assert.match(outcome.details, /comma outside braces/);
+      assert.strictEqual(
+        outcome.details,
+        'bad.mdc: rule: glob contains comma outside braces: a,b'
+      );
     });
   });
 

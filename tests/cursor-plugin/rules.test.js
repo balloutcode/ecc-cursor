@@ -558,19 +558,27 @@ function runTests() {
     expectNonEmpty();
     assert.throws(
       () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: "false"', label),
-      /alwaysApply must be boolean/
+      err => err.message === `${label}: alwaysApply must be boolean`
     );
     assert.throws(
       () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: yes', label),
-      /alwaysApply must be boolean/
+      err => err.message === `${label}: alwaysApply must be boolean`
     );
     assert.throws(
       () => R.loadRuleFrontmatterFields(null, label),
-      /missing description/
+      err => err.message === `${label}: missing description`
     );
     assert.throws(
       () => R.loadRuleFrontmatterFields('  \n\t', label),
-      /missing description/
+      err => err.message === `${label}: missing description`
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields(1, label),
+      err => err.message === `${label}: invalid YAML frontmatter`
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields(true, label),
+      err => err.message === `${label}: invalid YAML frontmatter`
     );
   });
 
@@ -708,20 +716,30 @@ function runTests() {
 
   t('assertGlobCanonElement and formatCanonicalGlobsLine rejections name file label', () => {
     const label = 'typescript/lint.md';
-    const expectReject = (glob, re) => {
-      assert.throws(() => R.assertGlobCanonElement(glob, label), err => {
-        assert.ok(err.message.includes(label), err.message);
-        assert.match(err.message, re);
-        return true;
-      });
-    };
-    expectReject('a\nb', /newline/);
-    expectReject('a\rb', /newline/);
-    expectReject('a"b', /cannot be emitted/);
-    expectReject('a\\b', /cannot be emitted/);
-    expectReject('a,b', /comma outside braces/);
-    expectReject('a{b', /unbalanced brace/);
-    expectReject('a}b', /unbalanced brace/);
+    const cases = [
+      ['a\nb', 'glob contains newline'],
+      ['a\rb', 'glob contains newline'],
+      ['a"b', 'glob cannot be emitted in canonical form: a"b'],
+      ['a\\b', 'glob cannot be emitted in canonical form: a\\b'],
+      ['a,b', 'glob contains comma outside braces: a,b'],
+      ['a{b', 'unbalanced brace in glob: a{b'],
+      ['a}b', 'unbalanced brace in glob: a}b'],
+      ['ё}b', 'unbalanced brace in glob: ё}b'],
+      ['a"ё', 'glob cannot be emitted in canonical form: a"ё'],
+    ];
+    for (const [glob, tail] of cases) {
+      for (const fileLabel of [label, undefined, '']) {
+        const shown = fileLabel || 'rule';
+        assert.throws(
+          () => R.assertGlobCanonElement(glob, fileLabel),
+          err => {
+            assert.strictEqual(err.message, `${shown}: ${tail}`);
+            return true;
+          },
+          JSON.stringify({ glob, fileLabel })
+        );
+      }
+    }
     const good = R.formatCanonicalGlobsLine(['**/*.ts', 'a{b,c}'], label);
     assert.strictEqual(good, 'globs: "**/*.ts,a{b,c}"');
     assert.deepStrictEqual(R.parseGlobsField(good), ['**/*.ts', 'a{b,c}']);
@@ -762,7 +780,10 @@ function runTests() {
     for (const globs of [[' a'], ['a', ' b'], ['a ']]) {
       assert.throws(
         () => R.formatCanonicalGlobsLine(globs, label),
-        err => err.message.includes(label) && /canonical globs failed round-trip/.test(err.message),
+        err => {
+          assert.strictEqual(err.message, `${label}: canonical globs failed round-trip`);
+          return true;
+        },
         JSON.stringify(globs)
       );
     }
@@ -798,7 +819,11 @@ function runTests() {
     assert.ok(dupNative.content.includes('globs: "*.ts,*.ts"'), dupNative.content.slice(0, 120));
     assert.throws(
       () => R.assertGlobCanonElement('a,b', undefined),
-      err => /^rule:/.test(err.message)
+      err => err.message === 'rule: glob contains comma outside braces: a,b'
+    );
+    assert.throws(
+      () => R.assertGlobCanonElement('ё}b', ''),
+      err => err.message === 'rule: unbalanced brace in glob: ё}b'
     );
     assert.throws(
       () => R.formatCanonicalGlobsLine([' a']),
@@ -824,6 +849,10 @@ function runTests() {
       description: 'x', alwaysApply: true, globs: [], fileLabel: label,
     });
     assert.strictEqual(fm, 'description: "x"\nalwaysApply: true');
+    const numeric = R.buildRuleFrontmatter({
+      description: 1, alwaysApply: true, globs: [], fileLabel: label,
+    });
+    assert.strictEqual(numeric, 'description: "1"\nalwaysApply: true');
     assert.ok(!fm.includes('\n\n'));
     assert.ok(!/null/.test(fm));
   });
@@ -860,7 +889,6 @@ function runTests() {
 
   t('loadRuleFrontmatterFields boolean gate and YAML_GLOBS_SCHEMA typing', () => {
     const label = 'ns/file.md';
-    const yaml = require('js-yaml');
     assert.throws(
       () => R.loadRuleFrontmatterFields('description: x\nglobs: "*.ts"', label),
       err => err.message === `${label}: alwaysApply must be boolean`
@@ -872,9 +900,7 @@ function runTests() {
     const dateFm = 'description: 2026-01-01\nalwaysApply: false';
     const loaded = R.loadRuleFrontmatterFields(dateFm, label);
     assert.strictEqual(loaded.description, '2026-01-01');
-    const parsed = yaml.load(dateFm, { schema: yaml.JSON_SCHEMA });
-    assert.strictEqual(typeof parsed.description, 'string');
-    assert.strictEqual(parsed.description, '2026-01-01');
+    assert.strictEqual(typeof loaded.description, 'string');
   });
 
   t('transformRule emit errors use namespace/file label not rule:', () => {
@@ -888,7 +914,7 @@ function runTests() {
         nativeContent: `---\n${globFm}\n---\n\n# B\n`,
         siblingFiles: new Set(),
       }),
-      err => err.message.includes(label) && !/^rule:/.test(err.message)
+      err => err.message === `${label}: glob cannot be emitted in canonical form: a"b`
     );
     assert.throws(
       () => R.transformRule({
@@ -898,7 +924,7 @@ function runTests() {
         nativeContent: null,
         siblingFiles: new Set(),
       }),
-      err => err.message.includes(label) && /cannot be emitted/.test(err.message)
+      err => err.message === `${label}: glob cannot be emitted in canonical form: a"b`
     );
   });
 
@@ -907,7 +933,7 @@ function runTests() {
     const expectInvalid = fm => {
       assert.throws(
         () => R.loadRuleFrontmatterFields(fm, label),
-        err => err.message.includes(label) && /invalid YAML frontmatter/.test(err.message)
+        err => err.message === `${label}: invalid YAML frontmatter`
       );
       assert.throws(
         () => R.transformRule({
@@ -917,7 +943,7 @@ function runTests() {
           nativeContent: `---\n${fm}---\n# Body\n`,
           siblingFiles: new Set(),
         }),
-        err => err.message.includes(label) && /invalid YAML frontmatter/.test(err.message)
+        err => err.message === `${label}: invalid YAML frontmatter`
       );
     };
     expectInvalid('description: [\n');
@@ -933,7 +959,7 @@ function runTests() {
         nativeContent: '---\n\n---\n# Body\n',
         siblingFiles: new Set(),
       }),
-      err => err.message.includes(label) && /missing description/.test(err.message)
+      err => err.message === `${label}: missing description`
     );
   });
 
@@ -1043,6 +1069,16 @@ function runTests() {
         siblingFiles: new Set(),
       }),
       err => err.message === 'typescript/nf.md: missing description'
+    );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 'num.md',
+        content: null,
+        nativeContent: 1,
+        siblingFiles: new Set(),
+      }),
+      err => err.message === 'typescript/num.md: missing description'
     );
   });
 

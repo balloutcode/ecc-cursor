@@ -44,22 +44,23 @@ function runTests() {
 
   t('globs: [] fails with rule path in message', () => {
     const fails = writeRule('empty-globs', '---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n\n');
-    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
-    assert.ok(fails.some(f => /globs:/.test(f) && /empty flow array/.test(f)), fails.join(' | '));
+    assert.deepStrictEqual(fails, [
+      'rule globs field empty or invalid: rules/bad.mdc (globs: empty flow array)',
+    ]);
   });
 
   t('globs: ["a", 1] fails with rule path in message', () => {
     const fails = writeRule('bad-type', '---\ndescription: "x"\nglobs: ["a", 1]\nalwaysApply: false\n---\n\n');
-    assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | '));
-    assert.ok(fails.some(f => /must be strings/.test(f)), fails.join(' | '));
+    assert.deepStrictEqual(fails, [
+      'rule globs field empty or invalid: rules/bad.mdc (globs: flow array elements must be strings)',
+    ]);
   });
 
   t('globs:foo and globs:"a" fail with the rule path', () => {
     const samples = [['tight', 'globs:foo'], ['quoted', 'globs:"a"']];
     for (const [id, line] of samples) {
       const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: false\n---\n\n`);
-      assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | ') || '(no fails)');
-      assert.ok(fails.some(f => /globs field empty or invalid/.test(f)), fails.join(' | '));
+      assert.deepStrictEqual(fails, ['rule globs field empty or invalid: rules/bad.mdc'], id);
     }
   });
 
@@ -67,8 +68,9 @@ function runTests() {
     const samples = [['space-empty', 'globs : []'], ['tab-empty', 'globs\t: []']];
     for (const [id, line] of samples) {
       const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: true\n---\n\n`);
-      assert.ok(fails.some(f => f.includes('rules/bad.mdc')), fails.join(' | ') || '(no fails)');
-      assert.ok(fails.some(f => /empty flow array/.test(f)), fails.join(' | '));
+      assert.deepStrictEqual(fails, [
+        'rule globs field empty or invalid: rules/bad.mdc (globs: empty flow array)',
+      ], id);
     }
   });
 
@@ -89,9 +91,14 @@ function runTests() {
     const samples = [['not-key', 'globsX: a'], ['indent', '  globs: a']];
     for (const [id, line] of samples) {
       const fails = writeRule(id, `---\ndescription: "x"\n${line}\nalwaysApply: false\n---\n\n`);
-      assert.ok(fails.some(f => f.includes('rules/bad.mdc') && /no globs/.test(f)), fails.join(' | ') || '(no fails)');
-      assert.ok(!fails.some(f => /empty or invalid/.test(f)), fails.join(' | '));
+      assert.deepStrictEqual(fails, [
+        'rule with alwaysApply: false but no globs: rules/bad.mdc',
+      ], id);
     }
+    const noGlobs = writeRule('no-globs', '---\ndescription: "x"\nalwaysApply: false\n---\n');
+    assert.deepStrictEqual(noGlobs, [
+      'rule with alwaysApply: false but no globs: rules/bad.mdc',
+    ]);
     const pinned = [
       ['no-fm', '# no frontmatter\n', ['rule without frontmatter: rules/bad.mdc']],
       ['no-desc', '---\nglobs: "a"\nalwaysApply: false\n---\n', ['rule without description: rules/bad.mdc']],
