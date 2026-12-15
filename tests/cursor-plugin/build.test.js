@@ -105,6 +105,7 @@ function runTests() {
     assert.strictEqual(report.rules.total, 99);
     assert.strictEqual(report.rules.withNativeFrontmatter, 31);
     assert.strictEqual(report.rules.alwaysApplyTrue, 8);
+    assert.strictEqual(report.rules.withGlobs, 91);
     assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);
     assert.strictEqual(report.counts.commands.total, 107);

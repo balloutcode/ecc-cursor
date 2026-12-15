@@ -1,0 +1,11 @@
+{
+  "id": "rules",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "rules-frontmatter", "module": "rules-frontmatter" }
+  ],
+  "bundleDiff": { "mode": "allow", "paths": ["rules/**"] },
+  "acceptance": "Phase 5.1 rules emit: 91 rules ship canonical comma-joined globs (withGlobs=91, total=99, alwaysApplyTrue=8); rules-frontmatter phase-check passes on build/cursor-plugin/ecc-cursor/rules/*.mdc."
+}

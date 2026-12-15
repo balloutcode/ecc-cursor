@@ -72,6 +72,7 @@ function splitComma(scalar, key) {
     buf += c;
   }
   parts.push(buf);
+  if (depth > 0) globsFieldError(key, 'unbalanced brace');
   return parts;
 }
 
@@ -107,6 +108,7 @@ function nonemptyCommaParts(scalar, key) {
   return splitComma(scalar, key).map(part => {
     const token = part.trim();
     if (token === '') globsFieldError(key, 'empty comma-separated element');
+    if (/[\n\r]/.test(token)) globsFieldError(key, 'glob contains newline');
     return token;
   });
 }
@@ -142,6 +144,7 @@ function globsFromLoaded(value, key, flow) {
     return value.map(el => {
       if (typeof el !== 'string') globsFieldError(key, typeItem);
       if (el.trim() === '') globsFieldError(key, emptyItem);
+      if (/[\n\r]/.test(el)) globsFieldError(key, 'glob contains newline');
       return el;
     });
   }
@@ -224,9 +227,66 @@ function extractH1(body) {
   return m ? m[1].replace(/[#*`[\]]/g, '').trim() : null;
 }
 
-/** YAML double-quoted scalar. */
+/** YAML double-quoted scalar. Controls are escapes so the value stays one line. */
 function yamlQuote(value) {
-  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
+    if (ch === '\\') return '\\\\';
+    if (ch === '"') return '\\"';
+    if (ch === '\n') return '\\n';
+    if (ch === '\r') return '\\r';
+    if (ch === '\t') return '\\t';
+    return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  })}"`;
+}
+
+/** Whether a single glob can appear in the canonical comma-joined scalar. */
+function assertGlobCanonElement(glob, fileLabel) {
+  const label = fileLabel || 'rule';
+  if (/[\n\r]/.test(glob)) throw new Error(`${label}: glob contains newline`);
+  if (/["\\]/.test(glob)) throw new Error(`${label}: glob cannot be emitted in canonical form: ${glob}`);
+  let depth = 0;
+  for (const c of glob) {
+    if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth < 0) throw new Error(`${label}: unbalanced brace in glob: ${glob}`);
+    } else if (c === ',' && depth === 0) {
+      throw new Error(`${label}: glob contains comma outside braces: ${glob}`);
+    }
+  }
+  if (depth > 0) throw new Error(`${label}: unbalanced brace in glob: ${glob}`);
+}
+
+/**
+ * Build `globs: "a,b,c"` line (or null when the list is empty).
+ * @param {string[]} globs
+ * @param {string} [fileLabel] — for errors
+ * @returns {string|null}
+ */
+function formatCanonicalGlobsLine(globs, fileLabel) {
+  if (!globs || globs.length === 0) return null;
+  for (const g of globs) assertGlobCanonElement(g, fileLabel);
+  const joined = globs.join(',');
+  const line = `globs: ${yamlQuote(joined)}`;
+  const roundTrip = parseGlobsField(line);
+  for (let i = 0; i < globs.length; i += 1) {
+    if (roundTrip[i] !== globs[i]) {
+      throw new Error(`${fileLabel || 'rule'}: canonical globs failed round-trip`);
+    }
+  }
+  return line;
+}
+
+/**
+ * Cursor rule frontmatter lines (without --- wrappers), unified for native and upstream.
+ */
+function buildRuleFrontmatter({ description, alwaysApply, globs, fileLabel }) {
+  if (!description) throw new Error(`${fileLabel || 'rule'}: missing description`);
+  const lines = [`description: ${yamlQuote(description)}`];
+  const globsLine = formatCanonicalGlobsLine(globs, fileLabel);
+  if (globsLine) lines.push(globsLine);
+  lines.push(`alwaysApply: ${alwaysApply ? 'true' : 'false'}`);
+  return lines.join('\n');
 }
 
 /**
@@ -279,6 +339,37 @@ function transformRuleBody(body, namespace, siblingFiles) {
  * names) after the phase-2 link fixes. Bare agent references are renamed to
  * the plugin's ecc-* agents; the replacement count lands in meta.
  */
+/**
+ * Load description and alwaysApply from rule frontmatter via js-yaml JSON_SCHEMA
+ * (same contract as rules-frontmatter phase-check).
+ */
+function loadRuleFrontmatterFields(frontmatter, fileLabel) {
+  if (!frontmatter || String(frontmatter).trim() === '') {
+    throw new Error(`${fileLabel}: missing description`);
+  }
+  let doc;
+  try {
+    doc = yaml.load(frontmatter, { schema: YAML_GLOBS_SCHEMA });
+  } catch (e) {
+    throw new Error(`${fileLabel}: invalid YAML frontmatter`);
+  }
+  if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
+    throw new Error(`${fileLabel}: invalid YAML frontmatter`);
+  }
+  const description = doc.description;
+  if (typeof description !== 'string' || description.trim() === '') {
+    throw new Error(`${fileLabel}: description must be a non-empty string`);
+  }
+  if (typeof doc.alwaysApply !== 'boolean') {
+    throw new Error(`${fileLabel}: alwaysApply must be boolean`);
+  }
+  return { description, alwaysApply: doc.alwaysApply };
+}
+
+function stripLeadingBom(text) {
+  return String(text).replace(/^\uFEFF/, '');
+}
+
 function transformRule({ namespace, relFile, content, nativeContent, agentRefs, siblingFiles }) {
   const applyAgentRefs = body => {
     if (!agentRefs) return { body, agentRefReplacements: 0, agentRefStructured: 0 };
@@ -290,56 +381,67 @@ function transformRule({ namespace, relFile, content, nativeContent, agentRefs, 
     };
   };
 
+  const fileLabel = `${namespace}/${relFile}`;
+
   if (nativeContent !== null && nativeContent !== undefined) {
-    const parts = T.splitFrontmatter(nativeContent);
-    const frontmatter = parts.frontmatter || '';
+    const nativeStripped = stripLeadingBom(nativeContent);
+    const parts = T.splitFrontmatter(nativeStripped);
+    const frontmatter = parts.frontmatter;
+    const { description, alwaysApply } = loadRuleFrontmatterFields(frontmatter, fileLabel);
     const renamed = applyAgentRefs(transformRuleBody(
-      parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : nativeContent,
+      parts.body.replace(/^\r?\n/, ''),
       namespace,
       siblingFiles
     ));
-    const alwaysApply = T.getFrontmatterField(frontmatter, 'alwaysApply') === 'true';
+    const globsList = parseGlobsField(frontmatter) || [];
+    const fmOut = buildRuleFrontmatter({
+      description,
+      alwaysApply,
+      globs: alwaysApply ? [] : globsList,
+      fileLabel,
+    });
+    const globsCount = globsList.length;
     return {
-      content: `---\n${frontmatter}\n---\n${renamed.body}`,
+      content: `---\n${fmOut}\n---\n${renamed.body}`,
       meta: {
         source: 'native',
-        description: T.getFrontmatterField(frontmatter, 'description'),
+        description,
         alwaysApply,
-        globs: parsePathsList(frontmatter.replace(/^globs:/m, 'paths:')).length || null,
+        globs: alwaysApply || globsCount === 0 ? null : globsCount,
         agentRefReplacements: renamed.agentRefReplacements,
         agentRefStructured: renamed.agentRefStructured,
       },
     };
   }
 
-  const parts = T.splitFrontmatter(content);
-  const globs = parsePathsList(parts.frontmatter);
+  const upstreamStripped = stripLeadingBom(content);
+  const parts = T.splitFrontmatter(upstreamStripped);
+  const globsList = parseGlobsField(parts.frontmatter, 'paths') || [];
   const renamed = applyAgentRefs(transformRuleBody(
-    parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : content,
+    parts.frontmatter ? parts.body.replace(/^\r?\n/, '') : upstreamStripped,
     namespace,
     siblingFiles
   ));
   const h1 = extractH1(renamed.body);
   const description = h1 || `ECC ${namespace} rules (${relFile.replace(/\.md$/, '')})`;
-  // PLAN.md section 2: alwaysApply true for the 10 common rules (as in
-  // .cursor/rules); false whenever globs are present.
+  // Shipped common rules are alwaysApply (8 after exclusions). Other
+  // namespaces stay false and keep globs when present.
   const alwaysApply = namespace === 'common';
 
-  const lines = ['---', `description: ${yamlQuote(description)}`];
-  if (globs.length > 0) {
-    lines.push('globs:');
-    for (const g of globs) lines.push(`  - ${yamlQuote(g)}`);
-  }
-  lines.push(`alwaysApply: ${alwaysApply}`);
-  lines.push('---', '');
+  const fmOut = buildRuleFrontmatter({
+    description,
+    alwaysApply,
+    globs: alwaysApply ? [] : globsList,
+    fileLabel,
+  });
 
   return {
-    content: `${lines.join('\n')}${renamed.body}`,
+    content: `---\n${fmOut}\n---\n${renamed.body}`,
     meta: {
       source: 'upstream',
       description,
       alwaysApply,
-      globs: globs.length,
+      globs: alwaysApply || globsList.length === 0 ? null : globsList.length,
       hadFrontmatter: Boolean(parts.frontmatter),
       agentRefReplacements: renamed.agentRefReplacements,
       agentRefStructured: renamed.agentRefStructured,
@@ -390,6 +492,10 @@ module.exports = {
   listRuleNamespaces,
   parseGlobsField,
   parsePathsList,
+  loadRuleFrontmatterFields,
+  formatCanonicalGlobsLine,
+  assertGlobCanonElement,
+  buildRuleFrontmatter,
   extractH1,
   transformRuleBody,
   transformRule,
