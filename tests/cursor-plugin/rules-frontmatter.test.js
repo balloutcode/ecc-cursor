@@ -89,6 +89,17 @@ function runTests() {
     assert.strictEqual(cur.phase, 'rules');
   });
 
+  t('run rejects a missing, null, empty, or non-string repoRoot', () => {
+    const message = 'rules-frontmatter: ctx.repoRoot must be a non-empty string';
+    for (const ctx of [{}, { repoRoot: null }, { repoRoot: '' }, { repoRoot: 1 }]) {
+      assert.throws(
+        () => phaseCheck.run(ctx),
+        { name: 'TypeError', message },
+        JSON.stringify(ctx)
+      );
+    }
+  });
+
   t('phase-check passes on live build rules', () => {
     const outcome = phaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true, outcome.details);

@@ -9,8 +9,11 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const { validateRules } = require('../../scripts/cursor-plugin/validate');
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const VALIDATE_JS = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js');
 
 function test(name, fn) {
   try {
@@ -41,6 +44,50 @@ function runTests() {
     validateRules(root, msg => fails.push(msg));
     return fails;
   }
+
+  t('validate CLI default pluginRoot accepts the built bundle', () => {
+    const r = spawnSync(process.execPath, [VALIDATE_JS], { encoding: 'utf8', cwd: REPO_ROOT });
+    assert.strictEqual(r.status, 0, `stdout=${r.stdout}\nstderr=${r.stderr}`);
+    assert.ok(String(r.stdout).includes('validate OK'), r.stdout);
+    assert.strictEqual(String(r.stderr || ''), '');
+  });
+
+  t('validateRules default failFn fails a bundle copy with globs: []', () => {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-default-fail-'));
+    try {
+      const bundle = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+      if (fs.existsSync(bundle)) fs.cpSync(bundle, tmp, { recursive: true });
+      const rulesDir = path.join(tmp, 'rules');
+      fs.mkdirSync(rulesDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(rulesDir, 'broken.mdc'),
+        '---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n\n'
+      );
+      const script = `
+        const seen = [];
+        const orig = Array.prototype.push;
+        Array.prototype.push = function (...items) {
+          const out = orig.apply(this, items);
+          for (const item of items) {
+            if (typeof item === 'string' && item.includes('rules/broken.mdc')) orig.call(seen, item);
+          }
+          return out;
+        };
+        const { validateRules } = require(${JSON.stringify(VALIDATE_JS)});
+        validateRules(${JSON.stringify(tmp)});
+        Array.prototype.push = orig;
+        if (seen.length === 0) process.exit(0);
+        for (const msg of seen) console.error('  FAIL: ' + msg);
+        process.exit(1);
+      `;
+      const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
+      const expected = '  FAIL: rule globs field empty or invalid: rules/broken.mdc (globs: empty flow array)';
+      assert.notStrictEqual(r.status, 0, `stdout=${r.stdout}\nstderr=${r.stderr}`);
+      assert.ok(String(r.stderr).includes(expected), `stdout=${r.stdout}\nstderr=${r.stderr}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 
   t('globs: [] fails with rule path in message', () => {
     const fails = writeRule('empty-globs', '---\ndescription: "x"\nglobs: []\nalwaysApply: false\n---\n\n');

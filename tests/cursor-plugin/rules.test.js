@@ -614,6 +614,12 @@ function runTests() {
     const yaml = require('js-yaml');
     const builtFm = T.splitFrontmatter(out.content).frontmatter;
     const doc = yaml.load(builtFm, { schema: yaml.JSON_SCHEMA });
+    assert.strictEqual(out.meta.description, "it's");
+    assert.strictEqual(out.meta.source, 'native');
+    assert.strictEqual(out.meta.alwaysApply, false);
+    assert.strictEqual(out.meta.globs, 1);
+    assert.strictEqual(out.meta.agentRefReplacements, 0);
+    assert.strictEqual(out.meta.agentRefStructured, 0);
     assert.strictEqual(doc.description, "it's");
     assert.ok(!builtFm.includes("it''s"), 'must not re-escape yaml single-quote style');
     assert.match(out.content, /^---\n/);
@@ -974,6 +980,11 @@ function runTests() {
     });
     const base = run(plain);
     assert.strictEqual(base.meta.description, 'Lint title');
+    assert.strictEqual(base.meta.source, 'upstream');
+    assert.strictEqual(base.meta.alwaysApply, false);
+    assert.strictEqual(base.meta.hadFrontmatter, true);
+    assert.strictEqual(base.meta.agentRefReplacements, 0);
+    assert.strictEqual(base.meta.agentRefStructured, 0);
     assert.strictEqual(base.meta.globs, 2);
     for (const content of [`\uFEFF${plain}`, `\uFEFF${plain.replace(/\n/g, '\r\n')}`]) {
       const out = run(content);
@@ -984,6 +995,8 @@ function runTests() {
     const noFm = '\uFEFF# Title\n\nBody\n';
     const bare = run(noFm);
     assert.strictEqual(bare.meta.description, 'Title');
+    assert.strictEqual(bare.meta.hadFrontmatter, false);
+    assert.strictEqual(bare.meta.source, 'upstream');
     const body = T.splitFrontmatter(bare.content).body;
     assert.ok(body.startsWith('# Title'), body.slice(0, 40));
     assert.ok(!body.startsWith('\uFEFF'), 'leading BOM must be stripped from upstream body');

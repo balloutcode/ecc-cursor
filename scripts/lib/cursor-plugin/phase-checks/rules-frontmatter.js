@@ -16,6 +16,9 @@ function listBuiltRules(repoRoot) {
 
 function run(ctx) {
   const repoRoot = ctx.repoRoot;
+  if (typeof repoRoot !== 'string' || repoRoot === '') {
+    throw new TypeError('rules-frontmatter: ctx.repoRoot must be a non-empty string');
+  }
   const files = listBuiltRules(repoRoot);
   if (files.length === 0) {
     return { ok: false, details: 'no built rules under build/cursor-plugin/ecc-cursor/rules' };
