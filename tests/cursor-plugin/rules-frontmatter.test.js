@@ -167,19 +167,26 @@ function runTests() {
       assert.strictEqual(outcome.ok, true, outcome.details);
       assert.strictEqual(outcome.details, 'rules=1 globs=1 canonical=1 alwaysApply=0');
     });
+    withRulesDir({
+      'ok.mdc': '---\ndescription: "x"\nalwaysApply: true\n---\n\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+      assert.strictEqual(outcome.details, 'rules=1 globs=0 canonical=0 alwaysApply=1');
+    });
   });
 
   t('synthetic: empty rules tree fails (not ok:true)', () => {
     withRulesDir({}, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.match(outcome.details, /no built rules/);
+      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/ecc-cursor/rules');
     });
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-rules-fm-bare-'));
     try {
       const outcome = phaseCheck.run({ repoRoot: bare });
       assert.strictEqual(outcome.ok, false);
-      assert.match(outcome.details, /no built rules/);
+      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/ecc-cursor/rules');
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
     }
@@ -202,6 +209,7 @@ function runTests() {
       ['---\n- a\n---\n', 'bad.mdc: frontmatter must be a mapping'],
       ['---\ndescription: "x"\nalwaysApply: false\n---\n', 'bad.mdc: alwaysApply false requires globs'],
       ['---\ndescription: ""\nglobs: "a"\nalwaysApply: false\n---\n', 'bad.mdc: description must be a non-empty string'],
+      ['---\nalwaysApply: false\nglobs: "a"\n---\n', 'bad.mdc: description must be a non-empty string'],
       ['---\ndescription: "x"\nglobs: "a"\nalwaysApply: "false"\n---\n', 'bad.mdc: alwaysApply must be boolean'],
       ['---\ndescription: "x"\nglobs : "a"\nalwaysApply: false\n---\n', 'bad.mdc: globs line not canonical (expected globs: "a")'],
       ['---\ndescription: "x"\nglobs: ""\nalwaysApply: true\n---\n', 'bad.mdc: alwaysApply true must not include globs'],

@@ -49,7 +49,10 @@ function runTests() {
     const r = spawnSync(process.execPath, [VALIDATE_JS], { encoding: 'utf8', cwd: REPO_ROOT });
     assert.strictEqual(r.status, 0, `stdout=${r.stdout}\nstderr=${r.stderr}`);
     assert.ok(String(r.stdout).includes('validate OK'), r.stdout);
+    assert.ok(String(r.stdout).includes('rules 99'), r.stdout);
     assert.strictEqual(String(r.stderr || ''), '');
+    assert.strictEqual(validateRules(), 99);
+    assert.throws(() => validateRules(0), TypeError);
   });
 
   t('validateRules default failFn fails a bundle copy with globs: []', () => {

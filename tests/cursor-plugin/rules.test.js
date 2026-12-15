@@ -440,6 +440,13 @@ function runTests() {
       ['globs: a\nglobs\t: b', /duplicate key/], ['globs: a\rglobs: b', /duplicate key/],
     ];
     for (const [fm, re] of bad) expectThrow(fm, re);
+    for (const [fm, message] of [
+      ['0: a{b', '0: unbalanced brace'],
+      ['0: "a\\nb"', '0: glob contains newline'],
+      ['0:\n  - "a\\nb"', '0: glob contains newline'],
+    ]) {
+      assert.throws(() => R.parseGlobsField(fm, 0), err => err.message === message, JSON.stringify(fm));
+    }
     expectThrow('0:["a"]', /invalid glob scalar/, '0');
     expectThrow('paths: |', /invalid glob scalar/, 'paths');
     expectThrow('paths:\nalwaysApply: false', /empty value/, 'paths');
@@ -579,6 +586,26 @@ function runTests() {
     assert.throws(
       () => R.loadRuleFrontmatterFields(true, label),
       err => err.message === `${label}: invalid YAML frontmatter`
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields(null),
+      err => err.message === 'undefined: missing description'
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: [\n'),
+      err => err.message === 'undefined: invalid YAML frontmatter'
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('123\n'),
+      err => err.message === 'undefined: invalid YAML frontmatter'
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: ""\nalwaysApply: false'),
+      err => err.message === 'undefined: description must be a non-empty string'
+    );
+    assert.throws(
+      () => R.loadRuleFrontmatterFields('description: x\nalwaysApply: "false"'),
+      err => err.message === 'undefined: alwaysApply must be boolean'
     );
   });
 
@@ -733,6 +760,9 @@ function runTests() {
       ['ё}b', 'unbalanced brace in glob: ё}b'],
       ['a"ё', 'glob cannot be emitted in canonical form: a"ё'],
     ];
+    assert.throws(() => R.assertGlobCanonElement(0), TypeError);
+    assert.throws(() => R.assertGlobCanonElement(null), TypeError);
+    assert.throws(() => R.formatCanonicalGlobsLine([0]), TypeError);
     for (const [glob, tail] of cases) {
       for (const fileLabel of [label, undefined, '']) {
         const shown = fileLabel || 'rule';
@@ -823,14 +853,6 @@ function runTests() {
     });
     assert.strictEqual(dupNative.meta.globs, 2);
     assert.ok(dupNative.content.includes('globs: "*.ts,*.ts"'), dupNative.content.slice(0, 120));
-    assert.throws(
-      () => R.assertGlobCanonElement('a,b', undefined),
-      err => err.message === 'rule: glob contains comma outside braces: a,b'
-    );
-    assert.throws(
-      () => R.assertGlobCanonElement('ё}b', ''),
-      err => err.message === 'rule: unbalanced brace in glob: ё}b'
-    );
     assert.throws(
       () => R.formatCanonicalGlobsLine([' a']),
       err => err.message === 'rule: canonical globs failed round-trip'
@@ -932,6 +954,34 @@ function runTests() {
       }),
       err => err.message === `${label}: glob cannot be emitted in canonical form: a"b`
     );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 'typescript',
+        relFile: 0,
+        content: null,
+        nativeContent: '---\ndescription: x\nglobs: "a\\"b"\nalwaysApply: false\n---\n\n# B\n',
+        siblingFiles: new Set(),
+      }),
+      err => err.message.startsWith('typescript/0')
+    );
+    assert.throws(
+      () => R.transformRule({
+        namespace: 0,
+        relFile: 't.md',
+        content: null,
+        nativeContent: '---\ndescription: x\nglobs: "a\\"b"\nalwaysApply: false\n---\n\n# B\n',
+        siblingFiles: new Set(),
+      }),
+      err => err.message.startsWith('0/')
+    );
+    const numericBody = R.transformRule({
+      namespace: 't',
+      relFile: 'a.md',
+      content: 0,
+      nativeContent: null,
+      siblingFiles: new Set(),
+    });
+    assert.ok(numericBody.content.endsWith('\n0'), numericBody.content);
   });
 
   t('loadRuleFrontmatterFields rejects broken YAML and non-mappings', () => {
