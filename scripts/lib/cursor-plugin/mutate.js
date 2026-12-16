@@ -1,7 +1,6 @@
 'use strict';
 
 const acorn = require('acorn');
-const vm = require('vm');
 
 const OPS = [
   'regex', 'call-drop', 'cond', 'logic', 'wrap', 'msg', 'opt', 'stmt',
@@ -69,7 +68,36 @@ function looseEq(op) {
 }
 
 function isSep(c) {
-  return c === ' ' || c === ',' || c === ';' || c === '|' || c === '/' || c === ':' || c === '-' || c === '_' || c === '.' || c === '\t';
+  return same(c, ' ') || same(c, ',') || same(c, ';') || same(c, '|') || same(c, '/') || same(c, ':') || same(c, '-') || same(c, '_') || same(c, '.') || same(c, '\t');
+}
+
+function hexAt(body, i, stop) {
+  if (i >= stop) return 0;
+  const c = body[i];
+  if (c >= '0' && c <= '9') return 1;
+  if (c >= 'a' && c <= 'f') return 1;
+  if (c >= 'A' && c <= 'F') return 1;
+  return 0;
+}
+
+function atomEnd(body, k, stop) {
+  if (k >= stop) return stop;
+  if (!same(body[k], '\\')) return k + 1;
+  if (k + 1 >= stop) return stop;
+  if (same(body[k + 1], 'u') && k + 2 < stop && same(body[k + 2], '{')) {
+    let n = k + 3;
+    if (!hexAt(body, n, stop)) return k + 2;
+    while (hexAt(body, n, stop)) n = n + 1;
+    if (n < stop && same(body[n], '}')) return n + 1;
+    return k + 2;
+  }
+  if (same(body[k + 1], 'u') && hexAt(body, k + 2, stop) && hexAt(body, k + 3, stop) && hexAt(body, k + 4, stop) && hexAt(body, k + 5, stop) && k + 6 <= stop) {
+    return k + 6;
+  }
+  if (same(body[k + 1], 'x') && hexAt(body, k + 2, stop) && hexAt(body, k + 3, stop) && k + 4 <= stop) {
+    return k + 4;
+  }
+  return Math.min(k + 2, stop);
 }
 
 function classEnd(body, j) {
@@ -141,24 +169,18 @@ function regexEdits(src, start, end, edits) {
       if (same(body[content], ']')) content = content + 1;
       const els = [];
       for (let k = content; k < stop;) {
-        if (same(body[k], '\\')) {
-          const e = Math.min(k + 2, stop);
-          if (same(body[e], '-') && e + 1 < stop) {
-            const n = same(body[e + 1], '\\') ? Math.min(e + 3, stop) : e + 2;
-            els.push([k, n]);
-            k = n;
-          } else {
-            els.push([k, e]);
-            k = e;
+        const a = atomEnd(body, k, stop);
+        if (a <= k) break;
+        if (a < stop && same(body[a], '-') && a + 1 < stop && !same(body[a + 1], ']')) {
+          const b = atomEnd(body, a + 1, stop);
+          if (b > a + 1) {
+            els.push([k, b]);
+            k = b;
+            continue;
           }
-        } else if (same(body[k + 1], '-') && k + 2 < stop && !same(body[k + 2], ']')) {
-          const n = same(body[k + 2], '\\') ? Math.min(k + 4, stop) : k + 3;
-          els.push([k, n]);
-          k = n;
-        } else {
-          els.push([k, k + 1]);
-          k = k + 1;
         }
+        els.push([k, a]);
+        k = a;
       }
       for (let e = 0; e < els.length; e = e + 1) {
         add(body.slice(0, els[e][0]) + body.slice(els[e][1]), flags);
@@ -258,10 +280,58 @@ function msgOn(src, start, end, edits) {
   if (!same(raw, "'x'")) push(edits, 'msg', start, end, "'x'");
 }
 
+function substEnd(src, dollar) {
+  if (!same(src[dollar], '$') || !same(src[dollar + 1], '{')) return -1;
+  let i = dollar + 2;
+  let depth = 1;
+  while (i < src.length && depth > 0) {
+    const c = src[i];
+    if (same(c, '\\')) {
+      i = i + 2;
+      continue;
+    }
+    if (same(c, "'") || same(c, '"')) {
+      const q = c;
+      i = i + 1;
+      while (i < src.length && !same(src[i], q)) {
+        if (same(src[i], '\\')) i = i + 2;
+        else i = i + 1;
+      }
+      i = i + 1;
+      continue;
+    }
+    if (same(c, '`')) {
+      i = i + 1;
+      while (i < src.length && !same(src[i], '`')) {
+        if (same(src[i], '\\')) {
+          i = i + 2;
+          continue;
+        }
+        if (same(src[i], '$') && same(src[i + 1], '{')) {
+          const end = substEnd(src, i);
+          if (end < 0) return -1;
+          i = end;
+          continue;
+        }
+        i = i + 1;
+      }
+      i = i + 1;
+      continue;
+    }
+    if (same(c, '{')) depth = depth + 1;
+    else if (same(c, '}')) {
+      depth = depth - 1;
+      if (same(depth, 0)) return i + 1;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
 function keyName(node) {
   if (!node) return '';
   if (same(node.type, 'Identifier')) return node.name;
-  if (same(node.type, 'Literal') && typeof node.value === 'string') return node.value;
+  if (same(node.type, 'Literal') && same(typeof node.value, 'string')) return node.value;
   return '';
 }
 
@@ -350,7 +420,7 @@ function collect(src, ast, edits) {
       push(edits, 'cond', node.start, node.start + node.operator.length, '');
       push(edits, 'cond', node.start, node.start, '!');
     }
-    if (same(node.type, 'IfStatement') || same(node.type, 'WhileStatement') || same(node.type, 'DoWhileStatement')) {
+    if (same(node.type, 'IfStatement') || same(node.type, 'WhileStatement') || same(node.type, 'DoWhileStatement') || (same(node.type, 'ForStatement') && node.test)) {
       condWrap(src, node.test, edits);
     }
     if (same(node.type, 'ConditionalExpression')) {
@@ -432,14 +502,14 @@ function collect(src, ast, edits) {
     }
     if (same(node.type, 'TemplateLiteral')) {
       for (let i = 0; i < node.expressions.length; i = i + 1) {
-        const expr = node.expressions[i];
-        const subStart = node.quasis[i].end;
-        const subEnd = expr.end + 1;
-        const left = src[subStart - 1];
+        const dollar = node.quasis[i].end;
+        const subEnd = substEnd(src, dollar);
+        if (subEnd < 0) continue;
+        const left = src[dollar - 1];
         const right = src[subEnd];
-        if (isSep(left)) push(edits, 'subst', subStart - 1, subEnd, '');
-        if (isSep(right)) push(edits, 'subst', subStart, subEnd + 1, '');
-        if (!isSep(left) && !isSep(right)) push(edits, 'subst', subStart, subEnd, '');
+        if (isSep(left)) push(edits, 'subst', dollar - 1, subEnd, '');
+        if (isSep(right)) push(edits, 'subst', dollar, subEnd + 1, '');
+        if (!isSep(left) && !isSep(right)) push(edits, 'subst', dollar, subEnd, '');
       }
     }
     if (hasOwnShape(node) && same(node.arguments.length, 2)) {
@@ -455,7 +525,7 @@ function collect(src, ast, edits) {
         push(edits, 'hasown', id.start, id.end, '(' + id.name + " || '')");
       }
     }
-    if (same(node.type, 'Literal') && typeof node.value === 'number') {
+    if (same(node.type, 'Literal') && same(typeof node.value, 'number')) {
       push(edits, 'literal', node.start, node.end, String(node.value + 1));
     }
     if (same(node.type, 'Literal') && (same(node.raw, 'true') || same(node.raw, 'false'))) {
@@ -474,15 +544,6 @@ function makeLoc(src) {
     for (; line < starts.length && starts[line] <= index; line = line + 1) {}
     return { line, col: index - starts[line - 1] + 1 };
   };
-}
-
-function scriptOk(code) {
-  try {
-    new vm.Script(code);
-    return 'ok';
-  } catch (err) {
-    return '';
-  }
 }
 
 function generateMutants(source, opts) {
@@ -566,7 +627,6 @@ function generateMutants(source, opts) {
         mutatedSource: m.mutatedSource,
         ids: [m.id],
         collapsed: 0,
-        syntax: same(scriptOk(m.mutatedSource), ''),
       };
       bySrc.set(m.mutatedSource, row);
       ordered.push(row);
@@ -578,4 +638,4 @@ function generateMutants(source, opts) {
   return ordered;
 }
 
-module.exports = { generateMutants, OPS };
+module.exports = { generateMutants, OPS, collect, same, push, hexAt, atomEnd, opAt, classEnd };

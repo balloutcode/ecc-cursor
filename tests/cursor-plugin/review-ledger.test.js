@@ -27,19 +27,53 @@ const LEDGER_CLI = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'review-ledg
 const REPO_LEDGER = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'review-ledger.json');
 const AGENT_RULES = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'AGENT-RULES.md');
 
+function isRecord(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
 function repoCounters() {
   const raw = JSON.parse(fs.readFileSync(REPO_LEDGER, 'utf8'));
-  const reviews = raw.reviews;
-  const entries = raw.entries;
+  const reviews = Array.isArray(raw.reviews) ? raw.reviews : [];
+  const entries = Array.isArray(raw.entries) ? raw.entries : [];
+  let reviewTotal = 0;
   let clean = 0;
   for (let i = 0; i < reviews.length; i += 1) {
-    if (reviews[i] && reviews[i].verdict === 'clean') clean += 1;
+    const row = reviews[i];
+    if (!isRecord(row)) continue;
+    reviewTotal += 1;
+    if (row.verdict === 'clean') clean += 1;
   }
+  const classNames = ['bug', 'false-positive', 'miss', 'wrong-fact', 'branch-rule'];
+  const statusNames = ['open', 'closed', 'rejected'];
+  const byClass = {};
+  const byStatus = {};
+  for (let i = 0; i < classNames.length; i += 1) byClass[classNames[i]] = 0;
+  for (let i = 0; i < statusNames.length; i += 1) byStatus[statusNames[i]] = 0;
+  const byPhase = Object.create(null);
+  const per = new Map();
+  let entryTotal = 0;
   let closed = 0;
   for (let i = 0; i < entries.length; i += 1) {
-    if (entries[i] && entries[i].status === 'closed') closed += 1;
+    const row = entries[i];
+    if (!isRecord(row)) continue;
+    entryTotal += 1;
+    if (Object.prototype.hasOwnProperty.call(byClass, row.class)) byClass[row.class] += 1;
+    byPhase[row.phase] = (byPhase[row.phase] || 0) + 1;
+    if (Object.prototype.hasOwnProperty.call(byStatus, row.status)) byStatus[row.status] += 1;
+    if (row.status === 'closed') closed += 1;
+    const key = [row.branch, row.phase, row.stage, row.round, row.reviewer].join('\0');
+    per.set(key, (per.get(key) || 0) + 1);
   }
-  return { reviews: reviews.length, clean, entries: entries.length, closed };
+  return {
+    reviews: reviewTotal,
+    clean,
+    entries: entryTotal,
+    closed,
+    byClass,
+    byPhase,
+    byStatus,
+    findingsPerReview: Array.from(per.values()),
+  };
 }
 
 function test(name, fn) {
@@ -666,17 +700,13 @@ function runTests() {
     const s = summarize(doc);
     const raw = repoCounters();
     assert.strictEqual(s.entryTotal, raw.entries);
-    assert.strictEqual(s.byClass.bug, 27);
-    assert.strictEqual(s.byClass.miss, 68);
-    assert.strictEqual(s.byClass['wrong-fact'], 5);
-    assert.strictEqual(s.byClass['false-positive'], 0);
-    assert.strictEqual(s.byClass['branch-rule'], 1);
-    assert.strictEqual(s.byPhase.harness, 24);
-    assert.strictEqual(s.byPhase['phase-5-1'], 77);
+    assert.deepStrictEqual(s.byClass, raw.byClass);
+    assert.deepStrictEqual(s.byPhase, raw.byPhase);
+    assert.deepStrictEqual(s.byStatus, raw.byStatus);
     assert.strictEqual(s.byStatus.closed, raw.closed);
     assert.strictEqual(s.reviewTotal, raw.reviews);
     assert.strictEqual(s.reviewClean, raw.clean);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1, 9, 9, 1, 4, 1, 1, 7, 7, 2, 2, 5, 6, 8, 4, 5, 2, 1, 2, 1]);
+    assert.deepStrictEqual(s.findingsPerReview, raw.findingsPerReview);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {

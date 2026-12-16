@@ -357,3 +357,4 @@ Right after push, publish a short report before any long check: commit sha,
 - Ledger totals baked into a test — count `reviews.length`, `verdict === 'clean'`, `entries.length`, and `status === 'closed'` from the raw JSON.
 - A branch over its stated budget — keep the budget in the task and stay inside it.
 - A wrong `closedBy` — set it to the commit that contains the fix.
+- SIGKILL of `mutate.js` itself leaves the mutant in the tree; restore with `git checkout -- <file>` and check `git status` before committing.

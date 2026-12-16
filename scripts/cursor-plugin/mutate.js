@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { generateMutants, OPS } = require('../lib/cursor-plugin/mutate');
+const { generateMutants, OPS, same } = require('../lib/cursor-plugin/mutate');
 
 const TIMEOUT_MS = Number(process.env.ECC_MUTATE_TIMEOUT_MS) || 20000;
 
@@ -18,17 +18,17 @@ function splitComma(spec) {
   const out = [];
   for (let i = 0; i < parts.length; i = i + 1) {
     let p = parts[i];
-    while (p[0] === ' ' || p[0] === '\t') p = p.slice(1);
-    while (p[p.length - 1] === ' ' || p[p.length - 1] === '\t') p = p.slice(0, p.length - 1);
+    while (same(p[0], ' ') || same(p[0], '\t')) p = p.slice(1);
+    while (same(p[p.length - 1], ' ') || same(p[p.length - 1], '\t')) p = p.slice(0, p.length - 1);
     if (p) out.push(p);
   }
   return out;
 }
 
 function blankProof(s) {
-  if (typeof s !== 'string' || !s.length) return 1;
+  if (!same(typeof s, 'string') || !s.length) return 1;
   for (let i = 0; i < s.length; i = i + 1) {
-    if (s[i] !== ' ' && s[i] !== '\t' && s[i] !== '\n' && s[i] !== '\r') return 0;
+    if (!same(s[i], ' ') && !same(s[i], '\t') && !same(s[i], '\n') && !same(s[i], '\r')) return 0;
   }
   return 1;
 }
@@ -37,32 +37,37 @@ function parseArgs(argv) {
   const out = { list: 0, base: '', files: [], tests: '', only: null, allow: '' };
   for (let i = 0; i < argv.length; i = i + 1) {
     const a = argv[i];
-    if (a === '--list') out.list = 1;
-    else if (a === '--base' || a === '--files' || a === '--tests' || a === '--only' || a === '--allow') {
+    if (same(a, '--list')) out.list = 1;
+    else if (same(a, '--base') || same(a, '--files') || same(a, '--tests') || same(a, '--only') || same(a, '--allow')) {
       i = i + 1;
       const val = argv[i] || '';
-      if (a === '--base') out.base = val;
-      else if (a === '--files') out.files = splitComma(val);
-      else if (a === '--tests') out.tests = val;
-      else if (a === '--only') out.only = splitComma(val);
+      if (same(a, '--base')) out.base = val;
+      else if (same(a, '--files')) out.files = splitComma(val);
+      else if (same(a, '--tests')) out.tests = val;
+      else if (same(a, '--only')) out.only = splitComma(val);
       else out.allow = val;
     } else die('mutate: bad arg ' + a);
   }
   if (!out.base || !out.files.length) die('mutate: --base and --files are required');
   if (!out.list && !out.tests) die('mutate: --tests required');
+  if (out.only) {
+    for (let i = 0; i < out.only.length; i = i + 1) {
+      if (OPS.indexOf(out.only[i]) < 0) die('mutate: unknown operator: ' + out.only[i]);
+    }
+  }
   return out;
 }
 
 function addedLines(cwd, base, file) {
-  const r = spawnSync('git', ['diff', '-U0', base, '--', file], { cwd, encoding: 'utf8' });
-  if (r.error || (r.status !== 0 && r.status !== 1)) die('mutate: git diff failed');
+  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'diff', '-U0', base, '--', file], { cwd, encoding: 'utf8' });
+  if (r.error || (!same(r.status, 0) && !same(r.status, 1))) die('mutate: git diff failed');
   const rows = String(r.stdout || '').split('\n');
   const lines = [];
   let next = 0;
   let inHunk = 0;
   for (let i = 0; i < rows.length; i = i + 1) {
     const line = rows[i];
-    if (line[0] === '@' && line[1] === '@') {
+    if (same(line[0], '@') && same(line[1], '@')) {
       const plus = line.indexOf('+');
       let n = 0;
       let j = plus + 1;
@@ -75,14 +80,12 @@ function addedLines(cwd, base, file) {
       continue;
     }
     if (!inHunk) continue;
-    if (line[0] === '+' && line[1] === '+' && line[2] === '+') continue;
-    if (line[0] === '-' && line[1] === '-' && line[2] === '-') continue;
-    if (line[0] === '+') {
+    if (same(line[0], '+')) {
       lines.push(next);
       next = next + 1;
       continue;
     }
-    if (line[0] === '-' || line[0] === '\\') continue;
+    if (same(line[0], '-') || same(line[0], '\\')) continue;
     next = next + 1;
   }
   return lines;
@@ -100,23 +103,10 @@ function loadAllow(file) {
   const map = new Map();
   for (let i = 0; i < data.length; i = i + 1) {
     const ent = data[i];
-    if (!ent || typeof ent.id !== 'string' || blankProof(ent.proof)) die('mutate: bad allowlist: proof required');
+    if (!ent || !same(typeof ent.id, 'string') || blankProof(ent.proof)) die('mutate: bad allowlist: proof required');
     map.set(ent.id, ent.proof);
   }
   return map;
-}
-
-function expandTests(spec, cwd) {
-  const parts = splitComma(spec);
-  const out = [];
-  for (let i = 0; i < parts.length; i = i + 1) {
-    const p = parts[i];
-    if (p.indexOf('*') >= 0 || p.indexOf('?') >= 0) {
-      const matches = fs.globSync(p, { cwd });
-      for (let j = 0; j < matches.length; j = j + 1) out.push(matches[j]);
-    } else out.push(p);
-  }
-  return out;
 }
 
 function snapBuild(cwd) {
@@ -133,40 +123,189 @@ function restoreBuild(info) {
   if (info.exists) fs.cpSync(path.join(info.snap, 'build'), info.build, { recursive: true });
 }
 
+function listTree(root, prefix, out) {
+  let names;
+  try {
+    names = fs.readdirSync(root);
+  } catch (err) {
+    out.push({ rel: prefix, err: 1 });
+    return;
+  }
+  for (let i = 0; i < names.length; i = i + 1) {
+    const rel = prefix ? prefix + '/' + names[i] : names[i];
+    const full = path.join(root, names[i]);
+    let st;
+    try {
+      st = fs.lstatSync(full);
+    } catch (err) {
+      out.push({ rel, err: 1 });
+      continue;
+    }
+    if (st.isSymbolicLink()) {
+      try {
+        out.push({ rel, link: fs.readlinkSync(full) });
+      } catch (err) {
+        out.push({ rel, err: 1 });
+      }
+    } else if (st.isDirectory()) listTree(full, rel, out);
+    else if (st.isFile()) {
+      try {
+        out.push({ rel, file: fs.readFileSync(full) });
+      } catch (err) {
+        out.push({ rel, err: 1 });
+      }
+    } else out.push({ rel, other: 1 });
+  }
+}
+
 function buildSame(info) {
   const has = fs.existsSync(info.build);
   if (!info.exists) return has ? 0 : 1;
   if (!has) return 0;
-  const r = spawnSync('diff', ['-rq', path.join(info.snap, 'build'), info.build], { encoding: 'utf8' });
-  return r.status === 0 ? 1 : 0;
+  const a = [];
+  const b = [];
+  listTree(path.join(info.snap, 'build'), '', a);
+  listTree(info.build, '', b);
+  if (!same(a.length, b.length)) return 0;
+  for (let i = 0; i < a.length; i = i + 1) {
+    if (!same(a[i].rel, b[i].rel)) return 0;
+    if (a[i].err || b[i].err || a[i].other || b[i].other) return 0;
+    if (!same(a[i].link || '', b[i].link || '')) return 0;
+    if (a[i].file || b[i].file) {
+      if (!a[i].file || !b[i].file || !a[i].file.equals(b[i].file)) return 0;
+    }
+  }
+  return 1;
 }
 
-function exitCode(r) {
-  if (r.error && r.error.code === 'ETIMEDOUT') return 124;
-  if (r.signal) return 128;
-  return r.status;
+function pidAlive(pid) {
+  if (!same(typeof pid, 'number')) return 1;
+  try {
+    process.kill(pid, 0);
+    return 1;
+  } catch (err) {
+    return same(err.code, 'ESRCH') ? 0 : 1;
+  }
 }
 
-function runNodeGroup(args, opts) {
-  const killer = "process.on('SIGTERM',()=>{try{process.kill(-process.pid,'SIGKILL')}catch(e){}process.exit(124)});";
-  const launch = "const {spawn}=require('child_process');const c=spawn(process.execPath,process.argv.slice(1),{stdio:'inherit'});c.on('exit',(code)=>process.exit(code==null?128:code));";
-  return spawnSync('setsid', [process.execPath, '-e', killer + launch, '--'].concat(args), {
+function removeTemp(full) {
+  let st;
+  try {
+    st = fs.lstatSync(full);
+  } catch (err) {
+    return;
+  }
+  try {
+    if (st.isSymbolicLink()) fs.unlinkSync(full);
+    else fs.rmSync(full, { recursive: true, force: true });
+  } catch (err) { /* already gone */ }
+}
+
+function repoBusy(dir) {
+  let procs;
+  try {
+    procs = fs.readdirSync('/proc');
+  } catch (err) {
+    return 1;
+  }
+  const nested = dir + path.sep;
+  for (let i = 0; i < procs.length; i = i + 1) {
+    const name = procs[i];
+    if (name[0] < '1' || name[0] > '9') continue;
+    let cwd = '';
+    try {
+      cwd = fs.readlinkSync('/proc/' + name + '/cwd');
+    } catch (err) {
+      continue;
+    }
+    if (same(cwd, dir) || same(cwd.indexOf(nested), 0)) return 1;
+  }
+  return 0;
+}
+
+function reapMutateTemps() {
+  let names;
+  try {
+    names = fs.readdirSync('/tmp');
+  } catch (err) {
+    return;
+  }
+  for (let i = 0; i < names.length; i = i + 1) {
+    const name = names[i];
+    const snap = /^ecc-mutate-(\d+)-/.exec(name);
+    if (snap) {
+      if (!pidAlive(Number(snap[1]))) removeTemp(path.join('/tmp', name));
+      continue;
+    }
+    if (!same(name.indexOf('ecc-mutate-repo-'), 0)) continue;
+    const full = path.join('/tmp', name);
+    if (!repoBusy(full)) removeTemp(full);
+  }
+}
+
+function childEnv(src) {
+  const env = Object.assign({}, src || process.env);
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+
+function setsidAvailable() {
+  const r = spawnSync('setsid', ['true'], { encoding: 'utf8' });
+  if (r.error && same(r.error.code, 'ENOENT')) return 0;
+  return 1;
+}
+
+let setsidKnown = -1;
+function canSetsid() {
+  if (setsidKnown < 0) setsidKnown = setsidAvailable();
+  return setsidKnown;
+}
+
+function syntaxCode(status) {
+  if (status == null) return 1;
+  return status;
+}
+
+function classifyRun(r) {
+  if (r && r.error && same(r.error.code, 'ETIMEDOUT')) return { status: 'KILLED', code: 124 };
+  if (!r || r.signal || r.status == null) return { status: 'SURVIVED', code: 'null' };
+  if (same(r.status, 0)) return { status: 'SURVIVED', code: 0 };
+  return { status: 'KILLED', code: r.status };
+}
+
+function runNode(args, opts) {
+  const env = childEnv(opts.env);
+  const treeKill = "function kids(p){try{return require('fs').readFileSync('/proc/'+p+'/task/'+p+'/children','utf8').trim().split(/\\s+/).filter(Boolean)}catch(e){return []}}"
+    + "function tree(p,o){const c=kids(p);for(let i=0;i<c.length;i++){tree(c[i],o);o.push(c[i])}}";
+  const launch = "const {spawn}=require('child_process');const c=spawn(process.execPath,process.argv.slice(1),{stdio:'inherit',env:process.env});c.on('exit',(code,sig)=>{if(sig){try{process.kill(process.pid,sig)}catch(e){}return}process.exit(code==null?1:code)});";
+  const common = {
     cwd: opts.cwd,
-    env: opts.env,
+    env,
     encoding: 'utf8',
     timeout: opts.timeout,
     killSignal: 'SIGTERM',
-  });
+    stdin: 'ignore',
+  };
+  if (canSetsid()) {
+    const killer = treeKill + "process.on('SIGTERM',()=>{const l=[];tree(process.pid,l);for(let i=l.length-1;i>=0;i--){try{process.kill(Number(l[i]),'SIGKILL')}catch(e){}}try{process.kill(-process.pid,'SIGKILL')}catch(e){}process.exit(124)});";
+    return spawnSync('setsid', [process.execPath, '-e', killer + launch, '--'].concat(args), common);
+  }
+  const killer = treeKill + "process.on('SIGTERM',()=>{const l=[];tree(process.pid,l);for(let i=l.length-1;i>=0;i--){try{process.kill(Number(l[i]),'SIGKILL')}catch(e){}}process.exit(124)});";
+  return spawnSync(process.execPath, ['-e', killer + launch, '--'].concat(args), common);
 }
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const cwd = process.cwd();
+  reapMutateTemps();
   for (let i = 0; i < args.files.length; i = i + 1) {
     const abs = path.resolve(cwd, args.files[i]);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) die('mutate: no such file: ' + args.files[i]);
   }
-  const allow = loadAllow(args.allow ? path.resolve(cwd, args.allow) : '');
+  const allowFile = args.allow
+    ? path.resolve(cwd, args.allow)
+    : path.join(__dirname, '..', '..', 'cursor-plugin', 'maps', 'equivalent-mutants.json');
+  const allow = loadAllow(!args.allow && !fs.existsSync(allowFile) ? '' : allowFile);
   const mutants = [];
   for (let i = 0; i < args.files.length; i = i + 1) {
     const file = args.files[i];
@@ -197,9 +336,10 @@ function main() {
       process.stdout.write('LIST | ' + m.id + ' | ' + m.file + ':' + m.line + ' | ' + m.op + ' | ' + m.replacement + '\n');
     }
     process.stdout.write('mutants=' + mutants.length + ' collapsed=' + collapsed + '\n');
+    reapMutateTemps();
     process.exit(0);
   }
-  const tests = expandTests(args.tests, cwd);
+  const tests = splitComma(args.tests);
   const info = snapBuild(cwd);
   const tally = { killed: 0, survived: 0, syntax: 0, allowed: 0 };
   const byOp = Object.create(null);
@@ -209,45 +349,55 @@ function main() {
     tally[key] = tally[key] + 1;
   }
   let treeOk = 1;
+  let baselineBad = 0;
   try {
-    for (let i = 0; i < mutants.length; i = i + 1) {
-      const item = mutants[i];
-      const m = item.mutant;
-      let allowed = 0;
-      for (let j = 0; j < m.ids.length; j = j + 1) if (allow.has(m.ids[j])) allowed = 1;
-      const extra = m.ids.length > 1 ? ' collapsed=' + m.ids.length : '';
-      if (allowed) {
-        process.stdout.write('ALLOWED | ' + m.id + ' | ' + m.file + ':' + m.line + ' | exit 0' + extra + '\n');
-        bump(m.op, 'allowed');
-        continue;
-      }
-      const original = fs.readFileSync(item.abs);
-      let status = 'KILLED';
-      let code = 1;
-      try {
-        fs.writeFileSync(item.abs, m.mutatedSource);
-        const check = spawnSync(process.execPath, ['--check', item.abs], { cwd, encoding: 'utf8' });
-        restoreBuild(info);
-        if (check.status !== 0) {
-          status = 'SYNTAX';
-          code = check.status == null ? 1 : check.status;
-        } else {
-          const ran = runNodeGroup(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
-          code = exitCode(ran);
-          status = code === 0 ? 'SURVIVED' : 'KILLED';
+    const baseRun = runNode(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
+    const baseOut = classifyRun(baseRun);
+    if (!same(baseOut.status, 'SURVIVED') || !same(baseOut.code, 0)) baselineBad = 1;
+    else {
+      for (let i = 0; i < mutants.length; i = i + 1) {
+        const item = mutants[i];
+        const m = item.mutant;
+        let allowed = 0;
+        for (let j = 0; j < m.ids.length; j = j + 1) if (allow.has(m.ids[j])) allowed = 1;
+        const extra = m.ids.length > 1 ? ' collapsed=' + m.ids.length : '';
+        if (allowed) {
+          process.stdout.write('ALLOWED | ' + m.id + ' | ' + m.file + ':' + m.line + ' | exit 0' + extra + '\n');
+          bump(m.op, 'allowed');
+          continue;
         }
-      } finally {
-        fs.writeFileSync(item.abs, original);
-        restoreBuild(info);
+        const original = fs.readFileSync(item.abs);
+        let status = 'KILLED';
+        let code = 1;
+        try {
+          fs.writeFileSync(item.abs, m.mutatedSource);
+          const check = spawnSync(process.execPath, ['--check', item.abs], { cwd, encoding: 'utf8' });
+          restoreBuild(info);
+          if (!same(check.status, 0)) {
+            status = 'SYNTAX';
+            code = syntaxCode(check.status);
+          } else {
+            const ran = runNode(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
+            const out = classifyRun(ran);
+            code = out.code;
+            status = out.status;
+          }
+        } finally {
+          fs.writeFileSync(item.abs, original);
+          restoreBuild(info);
+          reapMutateTemps();
+        }
+        process.stdout.write(status + ' | ' + m.id + ' | ' + m.file + ':' + m.line + ' | exit ' + code + extra + '\n');
+        bump(m.op, same(status, 'SYNTAX') ? 'syntax' : same(status, 'SURVIVED') ? 'survived' : 'killed');
       }
-      process.stdout.write(status + ' | ' + m.id + ' | ' + m.file + ':' + m.line + ' | exit ' + code + extra + '\n');
-      bump(m.op, status === 'SYNTAX' ? 'syntax' : status === 'SURVIVED' ? 'survived' : 'killed');
+      const diff = spawnSync('git', ['-c', 'core.fsmonitor=false', 'diff', '--quiet'], { cwd });
+      if (!same(diff.status, 0) || !buildSame(info)) treeOk = 0;
     }
-    const diff = spawnSync('git', ['diff', '--quiet'], { cwd });
-    if (diff.status !== 0 || !buildSame(info)) treeOk = 0;
   } finally {
     fs.rmSync(info.snap, { recursive: true, force: true });
+    reapMutateTemps();
   }
+  if (baselineBad) die('mutate: baseline tests failed');
   process.stdout.write(
     'mutants=' + mutants.length +
     ' killed=' + tally.killed +
@@ -269,6 +419,6 @@ function main() {
   process.exit(tally.survived ? 1 : 0);
 }
 
-if (require.main === module) main();
+if (same(require.main, module)) main();
 
-module.exports = { TIMEOUT_MS, main };
+module.exports = { TIMEOUT_MS, main, syntaxCode, classifyRun, blankProof };
