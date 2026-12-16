@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:3",
+    "proof": "Replacing the child guard with true still calls walk. walk returns immediately for null, for primitives, and for any value with no type, so the set of visited nodes is unchanged for every value."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:4",
+    "proof": "walk returns immediately when the argument is missing or has no type. Checking v.type before the call does not change which nodes are visited for any value."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/mutate.js:46:12",
+    "proof": "An operator token always ends before right.start. The extra iteration at right.start compares a slice that is not the operator, so <= returns the same span as < for every binary or logical node."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:61:3",
+    "proof": "flipped is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:67:3",
+    "proof": "looseEq is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+  }
+]

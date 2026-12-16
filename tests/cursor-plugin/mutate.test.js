@@ -356,6 +356,8 @@ test('hex digits, atoms, and operator spans', () => {
   const ast = require('acorn').parse(src, { ecmaVersion: 'latest' });
   const node = ast.body[0].declarations[0].init;
   assert.deepStrictEqual(opAt(src, node), [node.left.end + 1, node.left.end + 4]);
+  const missing = { operator: '===', left: { end: 0 }, right: { start: 1 } };
+  assert.deepStrictEqual(opAt('x', missing), [0, 0]);
 });
 
 test('default timeout is 20000', () => {
@@ -476,7 +478,14 @@ test('cli killed, survived exit 1, allowed, empty proof, stale allow', () => {
     assert.ok(killed.stdout.indexOf('KILLED | ') >= 0, killed.stdout);
     assert.strictEqual(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), NUM_HEAD);
     const listed = runCli(dir, ['--base', base, '--files', 'a.js', '--list']);
-    const id = listed.stdout.split('\n')[0].split(' | ')[1];
+    let id = '';
+    const listedLines = listed.stdout.split('\n');
+    for (let i = 0; i < listedLines.length; i += 1) {
+      if (listedLines[i].indexOf('LIST | ') === 0) {
+        id = listedLines[i].split(' | ')[1];
+        break;
+      }
+    }
     fs.writeFileSync(path.join(dir, 'a.test.js'), LIVE_TEST);
     git(dir, ['add', 'a.test.js']);
     git(dir, ['commit', '-m', 'live']);
