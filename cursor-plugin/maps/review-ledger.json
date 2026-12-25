@@ -48,7 +48,8 @@
     {"id":"P51-R26","branch":"cursor-plugin/phase-5-1-emit-globs","phase":"phase-5-1","stage":"final","round":11,"reviewer":"grok-4.7 xhigh","verdict":"clean"},
     {"id":"P51-R27","branch":"cursor-plugin/phase-5-1-emit-globs","phase":"phase-5-1","stage":"second-opinion","round":11,"reviewer":"gemini-4-neon high","verdict":"clean"},
     {"id":"H6-R1","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","verdict":"findings"},
-    {"id":"H6-R2","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","verdict":"findings"}
+    {"id":"H6-R2","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","verdict":"findings"},
+    {"id":"H6-R3","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","verdict":"findings"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
@@ -172,6 +173,10 @@
     {"id":"H6-018","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"miss","severity":"medium","status":"closed","closedBy":"dda280bb34851f14714856ca661b7659facabc36","text":"Lib tests missed template fail/throw/details, parse error, unclosed unicode atom, arrow wrap, subst braces"},
     {"id":"H6-019","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"low","status":"closed","closedBy":"dda280bb34851f14714856ca661b7659facabc36","text":"Mutation runner example omitted required --tests, so the documented command exits 2"},
     {"id":"H6-020","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"low","status":"closed","closedBy":"9fbc54d75ebe006e00056b5ed82df0d7fc3088b2","text":"H6-001..014 closedBy cited 21738fcc; the H6-1..14 fixes landed in 3f0d97da"},
-    {"id":"H6-021","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"branch-rule","severity":"low","status":"closed","closedBy":"dda280bb34851f14714856ca661b7659facabc36","text":"harness-6 mutation runner exceeded the ~500 line branch budget without a recorded exception"}
+    {"id":"H6-021","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","class":"branch-rule","severity":"low","status":"closed","closedBy":"dda280bb34851f14714856ca661b7659facabc36","text":"harness-6 mutation runner exceeded the ~500 line branch budget without a recorded exception"},
+    {"id":"H6-022","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","class":"bug","severity":"medium","status":"closed","closedBy":"7132ea21541415bc27be0a8d8eec908cc8f2a047","text":"substEnd treated /}/ after of as division and closed ${...} on the regex brace"},
+    {"id":"H6-023","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","class":"bug","severity":"medium","status":"closed","closedBy":"7132ea21541415bc27be0a8d8eec908cc8f2a047","text":"After postfix ++/-- the next / in ${n++ / 2} was parsed as a regex start"},
+    {"id":"H6-024","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","class":"miss","severity":"low","status":"closed","closedBy":"7132ea21541415bc27be0a8d8eec908cc8f2a047","text":"--tests comma-list regression did not reject a directory fixture with exit 2"},
+    {"id":"H6-025","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"low","status":"closed","closedBy":"7132ea21541415bc27be0a8d8eec908cc8f2a047","text":"H6-015 closedBy cited 3be62681; glob rejection for --tests landed in dda280bb"}
   ]
 }
