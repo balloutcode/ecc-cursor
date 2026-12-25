@@ -1009,7 +1009,10 @@ function runTests() {
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2,1,3,1,9,9,1,4,1,1,7,7,2,2,5,6,8,4,5,2,1,2,1\]/.test(line), line);
+    const raw = repoCounters();
+    assert.ok(line.includes('entries=' + raw.entries), line);
+    assert.ok(line.includes('reviews=' + raw.reviews + ' clean=' + raw.clean), line);
+    assert.ok(line.includes('findings-per-review=[' + raw.findingsPerReview.join(',') + ']'), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);
