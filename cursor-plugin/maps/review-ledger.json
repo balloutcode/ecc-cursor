@@ -51,7 +51,8 @@
     {"id":"H6-R2","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":2,"reviewer":"grok-4.7 high","verdict":"findings"},
     {"id":"H6-R3","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"review","round":3,"reviewer":"grok-4.7 high","verdict":"findings"},
     {"id":"H6-R4","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":4,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
-    {"id":"H6-R5","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","verdict":"findings"}
+    {"id":"H6-R5","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","verdict":"findings"},
+    {"id":"H6-R6","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":6,"reviewer":"grok-4.7 xhigh","verdict":"findings"}
   ],
   "entries": [
     {"id":"H5A-001","branch":"cursor-plugin/harness-5a-env","phase":"harness","stage":"review","round":1,"reviewer":"grok-4.7 high","class":"wrong-fact","severity":"medium","status":"closed","closedBy":"becaaf0ccfa90808554e1dd56de5113edb4f975e","text":"Stale path list in ecc-cursor-dev-always.mdc and docs/cursor-plugin/UPSTREAM.md"},
@@ -185,6 +186,8 @@
     {"id":"H6-028","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":4,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"low","status":"closed","closedBy":"2decf3b327ea7f9040a19244173566a267f32c53","text":"--only regex marked live allowlist ids of other operators as stale allow"},
     {"id":"H6-029","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"medium","status":"closed","closedBy":"b55a9b2ad47f02983d61afe8255b29dae7b21e36","text":"Acorn parse threw on optional-chain keywords such as x?.of / 2, so generateMutants failed"},
     {"id":"H6-030","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"medium","status":"closed","closedBy":"b55a9b2ad47f02983d61afe8255b29dae7b21e36","text":"of inside a for header was treated as a regex keyword outside the for-of separator"},
-    {"id":"H6-031","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"medium","status":"closed","closedBy":"b55a9b2ad47f02983d61afe8255b29dae7b21e36","text":"Private field names after # were treated as regex keywords, so this.#in / 2 broke subst"}
+    {"id":"H6-031","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":5,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"medium","status":"closed","closedBy":"b55a9b2ad47f02983d61afe8255b29dae7b21e36","text":"Private field names after # were treated as regex keywords, so this.#in / 2 broke subst"},
+    {"id":"H6-032","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":6,"reviewer":"grok-4.7 xhigh","class":"bug","severity":"medium","status":"closed","closedBy":"ffd2b6f70cecc45bd57e57340a1bca40e926d75c","text":"relaxOptional used a flat tmpl && !depth counter, so nested template text was scanned as code"},
+    {"id":"H6-033","branch":"cursor-plugin/harness-6-mutate","phase":"harness","stage":"final","round":6,"reviewer":"grok-4.7 xhigh","class":"miss","severity":"low","status":"closed","closedBy":"ffd2b6f70cecc45bd57e57340a1bca40e926d75c","text":"Nested template plus optional-chain fallback on one line lacked regression fixtures"}
   ]
 }
