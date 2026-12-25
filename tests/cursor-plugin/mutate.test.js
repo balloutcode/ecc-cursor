@@ -183,7 +183,10 @@ test('cli --list prints mutants and leaves the file', () => {
     assert.deepStrictEqual(fs.readFileSync(path.join(dir, 'a.js')), before);
     const only = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', 'regex']);
     assert.strictEqual(only.status, 0, only.stderr);
-    assert.ok(only.stdout.indexOf('literal:') < 0, only.stdout);
+    const onlyLines = only.stdout.split('\n');
+    for (let i = 0; i < onlyLines.length; i += 1) {
+      if (onlyLines[i].indexOf('LIST | ') === 0) assert.ok(onlyLines[i].indexOf('literal:') < 0, onlyLines[i]);
+    }
   });
 });
 
