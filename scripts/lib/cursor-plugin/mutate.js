@@ -293,7 +293,7 @@ function regexKeyword(name) {
   if (same(name, 'delete') || same(name, 'throw') || same(name, 'case')) return 1;
   if (same(name, 'else') || same(name, 'in') || same(name, 'instanceof')) return 1;
   if (same(name, 'new') || same(name, 'do') || same(name, 'yield')) return 1;
-  if (same(name, 'await')) return 1;
+  if (same(name, 'await') || same(name, 'of')) return 1;
   return 0;
 }
 
@@ -415,7 +415,9 @@ function substEnd(src, dollar) {
       if (same(depth, 0)) return i + 1;
       value = 1;
     } else if (same(c, ')') || same(c, ']')) value = 1;
-    else value = 0;
+    else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
+      i = i + 1;
+    } else value = 0;
     i = i + 1;
   }
   return -1;

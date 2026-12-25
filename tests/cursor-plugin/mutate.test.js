@@ -379,6 +379,11 @@ test('tests argument is a comma list', () => {
     assert.ok((missGlob.stderr || '').indexOf('mutate: --tests path must be an existing file: zz*.js') >= 0, missGlob.stderr);
     assert.ok(missGlob.stdout.indexOf('KILLED | ') < 0, missGlob.stdout);
     assert.ok(missGlob.stdout.indexOf('SURVIVED | ') < 0, missGlob.stdout);
+    fs.mkdirSync(path.join(dir, 'tdir'));
+    const asDir = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'tdir']);
+    assert.strictEqual(asDir.status, 2, asDir.stdout + asDir.stderr);
+    assert.ok(asDir.stdout.indexOf('KILLED | ') < 0, asDir.stdout);
+    assert.ok(asDir.stdout.indexOf('SURVIVED | ') < 0, asDir.stdout);
     fs.writeFileSync(path.join(dir, 'empty.test.js'), '');
     const empty = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'empty.test.js']);
     assert.strictEqual(empty.status, 2, empty.stdout + empty.stderr);
