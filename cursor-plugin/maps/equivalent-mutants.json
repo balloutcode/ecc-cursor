@@ -18,5 +18,9 @@
   {
     "id": "stmt:scripts/lib/cursor-plugin/mutate.js:67:3",
     "proof": "looseEq is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+  },
+  {
+    "id": "literal:scripts/lib/cursor-plugin/mutate.js:296:55",
+    "proof": "regexKeyword is used only as a truthiness test. Returning 2 instead of 1 still treats await/of as regex keywords, so substEnd keeps the same regex-versus-division decisions."
   }
 ]
