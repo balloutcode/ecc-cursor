@@ -2,9 +2,14 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { generateMutants, OPS, same } = require('../lib/cursor-plugin/mutate');
+
+function tmpRoot() {
+  return os.tmpdir();
+}
 
 const TIMEOUT_MS = Number(process.env.ECC_MUTATE_TIMEOUT_MS) || 20000;
 
@@ -112,7 +117,7 @@ function loadAllow(file) {
 function snapBuild(cwd) {
   const build = path.join(cwd, 'build');
   const exists = fs.existsSync(build);
-  const snap = path.join('/tmp', 'ecc-mutate-' + process.pid + '-' + Date.now());
+  const snap = path.join(tmpRoot(), 'ecc-mutate-' + process.pid + '-' + Date.now());
   fs.mkdirSync(snap, { recursive: true });
   if (exists) fs.cpSync(build, path.join(snap, 'build'), { recursive: true });
   return { cwd, build, exists, snap };
@@ -224,9 +229,10 @@ function repoBusy(dir) {
 }
 
 function reapMutateTemps() {
+  const root = tmpRoot();
   let names;
   try {
-    names = fs.readdirSync('/tmp');
+    names = fs.readdirSync(root);
   } catch (err) {
     return;
   }
@@ -234,11 +240,11 @@ function reapMutateTemps() {
     const name = names[i];
     const snap = /^ecc-mutate-(\d+)-/.exec(name);
     if (snap) {
-      if (!pidAlive(Number(snap[1]))) removeTemp(path.join('/tmp', name));
+      if (!pidAlive(Number(snap[1]))) removeTemp(path.join(root, name));
       continue;
     }
     if (!same(name.indexOf('ecc-mutate-repo-'), 0)) continue;
-    const full = path.join('/tmp', name);
+    const full = path.join(root, name);
     if (!repoBusy(full)) removeTemp(full);
   }
 }
