@@ -366,24 +366,30 @@ function main() {
     : path.join(__dirname, '..', '..', 'cursor-plugin', 'maps', 'equivalent-mutants.json');
   const allow = loadAllow(!args.allow && !fs.existsSync(allowFile) ? '' : allowFile);
   const mutants = [];
+  const known = new Set();
   for (let i = 0; i < args.files.length; i = i + 1) {
     const file = args.files[i];
     const abs = path.resolve(cwd, file);
     const lines = addedLines(cwd, args.base, file);
     let batch;
+    let allBatch;
     try {
-      batch = generateMutants(fs.readFileSync(abs, 'utf8'), { lines, file, only: args.only });
+      const src = fs.readFileSync(abs, 'utf8');
+      allBatch = generateMutants(src, { lines, file });
+      batch = args.only ? generateMutants(src, { lines, file, only: args.only }) : allBatch;
     } catch (err) {
       die(String(err && err.message ? err.message : err).split('\n')[0]);
     }
+    for (let j = 0; j < allBatch.length; j = j + 1) {
+      const ids = allBatch[j].ids;
+      for (let k = 0; k < ids.length; k = k + 1) known.add(ids[k]);
+    }
     for (let j = 0; j < batch.length; j = j + 1) mutants.push({ abs, mutant: batch[j] });
   }
-  const known = new Set();
   let collapsed = 0;
   for (let i = 0; i < mutants.length; i = i + 1) {
     const ids = mutants[i].mutant.ids;
     collapsed = collapsed + ids.length - 1;
-    for (let j = 0; j < ids.length; j = j + 1) known.add(ids[j]);
   }
   const allowIds = Array.from(allow.keys());
   for (let i = 0; i < allowIds.length; i = i + 1) {

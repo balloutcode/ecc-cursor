@@ -297,6 +297,12 @@ function regexKeyword(name) {
   return 0;
 }
 
+function identValue(name, member, forHead) {
+  if (member) return 1;
+  if (same(name, 'of') && !forHead) return 1;
+  return regexKeyword(name) ? 0 : 1;
+}
+
 function skipRegex(src, i) {
   let cls = 0;
   while (i < src.length) {
@@ -331,18 +337,27 @@ function substEnd(src, dollar) {
   let depth = 1;
   let value = 0;
   let ident = '';
+  let member = 0;
+  let pendingFor = 0;
+  let forHead = 0;
   while (i < src.length && depth > 0) {
     const c = src[i];
     if (same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r')) {
       if (ident) {
-        value = regexKeyword(ident) ? 0 : 1;
+        value = identValue(ident, member, forHead);
+        if (!member && same(ident, 'for')) pendingFor = 1;
+        else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+        member = 0;
         ident = '';
       }
       i = i + 1;
       continue;
     }
     if (ident && !identChar(c)) {
-      value = regexKeyword(ident) ? 0 : 1;
+      value = identValue(ident, member, forHead);
+      if (!member && same(ident, 'for')) pendingFor = 1;
+      else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+      member = 0;
       ident = '';
     }
     if (same(c, '/') && same(src[i + 1], '/')) {
@@ -404,20 +419,50 @@ function substEnd(src, dollar) {
     }
     if (c >= '0' && c <= '9') {
       value = 1;
+      member = 0;
+      pendingFor = 0;
       i = i + 1;
       continue;
     }
-    if (same(c, '{')) {
+    if (same(c, '.')) {
+      member = 1;
+      pendingFor = 0;
+      value = 0;
+    } else if (same(c, '(')) {
+      if (pendingFor) forHead = forHead + 1;
+      else if (forHead) forHead = forHead + 1;
+      pendingFor = 0;
+      member = 0;
+      value = 0;
+    } else if (same(c, '{')) {
       depth = depth + 1;
+      member = 0;
+      pendingFor = 0;
       value = 0;
     } else if (same(c, '}')) {
       depth = depth - 1;
       if (same(depth, 0)) return i + 1;
+      member = 0;
+      pendingFor = 0;
       value = 1;
-    } else if (same(c, ')') || same(c, ']')) value = 1;
-    else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
+    } else if (same(c, ')')) {
+      if (forHead) forHead = forHead - 1;
+      member = 0;
+      pendingFor = 0;
+      value = 1;
+    } else if (same(c, ']')) {
+      member = 0;
+      pendingFor = 0;
+      value = 1;
+    } else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
+      member = 0;
+      pendingFor = 0;
       i = i + 1;
-    } else value = 0;
+    } else {
+      member = 0;
+      pendingFor = 0;
+      value = 0;
+    }
     i = i + 1;
   }
   return -1;

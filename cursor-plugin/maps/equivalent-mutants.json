@@ -5,7 +5,7 @@
   },
   {
     "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:4",
-    "proof": "walk returns immediately when the argument is missing or has no type. Checking v.type before the call does not change which nodes are visited for any value."
+    "proof": "Replacing v && v.type with v still skips walk when v is missing or falsy. When v is truthy but has no type, walk is entered and returns immediately, so the visited nodes stay the same."
   },
   {
     "id": "cond:scripts/lib/cursor-plugin/mutate.js:46:12",

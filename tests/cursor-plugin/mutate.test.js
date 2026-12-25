@@ -181,12 +181,29 @@ test('cli --list prints mutants and leaves the file', () => {
     assert.ok(r.stdout.indexOf('literal:') >= 0, r.stdout);
     assert.ok(r.stdout.indexOf('mutants=') >= 0, r.stdout);
     assert.deepStrictEqual(fs.readFileSync(path.join(dir, 'a.js')), before);
-    const only = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', 'regex']);
-    assert.strictEqual(only.status, 0, only.stderr);
-    const onlyLines = only.stdout.split('\n');
-    for (let i = 0; i < onlyLines.length; i += 1) {
-      if (onlyLines[i].indexOf('LIST | ') === 0) assert.ok(onlyLines[i].indexOf('literal:') < 0, onlyLines[i]);
+    let liveLiteral = '';
+    const listedLines = r.stdout.split('\n');
+    for (let i = 0; i < listedLines.length; i += 1) {
+      if (listedLines[i].indexOf('LIST | ') === 0 && listedLines[i].indexOf('literal:') >= 0) {
+        liveLiteral = listedLines[i].split(' | ')[1];
+        break;
+      }
     }
+    assert.ok(liveLiteral, r.stdout);
+    fs.writeFileSync(path.join(dir, 'allow.json'), JSON.stringify([{ id: liveLiteral, proof: 'live literal stays generated when --only regex filters the list' }]) + '\n');
+    const only = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', 'regex', '--allow', 'allow.json']);
+    assert.strictEqual(only.status, 0, only.stderr);
+    assert.ok(only.stdout.indexOf('literal:') < 0, only.stdout);
+    assert.ok(only.stdout.indexOf('stale allow:') < 0, only.stdout);
+    assert.ok(only.stdout.indexOf('stale allow: ' + liveLiteral) < 0, only.stdout);
+    fs.writeFileSync(path.join(dir, 'allow.json'), JSON.stringify([
+      { id: liveLiteral, proof: 'live literal stays generated when --only regex filters the list' },
+      { id: 'regex:a.js:99:1', proof: 'id is not generated' },
+    ]) + '\n');
+    const staleOnly = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', 'regex', '--allow', 'allow.json']);
+    assert.strictEqual(staleOnly.status, 0, staleOnly.stderr);
+    assert.ok(staleOnly.stdout.indexOf('stale allow: regex:a.js:99:1') >= 0, staleOnly.stdout);
+    assert.ok(staleOnly.stdout.indexOf('stale allow: ' + liveLiteral) < 0, staleOnly.stdout);
   });
 });
 
