@@ -109,6 +109,18 @@ const CASES = [
     ['DEL "${(x?.of) / 2}"']],
   ['subst', 'const s = `${x?.of / 2}`;\n', [1],
     ['DEL "${x?.of / 2}"']],
+  ['subst', 'const s = `${`/`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`/`}"', 'DEL "${y?.of / 2}"']],
+  ['subst', 'const s = `${`//`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`//`}"', 'DEL "${y?.of / 2}"']],
+  ['subst', 'const s = `${`/*`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`/*`}"', 'DEL "${y?.of / 2}"']],
+  ['subst', 'const s = `${`"`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`\\"`}"', 'DEL "${y?.of / 2}"']],
+  ['subst', 'const s = `${`\'`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`\'`}"', 'DEL "${y?.of / 2}"']],
+  ['subst', 'const s = `${`hello ?.of world`}`; const t = `${y?.of / 2}`;\n', [1],
+    ['DEL "${`hello ?.of world`}"', 'DEL "${y?.of / 2}"']],
   ['subst', 'const s = `${x?.in / 2}`;\n', [1],
     ['DEL "${x?.in / 2}"']],
   ['subst', 'const s = `${x?.return / 2}`;\n', [1],
@@ -206,6 +218,19 @@ test('each operator replacement list', () => {
     const row = CASES[i];
     const got = shown(mutants(row[1], row[2]), row[0]);
     assert.deepStrictEqual(got, row[3].slice().sort(), row[0] + ' ' + JSON.stringify(got));
+  }
+});
+
+test('nested template text keeps optional-chain fallback on the same line', () => {
+  const src = 'const s = `${`hello ?.of world`}`; const t = `${y?.of / 2}`;\n';
+  const ms = mutants(src, [1]);
+  const subst = shown(ms, 'subst');
+  assert.ok(subst.length > 0);
+  assert.ok(subst.indexOf('DEL "${`hello ?.of world`}"') >= 0);
+  assert.ok(subst.indexOf('DEL "${y?.of / 2}"') >= 0);
+  for (let i = 0; i < ms.length; i += 1) {
+    const deletedHello = ms[i].op === 'subst' && ms[i].original.indexOf('hello ?.of world') >= 0;
+    if (!deletedHello) assert.ok(ms[i].mutatedSource.indexOf('hello ?.of world') >= 0);
   }
 });
 

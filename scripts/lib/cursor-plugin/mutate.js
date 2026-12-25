@@ -744,22 +744,24 @@ function relaxOptional(src) {
   let forHead = 0;
   let forSemi = 0;
   let decl = 0;
-  let tmpl = 0;
-  let depth = 0;
+  let inTemplate = false;
+  let braceDepth = 0;
+  const exprBraces = [];
   while (i < src.length) {
-    if (tmpl && !depth) {
+    if (inTemplate) {
       if (same(src[i], '\\')) {
         i = i + 2;
         continue;
       }
       if (same(src[i], '`')) {
-        tmpl = tmpl - 1;
+        inTemplate = false;
         i = i + 1;
         value = 1;
         continue;
       }
       if (same(src[i], '$') && same(src[i + 1], '{')) {
-        depth = 1;
+        exprBraces.push(braceDepth);
+        inTemplate = false;
         i = i + 2;
         value = 0;
         ident = '';
@@ -822,7 +824,7 @@ function relaxOptional(src) {
       continue;
     }
     if (same(c, '`')) {
-      tmpl = tmpl + 1;
+      inTemplate = true;
       i = i + 1;
       continue;
     }
@@ -861,13 +863,18 @@ function relaxOptional(src) {
       decl = 0;
       value = 0;
     } else if (same(c, '{')) {
-      if (depth) depth = depth + 1;
+      braceDepth = braceDepth + 1;
       member = 0;
       pendingFor = 0;
       decl = 0;
       value = 0;
     } else if (same(c, '}')) {
-      if (depth) depth = depth - 1;
+      if (exprBraces.length > 0 && same(braceDepth, exprBraces[exprBraces.length - 1])) {
+        exprBraces.pop();
+        inTemplate = true;
+      } else {
+        braceDepth = braceDepth - 1;
+      }
       member = 0;
       pendingFor = 0;
       decl = 0;
