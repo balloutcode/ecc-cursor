@@ -67,6 +67,8 @@ const CASES = [
     ['c', 'q', 'r']],
   ['wrap', 'function yamlQuote(s){return s;}\nfunction stripLeadingBom(t){return t;}\nfunction other(v){return v;}\nconst a = yamlQuote(x);\nconst b = stripLeadingBom(y);\nconst c = other(z);\n', [1, 2, 3, 4, 5, 6],
     ['x', 'y']],
+  ['wrap', 'const yamlQuote = (s) => s;\nconst a = yamlQuote(x);\n', [1, 2],
+    ['x']],
   ['msg', "throw new Error('pre: body (tail)');\n", [1],
     ["'body (tail)'", "'pre: body'", "'x'"]],
   ['opt', 'parse(x, { schema: 1, strict: true });\n', [1],
@@ -81,6 +83,14 @@ const CASES = [
     ['DEL " ${`inner ${x}` }"', 'DEL " ${x}"']],
   ['subst', 'const s = `a-${`b-${c}`}-d`;\n', [1],
     ['DEL "-${`b-${c}`}"', 'DEL "-${c}"']],
+  ['subst', 'const s = `${"}"}`;\n', [1],
+    ['DEL "${\\"}\\"}"']],
+  ['subst', 'const s = `${x /*}*/}`;\n', [1],
+    ['DEL "${x /*}*/}"']],
+  ['subst', 'const s = `${x // }\n}`;\n', [1, 2],
+    ['DEL "${x // }\\n}"']],
+  ['subst', 'const s = `${/}/.source}`;\n', [1],
+    ['DEL "${/}/.source}"']],
   ['order', 'arr.sort(fn).reverse();\n', [1],
     ['DEL ".reverse()"', 'DEL ".sort(fn)"']],
   ['hasown', 'if (Object.prototype.hasOwnProperty.call(o, k) && (k in o)) x;\n', [1],
@@ -127,6 +137,20 @@ const NEG = [
   ['coerce', "const a = Number(x).padEnd(2, '0');\n", [1]],
   ['literal', 'const n = "1";\nconst t = null;\n', [1, 2]],
 ];
+
+test('template messages, parse error, unclosed unicode atom, and division subst', () => {
+  assert.deepStrictEqual(shown(mutants("fail(`pre: body (tail)`);\n", [1]), 'msg').sort(),
+    ["'x'", '`body (tail)`', '`pre: body`'].sort());
+  assert.deepStrictEqual(shown(mutants('throw new Error(`pre: body (tail)`);\n', [1]), 'msg').sort(),
+    ["'x'", '`body (tail)`', '`pre: body`'].sort());
+  assert.deepStrictEqual(shown(mutants('const o = { details: `pre: body (tail)` };\n', [1]), 'msg').sort(),
+    ["'x'", '`body (tail)`', '`pre: body`'].sort());
+  assert.throws(() => generateMutants('@@@\n', { lines: [1], file: 't.js' }), /mutate: parse error/);
+  assert.deepStrictEqual(shown(mutants('const r = /[\\u{41]/;\n', [1]), 'regex').sort(),
+    ['/[{41]/', '/[\\u41]/', '/[\\u{1]/', '/[\\u{4]/'].sort());
+  assert.deepStrictEqual(shown(mutants('const s = `${a / b}`;\n', [1]), 'subst'),
+    ['DEL "${a / b}"']);
+});
 
 test('each operator replacement list', () => {
   for (let i = 0; i < CASES.length; i += 1) {

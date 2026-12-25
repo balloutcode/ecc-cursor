@@ -18,6 +18,63 @@ function die(msg) {
   process.exit(2);
 }
 
+function globMeta(p) {
+  for (let i = 0; i < p.length; i = i + 1) {
+    const c = p[i];
+    if (same(c, '*') || same(c, '?') || same(c, '[') || same(c, ']')) return 1;
+  }
+  return 0;
+}
+
+function requireTestFiles(cwd, tests) {
+  if (!tests.length) die('mutate: --tests required');
+  for (let i = 0; i < tests.length; i = i + 1) {
+    const p = tests[i];
+    const abs = path.resolve(cwd, p);
+    if (globMeta(p) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      die('mutate: --tests path must be an existing file: ' + p);
+    }
+  }
+}
+
+function tapCount(r) {
+  const text = String((r && r.stdout) || '') + '\n' + String((r && r.stderr) || '');
+  const hash = /(?:^|\n)# tests (\d+)\b/.exec(text);
+  if (hash) return Number(hash[1]);
+  const spec = /(?:^|\n)ℹ tests (\d+)\b/.exec(text);
+  if (spec) return Number(spec[1]);
+  return -1;
+}
+
+function fileOnlyTests(r, tests) {
+  const text = String((r && r.stdout) || '') + '\n' + String((r && r.stderr) || '');
+  const names = [];
+  const re = /(?:^|\n)# Subtest: ([^\n]+)/g;
+  let m = re.exec(text);
+  while (m) {
+    names.push(m[1]);
+    m = re.exec(text);
+  }
+  if (!names.length) return 0;
+  for (let i = 0; i < names.length; i = i + 1) {
+    let hit = 0;
+    for (let j = 0; j < tests.length; j = j + 1) {
+      const t = tests[j];
+      if (same(names[i], t) || same(names[i], path.basename(t))) hit = 1;
+      else if (names[i].length >= t.length && same(names[i].slice(names[i].length - t.length), t)) hit = 1;
+    }
+    if (!hit) return 0;
+  }
+  return 1;
+}
+
+function baselineRanNone(r, tests) {
+  const n = tapCount(r);
+  if (same(n, 0)) return 1;
+  if (n > 0 && fileOnlyTests(r, tests)) return 1;
+  return 0;
+}
+
 function splitComma(spec) {
   const parts = String(spec || '').split(',');
   const out = [];
@@ -346,6 +403,7 @@ function main() {
     process.exit(0);
   }
   const tests = splitComma(args.tests);
+  requireTestFiles(cwd, tests);
   const info = snapBuild(cwd);
   const tally = { killed: 0, survived: 0, syntax: 0, allowed: 0 };
   const byOp = Object.create(null);
@@ -360,6 +418,7 @@ function main() {
     const baseRun = runNode(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
     const baseOut = classifyRun(baseRun);
     if (!same(baseOut.status, 'SURVIVED') || !same(baseOut.code, 0)) baselineBad = 1;
+    else if (baselineRanNone(baseRun, tests)) baselineBad = 2;
     else {
       for (let i = 0; i < mutants.length; i = i + 1) {
         const item = mutants[i];
@@ -403,6 +462,7 @@ function main() {
     fs.rmSync(info.snap, { recursive: true, force: true });
     reapMutateTemps();
   }
+  if (same(baselineBad, 2)) die('mutate: baseline ran 0 tests');
   if (baselineBad) die('mutate: baseline tests failed');
   process.stdout.write(
     'mutants=' + mutants.length +

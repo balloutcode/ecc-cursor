@@ -359,8 +359,9 @@ test('missing test file fails the baseline', () => {
     const base = commitPair(dir, { 'a.js': NUM_BASE }, { 'a.js': NUM_HEAD });
     const r = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'missing.test.js']);
     assert.strictEqual(r.status, 2, r.stdout + r.stderr);
-    assert.ok((r.stderr || '').indexOf('mutate: baseline tests failed') >= 0, r.stderr);
+    assert.ok((r.stderr || '').indexOf('mutate: --tests path must be an existing file: missing.test.js') >= 0, r.stderr);
     assert.ok(r.stdout.indexOf('KILLED | ') < 0, r.stdout);
+    assert.ok(r.stdout.indexOf('SURVIVED | ') < 0, r.stdout);
     assert.strictEqual(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), NUM_HEAD);
   });
 });
@@ -368,9 +369,22 @@ test('missing test file fails the baseline', () => {
 test('tests argument is a comma list', () => {
   withRepo(dir => {
     const base = commitPair(dir, { 'a.js': NUM_BASE, 'a.test.js': KILL_TEST }, { 'a.js': NUM_HEAD });
-    const globbed = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'zz*.js']);
-    assert.strictEqual(globbed.status, 1, globbed.stdout + globbed.stderr);
-    assert.ok(globbed.stdout.indexOf('SURVIVED | ') >= 0, globbed.stdout);
+    const matchGlob = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', '*.test.js']);
+    assert.strictEqual(matchGlob.status, 2, matchGlob.stdout + matchGlob.stderr);
+    assert.ok((matchGlob.stderr || '').indexOf('mutate: --tests path must be an existing file: *.test.js') >= 0, matchGlob.stderr);
+    assert.ok(matchGlob.stdout.indexOf('KILLED | ') < 0, matchGlob.stdout);
+    assert.ok(matchGlob.stdout.indexOf('SURVIVED | ') < 0, matchGlob.stdout);
+    const missGlob = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'zz*.js']);
+    assert.strictEqual(missGlob.status, 2, missGlob.stdout + missGlob.stderr);
+    assert.ok((missGlob.stderr || '').indexOf('mutate: --tests path must be an existing file: zz*.js') >= 0, missGlob.stderr);
+    assert.ok(missGlob.stdout.indexOf('KILLED | ') < 0, missGlob.stdout);
+    assert.ok(missGlob.stdout.indexOf('SURVIVED | ') < 0, missGlob.stdout);
+    fs.writeFileSync(path.join(dir, 'empty.test.js'), '');
+    const empty = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'empty.test.js']);
+    assert.strictEqual(empty.status, 2, empty.stdout + empty.stderr);
+    assert.ok((empty.stderr || '').indexOf('baseline ran 0 tests') >= 0, empty.stderr);
+    assert.ok(empty.stdout.indexOf('KILLED | ') < 0, empty.stdout);
+    assert.ok(empty.stdout.indexOf('SURVIVED | ') < 0, empty.stdout);
     fs.writeFileSync(path.join(dir, 'b.test.js'), KILL_TEST);
     git(dir, ['add', 'b.test.js']);
     git(dir, ['commit', '-m', 'b']);
@@ -507,6 +521,8 @@ test('agent rules name the mutation sections', () => {
   assert.ok(text.indexOf('SIGKILL of `mutate.js` itself leaves the mutant in the tree') >= 0);
   assert.ok(text.indexOf('git checkout -- <file>') >= 0);
   assert.ok(text.indexOf('git status') >= 0);
+  assert.ok(text.indexOf('--tests <files>') >= 0);
+  assert.ok(text.indexOf('harness-6') >= 0);
 });
 
 cleanupTestTmp();

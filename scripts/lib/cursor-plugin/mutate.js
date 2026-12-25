@@ -280,14 +280,86 @@ function msgOn(src, start, end, edits) {
   if (!same(raw, "'x'")) push(edits, 'msg', start, end, "'x'");
 }
 
+function identChar(c) {
+  if (c >= 'a' && c <= 'z') return 1;
+  if (c >= 'A' && c <= 'Z') return 1;
+  if (c >= '0' && c <= '9') return 1;
+  if (same(c, '_') || same(c, '$')) return 1;
+  return 0;
+}
+
+function regexKeyword(name) {
+  if (same(name, 'return') || same(name, 'typeof') || same(name, 'void')) return 1;
+  if (same(name, 'delete') || same(name, 'throw') || same(name, 'case')) return 1;
+  if (same(name, 'else') || same(name, 'in') || same(name, 'instanceof')) return 1;
+  if (same(name, 'new') || same(name, 'do') || same(name, 'yield')) return 1;
+  if (same(name, 'await')) return 1;
+  return 0;
+}
+
+function skipRegex(src, i) {
+  let cls = 0;
+  while (i < src.length) {
+    if (same(src[i], '\\')) {
+      i = i + 2;
+      continue;
+    }
+    if (same(src[i], '[') && !cls) {
+      cls = 1;
+      i = i + 1;
+      continue;
+    }
+    if (same(src[i], ']') && cls) {
+      cls = 0;
+      i = i + 1;
+      continue;
+    }
+    if (same(src[i], '/') && !cls) {
+      i = i + 1;
+      break;
+    }
+    if (same(src[i], '\n')) break;
+    i = i + 1;
+  }
+  while (i < src.length && ((src[i] >= 'a' && src[i] <= 'z') || (src[i] >= 'A' && src[i] <= 'Z'))) i = i + 1;
+  return i;
+}
+
 function substEnd(src, dollar) {
   if (!same(src[dollar], '$') || !same(src[dollar + 1], '{')) return -1;
   let i = dollar + 2;
   let depth = 1;
+  let value = 0;
+  let ident = '';
   while (i < src.length && depth > 0) {
     const c = src[i];
+    if (same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r')) {
+      if (ident) {
+        value = regexKeyword(ident) ? 0 : 1;
+        ident = '';
+      }
+      i = i + 1;
+      continue;
+    }
+    if (ident && !identChar(c)) {
+      value = regexKeyword(ident) ? 0 : 1;
+      ident = '';
+    }
+    if (same(c, '/') && same(src[i + 1], '/')) {
+      i = i + 2;
+      while (i < src.length && !same(src[i], '\n')) i = i + 1;
+      continue;
+    }
+    if (same(c, '/') && same(src[i + 1], '*')) {
+      i = i + 2;
+      while (i + 1 < src.length && !(same(src[i], '*') && same(src[i + 1], '/'))) i = i + 1;
+      if (i + 1 < src.length) i = i + 2;
+      else i = src.length;
+      continue;
+    }
     if (same(c, '\\')) {
       i = i + 2;
+      value = 0;
       continue;
     }
     if (same(c, "'") || same(c, '"')) {
@@ -298,6 +370,7 @@ function substEnd(src, dollar) {
         else i = i + 1;
       }
       i = i + 1;
+      value = 1;
       continue;
     }
     if (same(c, '`')) {
@@ -316,13 +389,33 @@ function substEnd(src, dollar) {
         i = i + 1;
       }
       i = i + 1;
+      value = 1;
       continue;
     }
-    if (same(c, '{')) depth = depth + 1;
-    else if (same(c, '}')) {
+    if (same(c, '/') && !value) {
+      i = skipRegex(src, i + 1);
+      value = 1;
+      continue;
+    }
+    if (identChar(c) && !(c >= '0' && c <= '9' && !ident)) {
+      ident = ident + c;
+      i = i + 1;
+      continue;
+    }
+    if (c >= '0' && c <= '9') {
+      value = 1;
+      i = i + 1;
+      continue;
+    }
+    if (same(c, '{')) {
+      depth = depth + 1;
+      value = 0;
+    } else if (same(c, '}')) {
       depth = depth - 1;
       if (same(depth, 0)) return i + 1;
-    }
+      value = 1;
+    } else if (same(c, ')') || same(c, ']')) value = 1;
+    else value = 0;
     i = i + 1;
   }
   return -1;

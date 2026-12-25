@@ -36,6 +36,9 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
 - A branch diff stays within ~500 lines; split it when the change is larger.
+  Phase `harness-6` (+~2100 lines: one mutation runner, library, and tests,
+  not divisible into working halves) is agreed as a single tool; ordinary
+  phases keep the ~500 line budget.
 - Never run `scripts/cursor-plugin/install-local.js` in any form.
 - Temp scripts only under `/tmp`; delete them before finishing.
 
@@ -336,7 +339,7 @@ They must never enlarge it. `verify.js --phase` loads the profile (with
 Fixer and reviewer run one shared runner, not a private mutator under `/tmp`:
 
 ```bash
-node scripts/cursor-plugin/mutate.js --base <branch base> --files <every changed .js under scripts/>
+node scripts/cursor-plugin/mutate.js --base <branch base> --files <every changed .js under scripts/> --tests <files>
 ```
 
 Paste the raw stdout in full. A `SURVIVED` line means the branch is not done.
