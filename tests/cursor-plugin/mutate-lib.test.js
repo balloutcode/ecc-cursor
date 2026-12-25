@@ -93,6 +93,12 @@ const CASES = [
     ['DEL "${/}/.source}"']],
   ['subst', 'const s = `${(() => { for (const x of /}/) return x; })()}`;\n', [1],
     ['DEL "${(() => { for (const x of /}/) return x; })()}"']],
+  ['subst', 'const s = `${(() => { for (let [a, b = 1] of /}/) return a; })()}`;\n', [1],
+    ['DEL "${(() => { for (let [a, b = 1] of /}/) return a; })()}"']],
+  ['subst', 'const s = `${(() => { for (of / 2;;) {} })()}`;\n', [1],
+    ['DEL "${(() => { for (of / 2;;) {} })()}"']],
+  ['subst', 'const s = `${(() => { for (let of = 1; of / 2;) {} })()}`;\n', [1],
+    ['DEL "${(() => { for (let of = 1; of / 2;) {} })()}"']],
   ['subst', 'const s = `${x.of / 2}`;\n', [1],
     ['DEL "${x.of / 2}"']],
   ['subst', 'const s = `${x.in / 2}`;\n', [1],
@@ -101,6 +107,18 @@ const CASES = [
     ['DEL "${x.return / 2}"']],
   ['subst', 'const s = `${(x?.of) / 2}`;\n', [1],
     ['DEL "${(x?.of) / 2}"']],
+  ['subst', 'const s = `${x?.of / 2}`;\n', [1],
+    ['DEL "${x?.of / 2}"']],
+  ['subst', 'const s = `${x?.in / 2}`;\n', [1],
+    ['DEL "${x?.in / 2}"']],
+  ['subst', 'const s = `${x?.return / 2}`;\n', [1],
+    ['DEL "${x?.return / 2}"']],
+  ['subst', 'class C { #in = 1; m() { return `${this.#in / 2}`; } }\n', [1],
+    ['DEL "${this.#in / 2}"']],
+  ['subst', 'class C { #return = 1; m() { return `${this.#return / 2}`; } }\n', [1],
+    ['DEL "${this.#return / 2}"']],
+  ['subst', 'class C { #await = 1; m() { return `${this.#await / 2}`; } }\n', [1],
+    ['DEL "${this.#await / 2}"']],
   ['subst', 'const s = `${of / 2}`;\n', [1],
     ['DEL "${of / 2}"']],
   ['subst', 'const s = `${n++ / 2}`;\n', [1],
@@ -176,6 +194,11 @@ test('template messages, parse error, unclosed unicode atom, and division subst'
     ['/[{41]/', '/[\\u41]/', '/[\\u{1]/', '/[\\u{4]/'].sort());
   assert.deepStrictEqual(shown(mutants('const s = `${a / b}`;\n', [1]), 'subst'),
     ['DEL "${a / b}"']);
+  assert.ok(Array.isArray(mutants('const a = x ? .5 : 1;\n', [1])));
+  assert.deepStrictEqual(shown(mutants('const s = `${a?.[0]}`;\n', [1]), 'subst'),
+    ['DEL "${a?.[0]}"']);
+  assert.deepStrictEqual(shown(mutants('const s = `${a?.(1)}`;\n', [1]), 'subst'),
+    ['DEL "${a?.(1)}"']);
 });
 
 test('each operator replacement list', () => {

@@ -297,9 +297,27 @@ function regexKeyword(name) {
   return 0;
 }
 
-function identValue(name, member, forHead) {
+function identStart(c) {
+  if (c >= 'a' && c <= 'z') return 1;
+  if (c >= 'A' && c <= 'Z') return 1;
+  if (same(c, '_') || same(c, '$')) return 1;
+  return 0;
+}
+
+function declKeyword(name) {
+  if (same(name, 'let') || same(name, 'const') || same(name, 'var')) return 1;
+  return 0;
+}
+
+function ofSeparator(name, member, forHead, forSemi, value, decl) {
+  if (!same(name, 'of') || member) return 0;
+  if (!same(forHead, 1) || forSemi || !value || decl) return 0;
+  return 1;
+}
+
+function identValue(name, member, ofSep) {
   if (member) return 1;
-  if (same(name, 'of') && !forHead) return 1;
+  if (same(name, 'of') && !ofSep) return 1;
   return regexKeyword(name) ? 0 : 1;
 }
 
@@ -340,11 +358,15 @@ function substEnd(src, dollar) {
   let member = 0;
   let pendingFor = 0;
   let forHead = 0;
+  let forSemi = 0;
+  let decl = 0;
   while (i < src.length && depth > 0) {
     const c = src[i];
     if (same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r')) {
       if (ident) {
-        value = identValue(ident, member, forHead);
+        const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
+        value = identValue(ident, member, ofSep);
+        decl = (!member && declKeyword(ident)) ? 1 : 0;
         if (!member && same(ident, 'for')) pendingFor = 1;
         else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
         member = 0;
@@ -354,7 +376,9 @@ function substEnd(src, dollar) {
       continue;
     }
     if (ident && !identChar(c)) {
-      value = identValue(ident, member, forHead);
+      const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
+      value = identValue(ident, member, ofSep);
+      decl = (!member && declKeyword(ident)) ? 1 : 0;
       if (!member && same(ident, 'for')) pendingFor = 1;
       else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
       member = 0;
@@ -374,6 +398,7 @@ function substEnd(src, dollar) {
     }
     if (same(c, '\\')) {
       i = i + 2;
+      decl = 0;
       value = 0;
       continue;
     }
@@ -385,6 +410,7 @@ function substEnd(src, dollar) {
         else i = i + 1;
       }
       i = i + 1;
+      decl = 0;
       value = 1;
       continue;
     }
@@ -404,11 +430,13 @@ function substEnd(src, dollar) {
         i = i + 1;
       }
       i = i + 1;
+      decl = 0;
       value = 1;
       continue;
     }
     if (same(c, '/') && !value) {
       i = skipRegex(src, i + 1);
+      decl = 0;
       value = 1;
       continue;
     }
@@ -421,46 +449,66 @@ function substEnd(src, dollar) {
       value = 1;
       member = 0;
       pendingFor = 0;
+      decl = 0;
       i = i + 1;
       continue;
     }
-    if (same(c, '.')) {
+    if (same(c, '.') || same(c, '#')) {
       member = 1;
       pendingFor = 0;
+      decl = 0;
       value = 0;
     } else if (same(c, '(')) {
-      if (pendingFor) forHead = forHead + 1;
-      else if (forHead) forHead = forHead + 1;
+      if (pendingFor) {
+        forHead = forHead + 1;
+        if (same(forHead, 1)) forSemi = 0;
+      } else if (forHead) forHead = forHead + 1;
       pendingFor = 0;
       member = 0;
+      decl = 0;
       value = 0;
     } else if (same(c, '{')) {
       depth = depth + 1;
       member = 0;
       pendingFor = 0;
+      decl = 0;
       value = 0;
     } else if (same(c, '}')) {
       depth = depth - 1;
       if (same(depth, 0)) return i + 1;
       member = 0;
       pendingFor = 0;
+      decl = 0;
       value = 1;
     } else if (same(c, ')')) {
-      if (forHead) forHead = forHead - 1;
+      if (forHead) {
+        forHead = forHead - 1;
+        if (!forHead) forSemi = 0;
+      }
       member = 0;
       pendingFor = 0;
+      decl = 0;
       value = 1;
     } else if (same(c, ']')) {
       member = 0;
       pendingFor = 0;
+      decl = 0;
       value = 1;
     } else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
       member = 0;
       pendingFor = 0;
+      decl = 0;
       i = i + 1;
+    } else if (same(c, ';')) {
+      if (forHead) forSemi = 1;
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 0;
     } else {
       member = 0;
       pendingFor = 0;
+      decl = 0;
       value = 0;
     }
     i = i + 1;
@@ -686,6 +734,180 @@ function makeLoc(src) {
   };
 }
 
+function relaxOptional(src) {
+  const chars = src.split('');
+  let i = 0;
+  let value = 0;
+  let ident = '';
+  let member = 0;
+  let pendingFor = 0;
+  let forHead = 0;
+  let forSemi = 0;
+  let decl = 0;
+  let tmpl = 0;
+  let depth = 0;
+  while (i < src.length) {
+    if (tmpl && !depth) {
+      if (same(src[i], '\\')) {
+        i = i + 2;
+        continue;
+      }
+      if (same(src[i], '`')) {
+        tmpl = tmpl - 1;
+        i = i + 1;
+        value = 1;
+        continue;
+      }
+      if (same(src[i], '$') && same(src[i + 1], '{')) {
+        depth = 1;
+        i = i + 2;
+        value = 0;
+        ident = '';
+        continue;
+      }
+      i = i + 1;
+      continue;
+    }
+    const c = src[i];
+    if (same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r')) {
+      if (ident) {
+        const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
+        value = identValue(ident, member, ofSep);
+        decl = (!member && declKeyword(ident)) ? 1 : 0;
+        if (!member && same(ident, 'for')) pendingFor = 1;
+        else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+        member = 0;
+        ident = '';
+      }
+      i = i + 1;
+      continue;
+    }
+    if (ident && !identChar(c)) {
+      const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
+      value = identValue(ident, member, ofSep);
+      decl = (!member && declKeyword(ident)) ? 1 : 0;
+      if (!member && same(ident, 'for')) pendingFor = 1;
+      else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+      member = 0;
+      ident = '';
+    }
+    if (same(c, '/') && same(src[i + 1], '/')) {
+      i = i + 2;
+      while (i < src.length && !same(src[i], '\n')) i = i + 1;
+      continue;
+    }
+    if (same(c, '/') && same(src[i + 1], '*')) {
+      i = i + 2;
+      while (i + 1 < src.length && !(same(src[i], '*') && same(src[i + 1], '/'))) i = i + 1;
+      if (i + 1 < src.length) i = i + 2;
+      else i = src.length;
+      continue;
+    }
+    if (same(c, '\\')) {
+      i = i + 2;
+      decl = 0;
+      value = 0;
+      continue;
+    }
+    if (same(c, "'") || same(c, '"')) {
+      const q = c;
+      i = i + 1;
+      while (i < src.length && !same(src[i], q)) {
+        if (same(src[i], '\\')) i = i + 2;
+        else i = i + 1;
+      }
+      i = i + 1;
+      decl = 0;
+      value = 1;
+      continue;
+    }
+    if (same(c, '`')) {
+      tmpl = tmpl + 1;
+      i = i + 1;
+      continue;
+    }
+    if (same(c, '/') && !value) {
+      i = skipRegex(src, i + 1);
+      decl = 0;
+      value = 1;
+      continue;
+    }
+    if (identChar(c) && !(c >= '0' && c <= '9' && !ident)) {
+      ident = ident + c;
+      i = i + 1;
+      continue;
+    }
+    if (c >= '0' && c <= '9') {
+      value = 1;
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      i = i + 1;
+      continue;
+    }
+    if (same(c, '?') && same(src[i + 1], '.') && identStart(src[i + 2])) chars[i] = ' ';
+    if (same(c, '.') || same(c, '#')) {
+      member = 1;
+      pendingFor = 0;
+      decl = 0;
+      value = 0;
+    } else if (same(c, '(')) {
+      if (pendingFor) {
+        forHead = forHead + 1;
+        if (same(forHead, 1)) forSemi = 0;
+      } else if (forHead) forHead = forHead + 1;
+      pendingFor = 0;
+      member = 0;
+      decl = 0;
+      value = 0;
+    } else if (same(c, '{')) {
+      if (depth) depth = depth + 1;
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 0;
+    } else if (same(c, '}')) {
+      if (depth) depth = depth - 1;
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 1;
+    } else if (same(c, ')')) {
+      if (forHead) {
+        forHead = forHead - 1;
+        if (!forHead) forSemi = 0;
+      }
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 1;
+    } else if (same(c, ']')) {
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 1;
+    } else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      i = i + 1;
+    } else if (same(c, ';')) {
+      if (forHead) forSemi = 1;
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 0;
+    } else {
+      member = 0;
+      pendingFor = 0;
+      decl = 0;
+      value = 0;
+    }
+    i = i + 1;
+  }
+  return chars.join('');
+}
+
 function generateMutants(source, opts) {
   const options = opts ? opts : {};
   const file = options.file ? options.file : '';
@@ -696,7 +918,12 @@ function generateMutants(source, opts) {
   try {
     ast = acorn.parse(src, { ecmaVersion: 'latest' });
   } catch (err) {
-    throw new Error('mutate: parse error');
+    if (!err || !same(err.name, 'SyntaxError')) throw new Error('mutate: parse error');
+    try {
+      ast = acorn.parse(relaxOptional(src), { ecmaVersion: 'latest' });
+    } catch (err2) {
+      throw new Error('mutate: parse error');
+    }
   }
   const edits = [];
   collect(src, ast, edits);
