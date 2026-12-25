@@ -46,32 +46,28 @@ function tapCount(r) {
   return -1;
 }
 
-function fileOnlyTests(r, tests) {
-  const text = String((r && r.stdout) || '') + '\n' + String((r && r.stderr) || '');
-  const names = [];
-  const re = /(?:^|\n)# Subtest: ([^\n]+)/g;
-  let m = re.exec(text);
-  while (m) {
-    names.push(m[1]);
-    m = re.exec(text);
+function emptyTestFile(cwd, p) {
+  let src = '';
+  try {
+    src = fs.readFileSync(path.resolve(cwd, p), 'utf8');
+  } catch (err) {
+    return 1;
   }
-  if (!names.length) return 0;
-  for (let i = 0; i < names.length; i = i + 1) {
-    let hit = 0;
-    for (let j = 0; j < tests.length; j = j + 1) {
-      const t = tests[j];
-      if (same(names[i], t) || same(names[i], path.basename(t))) hit = 1;
-      else if (names[i].length >= t.length && same(names[i].slice(names[i].length - t.length), t)) hit = 1;
-    }
-    if (!hit) return 0;
+  return blankProof(src);
+}
+
+function allEmptyTests(cwd, tests) {
+  if (!tests.length) return 1;
+  for (let i = 0; i < tests.length; i = i + 1) {
+    if (!emptyTestFile(cwd, tests[i])) return 0;
   }
   return 1;
 }
 
-function baselineRanNone(r, tests) {
+function baselineRanNone(cwd, r, tests) {
+  if (allEmptyTests(cwd, tests)) return 1;
   const n = tapCount(r);
   if (same(n, 0)) return 1;
-  if (n > 0 && fileOnlyTests(r, tests)) return 1;
   return 0;
 }
 
@@ -418,7 +414,7 @@ function main() {
     const baseRun = runNode(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
     const baseOut = classifyRun(baseRun);
     if (!same(baseOut.status, 'SURVIVED') || !same(baseOut.code, 0)) baselineBad = 1;
-    else if (baselineRanNone(baseRun, tests)) baselineBad = 2;
+    else if (baselineRanNone(cwd, baseRun, tests)) baselineBad = 2;
     else {
       for (let i = 0; i < mutants.length; i = i + 1) {
         const item = mutants[i];
