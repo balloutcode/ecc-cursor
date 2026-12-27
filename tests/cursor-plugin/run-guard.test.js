@@ -1,0 +1,235 @@
+'use strict';
+
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+const {
+  evaluatePreflight,
+  evaluatePostflight,
+  formatGuardTable,
+} = require('../../scripts/lib/cursor-plugin/run-guard');
+
+const CLI = path.resolve(__dirname, '..', '..', 'scripts', 'cursor-plugin', 'run-guard.js');
+const temps = [];
+let passed = 0;
+let failed = 0;
+
+function t(name, fn) {
+  test(name, async () => {
+    try {
+      await fn();
+      passed += 1;
+    } catch (err) {
+      failed += 1;
+      throw err;
+    }
+  });
+}
+
+function pre(over = {}) {
+  return evaluatePreflight({
+    head: 'a'.repeat(40),
+    expectHead: 'a'.repeat(40),
+    branch: 'feat',
+    expectBranch: 'feat',
+    detached: false,
+    nodeMajor: 22,
+    hasNodeModules: true,
+    dirtyEntries: [],
+    worktreeCount: 1,
+    ...over,
+  });
+}
+
+function post(over = {}) {
+  return evaluatePostflight({
+    branch: 'feat',
+    expectBranch: 'feat',
+    detached: false,
+    dirtyEntries: [],
+    worktreeCount: 1,
+    changedFiles: ['scripts/cursor-plugin/run-guard.js'],
+    scopeResult: { outOfScope: [] },
+    tmpLeftovers: [],
+    currentJsonChanged: false,
+    allowPhaseChange: false,
+    memoryMcpModeOnly: false,
+    ...over,
+  });
+}
+
+function statusOf(result, name) {
+  return result.checks.find(c => c.name === name);
+}
+
+t('evaluatePreflight all ok', () => {
+  const r = pre();
+  assert.equal(r.ok, true);
+  for (const c of r.checks) assert.equal(c.status, 'ok');
+});
+
+t('evaluatePreflight node < 18 fails', () => {
+  const r = pre({ nodeMajor: 16 });
+  assert.equal(r.ok, false);
+  assert.equal(statusOf(r, 'node').status, 'fail');
+});
+
+t('evaluatePreflight head mismatch fails', () => {
+  const r = pre({ head: 'b'.repeat(40) });
+  assert.equal(statusOf(r, 'head').status, 'fail');
+});
+
+t('evaluatePreflight detached HEAD fails with checkout hint', () => {
+  const r = pre({ detached: true, branch: null });
+  assert.equal(statusOf(r, 'branch').status, 'fail');
+  assert.match(statusOf(r, 'branch').details, /git checkout -B feat/);
+});
+
+t('evaluatePreflight wrong branch fails', () => {
+  const r = pre({ branch: 'other' });
+  assert.equal(statusOf(r, 'branch').status, 'fail');
+});
+
+t('evaluatePreflight missing node_modules fails', () => {
+  const r = pre({ hasNodeModules: false });
+  assert.equal(statusOf(r, 'node_modules').status, 'fail');
+  assert.match(statusOf(r, 'node_modules').details, /environment\.json/);
+});
+
+t('evaluatePreflight dirty status fails; build/ ignored', () => {
+  assert.equal(statusOf(pre({ dirtyEntries: ['README.md'] }), 'git-status').status, 'fail');
+  assert.equal(pre({ dirtyEntries: ['build/out.js'] }).ok, true);
+});
+
+t('evaluatePreflight extra worktree fails', () => {
+  assert.equal(statusOf(pre({ worktreeCount: 2 }), 'worktrees').status, 'fail');
+});
+
+t('evaluatePostflight all ok', () => {
+  assert.equal(post().ok, true);
+});
+
+t('evaluatePostflight detached and wrong branch fail', () => {
+  assert.equal(statusOf(post({ detached: true }), 'branch').status, 'fail');
+  assert.equal(statusOf(post({ branch: 'other' }), 'branch').status, 'fail');
+});
+
+t('evaluatePostflight dirty / worktrees fail', () => {
+  assert.equal(statusOf(post({ dirtyEntries: ['x'] }), 'git-status').status, 'fail');
+  assert.equal(statusOf(post({ worktreeCount: 0 }), 'worktrees').status, 'fail');
+});
+
+t('evaluatePostflight yarn.lock in changedFiles or dirty fails', () => {
+  assert.equal(statusOf(post({ changedFiles: ['yarn.lock'] }), 'yarn-lock').status, 'fail');
+  assert.equal(statusOf(post({ dirtyEntries: ['yarn.lock'] }), 'yarn-lock').status, 'fail');
+});
+
+t('evaluatePostflight memory-mcp mode-only fails', () => {
+  assert.equal(statusOf(post({ memoryMcpModeOnly: true }), 'memory-mcp-mode').status, 'fail');
+});
+
+t('evaluatePostflight out-of-scope fails', () => {
+  const r = post({ scopeResult: { outOfScope: ['skills/x.md'] } });
+  assert.equal(statusOf(r, 'scope').status, 'fail');
+});
+
+t('evaluatePostflight current.json fails unless allowed', () => {
+  assert.equal(statusOf(post({ currentJsonChanged: true }), 'current-json').status, 'fail');
+  assert.equal(post({ currentJsonChanged: true, allowPhaseChange: true }).ok, true);
+});
+
+t('evaluatePostflight tmpLeftovers fail', () => {
+  assert.equal(statusOf(post({ tmpLeftovers: ['ecc-guard-junk'] }), 'tmp-hygiene').status, 'fail');
+});
+
+t('formatGuardTable PASS and FAIL', () => {
+  const ok = formatGuardTable('preflight', pre());
+  assert.match(ok, /\| check \| status \| details \|/);
+  assert.match(ok, /GUARD: PASS/);
+  const bad = formatGuardTable('postflight', post({ worktreeCount: 3 }));
+  assert.match(bad, /GUARD: FAIL/);
+});
+
+function git(repo, args) {
+  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function makeRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-repo-'));
+  temps.push(dir);
+  git(dir, ['init']);
+  git(dir, ['config', 'user.email', 't@example.com']);
+  git(dir, ['config', 'user.name', 't']);
+  git(dir, ['config', 'commit.gpgsign', 'false']);
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
+  fs.writeFileSync(path.join(dir, 'README.md'), 'x\n');
+  fs.mkdirSync(path.join(dir, 'node_modules'));
+  git(dir, ['add', '.gitignore', 'README.md']);
+  git(dir, ['commit', '-m', 'init']);
+  git(dir, ['checkout', '-B', 'feat']);
+  return dir;
+}
+
+function runCli(repo, args, extra = {}) {
+  return spawnSync(process.execPath, [CLI, '--repo', repo, ...args], {
+    encoding: 'utf8',
+    cwd: repo,
+    ...extra,
+  });
+}
+
+t('CLI preflight and postflight succeed on a clean temp repo', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const preRun = runCli(repo, ['--mode', 'preflight', '--expect-head', head, '--branch', 'feat']);
+  assert.equal(preRun.status, 0, preRun.stdout + preRun.stderr);
+  assert.match(preRun.stdout, /GUARD: PASS/);
+  const postRun = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(postRun.status, 0, postRun.stdout + postRun.stderr);
+  assert.match(postRun.stdout, /GUARD: PASS/);
+});
+
+t('CLI dirty status, wrong branch, tmp junk exit 1', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  fs.writeFileSync(path.join(repo, 'dirt.txt'), 'nope\n');
+  const dirty = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(dirty.status, 1);
+  fs.unlinkSync(path.join(repo, 'dirt.txt'));
+  const branch = runCli(repo, ['--mode', 'preflight', '--branch', 'other']);
+  assert.equal(branch.status, 1);
+  fs.writeFileSync(path.join(tmp, 'ecc-guard-junk'), 'x');
+  const junk = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(junk.status, 1);
+  assert.match(junk.stdout, /tmp-hygiene/);
+});
+
+t('CLI detached HEAD exits 1', () => {
+  const repo = makeRepo();
+  git(repo, ['checkout', '--detach']);
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /git checkout -B feat/);
+});
+
+t('CLI bad flags and bad --expect-head exit 2', () => {
+  const repo = makeRepo();
+  assert.equal(runCli(repo, ['--mode', 'nope']).status, 2);
+  assert.equal(runCli(repo, ['--mode', 'preflight', '--wat']).status, 2);
+  assert.equal(runCli(repo, ['--mode', 'preflight', '--expect-head', 'abc']).status, 2);
+  assert.equal(runCli(repo, ['--mode', 'postflight', '--branch', 'feat']).status, 2);
+  const missing = spawnSync(process.execPath, [CLI, '--mode', 'preflight', '--repo', path.join(repo, 'no-such')], { encoding: 'utf8' });
+  assert.equal(missing.status, 2);
+});
+
+after(() => {
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`Passed: ${passed}, Failed: ${failed}`);
+});
