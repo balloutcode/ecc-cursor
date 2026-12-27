@@ -753,6 +753,33 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F15 filename dots in negated git-push clauses', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Do not edit yarn.lock or git push.',
+      'Never edit yarn.lock or git push.',
+      'Do not run install-local.js or git push.',
+      'Do not edit README.md or git push.',
+      'Do not edit docs/README.md or git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+    {
+      const line = 'Do not edit foo. git push origin HEAD';
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
