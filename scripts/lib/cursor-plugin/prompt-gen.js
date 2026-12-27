@@ -597,7 +597,8 @@ function stripFakeProhibitions(clause) {
 
 function clauseHasNegationToken(clause) {
   return /(?:do\s+not|don't|dont|never|must\s+not|cannot|can't)/i.test(clause)
-    || /(?:^|[^\p{L}\p{N}_])(?:нельзя|никогда|не|без|откати)(?=$|[^\p{L}\p{N}_])/iu.test(clause);
+    || /(?:^|[^\p{L}\p{N}_])(?:нельзя|никогда|без|откати)(?=$|[^\p{L}\p{N}_])/iu.test(clause)
+    || /(?<![\p{L}\p{N}_])не\s+(?:трогай|трогать|тронь|редактируй|редактировать|правь|править|меняй|менять|изменяй|изменять|коммить|коммитить|пушь|пушить|добавляй|добавлять|запускай|запускать|выполняй|выполнять|используй|использовать|вызывай|вызывать|открывай|открывать|включай|включать|сохраняй|сохранять)(?![\p{L}\p{N}_])/iu.test(clause);
 }
 
 function clauseProhibitsYarnOrInstall(clause) {

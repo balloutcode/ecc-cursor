@@ -404,6 +404,31 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F5 bare не is not a yarn/install ban', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    for (const [text, detail] of [
+      [['Role: fix', 'Это не yarn.lock.', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'не yarn.lock', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'Это не install-local.js.', yarnBan, prBan, ''].join('\n'), /missing install-local\.js constraint/],
+    ]) {
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${text}: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(detail.test(r.stdout), r.stdout);
+    }
+    for (const text of [
+      ['Role: fix', 'не трогай yarn.lock', instBan, prBan, ''].join('\n'),
+      ['Role: fix', yarnBan, 'не запускай install-local.js', prBan, ''].join('\n'),
+    ]) {
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${text}: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
