@@ -483,13 +483,19 @@ function unicodeWordBoundaryOk(src, index, length) {
   return true;
 }
 
+function isSentenceEndPunct(line, i) {
+  const ch = line[i];
+  if (ch === '!' || ch === '?') return true;
+  return ch === '.' && !isFilenameDot(line, i);
+}
+
 function clausePrefix(src, index) {
   const { start, end } = lineBounds(src, index);
   const line = src.slice(start, end);
   const rel = index - start;
   let cut = -1;
   for (let i = rel - 1; i >= 0; i -= 1) {
-    if (isClauseEndPunct(line, i)) {
+    if (isSentenceEndPunct(line, i)) {
       cut = i;
       break;
     }
@@ -541,7 +547,7 @@ function normalizeNegationWindow(s) {
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+[\p{L}\p{N}_'/@-]+(?:\.[\p{L}\p{N}_'/-]+)*)*\s*$/iu.test(before);
+  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+(?:\.\.?[\\/]|[\\/.])?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?)*\s*$/iu.test(before);
 }
 
 function hasUnnegatedMatch(src, re) {
@@ -580,11 +586,34 @@ function isNewConstraintClause(afterComma) {
   return /(?:(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:you\s+may|may|feel\s+free|please|you\s+can|go\s+ahead|you)(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:можно|разрешено|допускается|открой(?:те)?|создай(?:те)?)(?![\p{L}\p{N}_\p{Pd}\u2212]))/iu.test(afterComma);
 }
 
+function isPathDotBoundary(ch) {
+  return ch === '' || /\s/.test(ch) || ch === '/' || ch === '\\'
+    || ch === '`' || ch === "'" || ch === '"' || ch === '(' || ch === '[';
+}
+
 function isFilenameDot(line, i) {
   if (line[i] !== '.') return false;
   const prev = i > 0 ? line[i - 1] : '';
   const next = i + 1 < line.length ? line[i + 1] : '';
-  return /[A-Za-z0-9_-]/.test(prev) && /[A-Za-z0-9_-]/.test(next);
+  const next2 = i + 2 < line.length ? line[i + 2] : '';
+  const word = /[\p{L}\p{N}_-]/u;
+  const hiddenNext = /[\p{L}\p{N}_]/u;
+  const slash = ch => ch === '/' || ch === '\\';
+
+  if (word.test(prev) && word.test(next)) return true;
+
+  if (isPathDotBoundary(prev)) {
+    if (slash(next)) return true;
+    if (next === '.' && slash(next2)) return true;
+    if (hiddenNext.test(next)) return true;
+  }
+
+  if (prev === '.' && slash(next)) {
+    const prev2 = i > 1 ? line[i - 2] : '';
+    if (isPathDotBoundary(prev2)) return true;
+  }
+
+  return false;
 }
 
 function isClauseEndPunct(line, i) {

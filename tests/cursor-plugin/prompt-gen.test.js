@@ -780,6 +780,57 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F16 path dots and semicolon clause rules', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+
+    {
+      const text = [...reviewLead, 'Do not edit ./yarn.lock.', instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `Do not edit ./yarn.lock.: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+    }
+    {
+      const text = [...reviewLead, yarnBan, 'Do not run ./install-local.js.', ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `Do not run ./install-local.js.: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+    }
+
+    for (const line of [
+      'Do not edit .cursor/rules or git push.',
+      'Do not edit ./README.md or git push.',
+      'Do not edit ../README.md or git push.',
+      'Do not edit node_modules/.bin/foo or git push.',
+      'Do not edit .gitignore or git push.',
+      'Do not edit файл.md or git push.',
+      'Do not edit scripts\\lib\\foo.js or git push.',
+      'Do not edit files; git push',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+
+    for (const line of [
+      'Do not edit foo. git push origin HEAD',
+      'Do not... git push origin HEAD',
+      'Do not commit; git push origin HEAD',
+      'Do not edit files; then git push origin HEAD',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
