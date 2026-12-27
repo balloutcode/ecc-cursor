@@ -484,12 +484,12 @@ function unicodeWordBoundaryOk(src, index, length) {
 }
 
 function clausePrefix(src, index) {
-  let slice = src.slice(Math.max(0, index - 96), index);
+  const { start } = lineBounds(src, index);
+  let slice = src.slice(start, index);
   const cut = Math.max(
     slice.lastIndexOf('.'),
     slice.lastIndexOf('!'),
-    slice.lastIndexOf('?'),
-    slice.lastIndexOf('\n')
+    slice.lastIndexOf('?')
   );
   if (cut !== -1) slice = slice.slice(cut + 1);
   return breakNegationAtClausePunct(slice);
@@ -538,7 +538,7 @@ function normalizeNegationWindow(s) {
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
+  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+[\p{L}\p{N}_'-]+)*\s*$/iu.test(before);
 }
 
 function hasUnnegatedMatch(src, re) {
