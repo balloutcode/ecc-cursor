@@ -690,6 +690,41 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F13 double-underscore identifiers and write-command boundaries', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Inspect git__push handling in the linter.',
+      'Inspect commit__and__push handling in the linter.',
+      'Inspect git___push handling in the linter.',
+      'Inspect git__commit handling in the linter.',
+      'Inspect precommit and push hooks.',
+      'Inspect recommit and push handling.',
+      'Please commit and pushpin the notes.',
+      'Inspect precommit + push hooks.',
+      'перезакоммить и запушь',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+    for (const line of [
+      'Please git __push__ origin HEAD',
+      'Please commit and push.',
+      'Please commit + push.',
+      'Пожалуйста, закоммить и запушь.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

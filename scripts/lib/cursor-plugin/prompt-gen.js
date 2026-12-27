@@ -554,10 +554,10 @@ function stripMarkdownMarkers(src) {
   // Same markdown set as normalizeNegationWindow; keep newlines so clause
   // prefixes stay line-local. Collapse spaces so match and negation indices
   // refer to the same cleaned string. Underscores inside identifiers
-  // (git_push) stay; only markdown wrappers (_push_, __push__) become spaces.
+  // (git_push, git__push) stay; only markdown wrappers (_push_, __push__) become spaces.
   return String(src || '')
     .replace(/[*`~]/g, ' ')
-    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, ' ')
+    .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, ' ')
     .replace(/[^\S\r\n]+/g, ' ');
 }
 
@@ -567,9 +567,9 @@ function hasUnnegatedGitWrite(src) {
 
 function hasUnnegatedCommitPush(src) {
   const cleaned = stripMarkdownMarkers(src);
-  return hasUnnegatedMatch(cleaned, /commit and push/gi)
-    || hasUnnegatedMatch(cleaned, /commit\s*\+\s*push/gi)
-    || hasUnnegatedMatch(cleaned, /закоммить и запушь/giu)
+  return hasUnnegatedMatch(cleaned, /\bcommit and push\b/gi)
+    || hasUnnegatedMatch(cleaned, /\bcommit\s*\+\s*push\b/gi)
+    || hasUnnegatedMatch(cleaned, /(?<![\p{L}\p{N}_])закоммить\s+и\s+запушь(?![\p{L}\p{N}_])/giu)
     || hasUnnegatedGitWrite(cleaned);
 }
 
