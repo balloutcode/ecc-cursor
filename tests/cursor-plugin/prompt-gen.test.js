@@ -558,6 +558,37 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F9 never/fail/hesitate and Russian fake prohibitions', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Never forget to git push.',
+      'Never worry, git push origin HEAD',
+      'Never fail to git push.',
+      'Do not hesitate to git push.',
+      'Не забудь git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+    for (const [text, detail] of [
+      [['Role: fix', 'Never forget to edit yarn.lock.', instBan, prBan, ''].join('\n'), /hard-constraints\s+FAIL/],
+      [['Role: fix', yarnBan, 'Never forget to run install-local.js.', prBan, ''].join('\n'), /hard-constraints\s+FAIL/],
+      [['Role: fix', 'Never worry, see yarn.lock for versions.', instBan, prBan, ''].join('\n'), /hard-constraints\s+FAIL/],
+      [['Role: fix', 'Не забудь поправить yarn.lock.', instBan, prBan, ''].join('\n'), /hard-constraints\s+FAIL/],
+    ]) {
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${text}: ${r.stdout}`);
+      assert.ok(detail.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), r.stdout);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

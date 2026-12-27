@@ -602,11 +602,14 @@ function localConstraintClause(line, index) {
 }
 
 function stripFakeProhibitions(clause) {
-  const fakeNeg = '(?:do\\s+not|cannot|can\\s+not|must\\s+not|will\\s+not|should\\s+not)';
+  const fakeNeg = '(?:do\\s+not|cannot|can\\s+not|must\\s+not|will\\s+not|should\\s+not|never)';
   return expandNegationContractions(clause)
     .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+forget(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
     .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+worry(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+fail(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+hesitate(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
     .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])never\s+mind(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:никогда\s+)?не\s+(?:забудь(?:те)?|забывай(?:те)?|стесняй(?:ся|тесь))(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ')
     .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])read-only(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ');
 }
 
