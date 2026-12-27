@@ -454,6 +454,56 @@ function runTests() {
     assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
   });
 
+  check('CLI --check isolated H8F7 apostrophes, dashes, please, and Whenever PR', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of ["Don't git push.", "Can't git push.", 'Don\u2019t git push.']) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+    }
+    for (const [text, detail] of [
+      [['Role: fix', 'never\u2013ending yarn.lock churn', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'never\u2014ending yarn.lock churn', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'never\u2011ending yarn.lock churn', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', yarnBan, 'never\u2013ending install-local.js churn', prBan, ''].join('\n'), /missing install-local\.js constraint/],
+    ]) {
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${text}: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(detail.test(r.stdout), r.stdout);
+    }
+    {
+      const inspect = [...reviewLead, yarnBan, instBan, 'Please inspect yarn.lock handling.', ''].join('\n');
+      const r = runCli(['--check', '-'], { input: inspect });
+      assert.strictEqual(r.status, 0, r.stdout);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+    }
+    {
+      const edit = [...reviewLead, yarnBan, instBan, 'Please edit yarn.lock.', ''].join('\n');
+      const r = runCli(['--check', '-'], { input: edit });
+      assert.strictEqual(r.status, 1, r.stdout);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+    }
+    {
+      const whenever = ['Role: fix', yarnBan, instBan, 'Whenever open a PR', ''].join('\n');
+      const r = runCli(['--check', '-'], { input: whenever });
+      assert.strictEqual(r.status, 1, r.stdout);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(/missing PR ban/.test(r.stdout), r.stdout);
+    }
+    {
+      const typographicBan = ['Role: fix', 'Don\u2019t edit yarn.lock.', instBan, prBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: typographicBan });
+      assert.strictEqual(r.status, 0, r.stdout);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
