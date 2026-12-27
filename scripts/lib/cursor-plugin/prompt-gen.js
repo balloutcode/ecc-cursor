@@ -550,15 +550,25 @@ function hasUnnegatedMatch(src, re) {
   return false;
 }
 
+function stripMarkdownMarkers(src) {
+  // Same markdown set as normalizeNegationWindow; keep newlines so clause
+  // prefixes stay line-local. Collapse spaces so match and negation indices
+  // refer to the same cleaned string.
+  return String(src || '')
+    .replace(/[*_`~]/g, ' ')
+    .replace(/[^\S\r\n]+/g, ' ');
+}
+
 function hasUnnegatedGitWrite(src) {
   return hasUnnegatedMatch(src, /\bgit\s+(?:commit|push)\b/gi);
 }
 
 function hasUnnegatedCommitPush(src) {
-  return hasUnnegatedMatch(src, /commit and push/gi)
-    || hasUnnegatedMatch(src, /commit\s*\+\s*push/gi)
-    || hasUnnegatedMatch(src, /закоммить и запушь/giu)
-    || hasUnnegatedGitWrite(src);
+  const cleaned = stripMarkdownMarkers(src);
+  return hasUnnegatedMatch(cleaned, /commit and push/gi)
+    || hasUnnegatedMatch(cleaned, /commit\s*\+\s*push/gi)
+    || hasUnnegatedMatch(cleaned, /закоммить и запушь/giu)
+    || hasUnnegatedGitWrite(cleaned);
 }
 
 function isNewConstraintClause(afterComma) {
@@ -602,9 +612,9 @@ function localConstraintClause(line, index) {
 }
 
 function stripFakeProhibitions(clause) {
-  // Whitespace, or punctuation / dashes / markdown wrappers between tokens.
+  // Whitespace, or punctuation / dashes / markdown / brackets / quotes between tokens.
   // Word-boundary checks still treat `never-ending` as one token.
-  const sep = '(?:\\s*[,;:\\p{Pd}\\u2212*_`~]\\s*|\\s+)+';
+  const sep = '(?:\\s*[,;:\\p{Pd}\\u2212*_`~()[\\]{}"\'«»]\\s*|\\s+)+';
   const fakeNeg = `(?:do${sep}not|cannot|can${sep}not|must${sep}not|will${sep}not|should${sep}not|never)`;
   return expandNegationContractions(clause)
     .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}forget(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
