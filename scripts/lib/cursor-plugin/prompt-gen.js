@@ -675,6 +675,22 @@ function findConstraintInversions(src) {
   return fails;
 }
 
+const DECLARED_ROLE_HEADING_RE = /^#\s*Prompt:\s*cursor-plugin\s+(fix|review|final|merge)\b/i;
+const DECLARED_ROLE_LINE_RE = /^(?:[-*]\s+)?`?Role:\s*`?(fix|review|final|merge)`?\s*`?\s*$/i;
+const DECLARED_ROLE_STOP_RE = /^##\s+(Findings|Goal)\b/i;
+
+function extractDeclaredRole(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  for (const line of lines) {
+    if (DECLARED_ROLE_STOP_RE.test(line)) break;
+    const heading = line.match(DECLARED_ROLE_HEADING_RE);
+    if (heading) return heading[1].toLowerCase();
+    const roleLine = line.match(DECLARED_ROLE_LINE_RE);
+    if (roleLine) return roleLine[1].toLowerCase();
+  }
+  return null;
+}
+
 function lintPrompt(text, opts = {}) {
   const repoRoot = path.resolve(opts.repoRoot || process.cwd());
   const checks = [];
@@ -717,8 +733,16 @@ function lintPrompt(text, opts = {}) {
 
   const body = String(text || '');
   const hasReadOnly = /read-only/i.test(body);
-  const looksReview = hasReadOnly || /\brole:\s*(review|final)\b/i.test(body)
-    || /# Prompt: cursor-plugin (review|final)\b/i.test(body);
+  const declaredRole = extractDeclaredRole(body);
+  let looksReview;
+  if (declaredRole === 'fix' || declaredRole === 'merge') {
+    looksReview = false;
+  } else if (declaredRole === 'review' || declaredRole === 'final') {
+    looksReview = true;
+  } else {
+    looksReview = hasReadOnly || /\brole:\s*(review|final)\b/i.test(body)
+      || /# Prompt: cursor-plugin (review|final)\b/i.test(body);
+  }
   const hardFails = [];
   if (!hasProhibitedMention(body, /yarn\.lock/g)) hardFails.push('missing yarn.lock constraint');
   if (!hasProhibitedMention(body, /install-local\.js/g)) {

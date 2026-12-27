@@ -222,6 +222,58 @@ function runTests() {
     assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'));
   });
 
+  check('CLI fix prompt with quoted read-only and Role: review/final still round-trips PASS', () => {
+    withTemp(dir => {
+      const findings = path.join(dir, 'findings.txt');
+      fs.writeFileSync(findings, [
+        'Keep the review run read-only.',
+        'Role: review',
+        'Role: final',
+        '',
+      ].join('\n'));
+      const gen = runCli([
+        '--role', 'fix',
+        '--findings-file', findings,
+        '--branch', 'cursor-plugin/harness-8-prompt-stats',
+        '--base', BASE,
+        '--phase', 'harness',
+      ]);
+      assert.strictEqual(gen.status, 0, gen.stderr);
+      const chk = runCli(['--check', '-'], { input: gen.stdout });
+      assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+      assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+      assert.ok(/role-consistency\s+PASS/.test(chk.stdout), chk.stdout);
+    });
+  });
+
+  check('CLI fix prompt whose goal mentions read-only still round-trips PASS', () => {
+    const gen = runCli([
+      '--role', 'fix',
+      '--goal', 'Fix the read-only prompt linter',
+      '--branch', 'cursor-plugin/harness-8-prompt-stats',
+      '--base', BASE,
+      '--phase', 'harness',
+    ]);
+    assert.strictEqual(gen.status, 0, gen.stderr);
+    const chk = runCli(['--check', '-'], { input: gen.stdout });
+    assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+    assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+  });
+
+  check('manual read-only prompt without Role header still fails role-consistency on git push', () => {
+    const manual = [
+      'This run is read-only.',
+      'Do not edit yarn.lock.',
+      'Do not run install-local.js.',
+      'Do not open a PR.',
+      'git push origin HEAD',
+      '',
+    ].join('\n');
+    const r = runCli(['--check', '-'], { input: manual });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.ok(/role-consistency\s+FAIL/.test(r.stdout), r.stdout);
+  });
+
   check('--check fails on missing @ path, glob, short/blob SHA, constraints, counters, role clash', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
