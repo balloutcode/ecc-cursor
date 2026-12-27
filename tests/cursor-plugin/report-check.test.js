@@ -85,6 +85,40 @@ t('extractReportClaims reads 1 file changed and VERIFY: FAIL', () => {
   assert.equal(claims.diffStatFiles, 1);
 });
 
+t('extractReportClaims does not treat negated clean-status as clean', () => {
+  for (const line of [
+    'git status --porcelain не пуст',
+    'git status --porcelain не чист',
+    'git status not empty',
+    'working tree not clean',
+    'git status --porcelain unclean',
+    'working tree non-empty',
+    'git status dirty',
+  ]) {
+    assert.equal(extractReportClaims(line).claimsCleanStatus, false, line);
+  }
+  assert.equal(extractReportClaims('git status --porcelain пуст').claimsCleanStatus, true);
+  assert.equal(extractReportClaims('git status --porcelain empty').claimsCleanStatus, true);
+});
+
+t('verifyReportClaims fails bundle-diff +1 -0 ~0 in mode none', () => {
+  const md = sampleReport().replace('+0 -0 ~0 (mode none)', '+1 -0 ~0 (mode none)');
+  const r = verifyReportClaims(extractReportClaims(md), actualOk());
+  assert.equal(r.ok, false);
+  assert.ok(r.mismatches.some(m => m.field === 'bundle-diff' || m.field === 'verify'));
+});
+
+t('verifyReportClaims fails when a later SUMMARY tests row has failed 1', () => {
+  const md = [
+    sampleReport({ failed: 0 }),
+    '## SUMMARY',
+    '| tests | ok | exit 0; files 17; passed 10; failed 1 | 1s |',
+    'VERIFY: PASS',
+  ].join('\n');
+  const r = verifyReportClaims(extractReportClaims(md), actualOk());
+  assert.equal(r.ok, false);
+});
+
 t('verifyReportClaims accepts a matching report', () => {
   const r = verifyReportClaims(extractReportClaims(sampleReport()), actualOk());
   assert.equal(r.ok, true);
@@ -199,6 +233,65 @@ t('CLI missing report file and unknown flag exit 2', () => {
   assert.equal(noBase.status, 2);
   const badBase = runCli(dir, ['--report', '-', '--base', 'not-a-ref'], honestReport(HEAD));
   assert.equal(badBase.status, 2);
+});
+
+t('CLI bundle-diff +1 -0 ~0 mode none exits 1', () => {
+  const { dir, base, head } = makeRepo();
+  const md = honestReport(head).replace('+0 -0 ~0 (mode none)', '+1 -0 ~0 (mode none)');
+  const r = runCli(dir, ['--report', '-', '--base', base], md);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /REPORT-CHECK: FAIL/);
+});
+
+t('CLI negated clean-status on dirty repo does not false-fail git-status', () => {
+  const { dir, base, head } = makeRepo();
+  fs.writeFileSync(path.join(dir, 'dirt.txt'), 'nope\n');
+  for (const line of [
+    'git status --porcelain не пуст',
+    'git status not empty',
+    'git status --porcelain unclean',
+    'git status --porcelain не чист',
+  ]) {
+    const md = honestReport(head).replace('git status --porcelain пуст', line);
+    const claims = extractReportClaims(md);
+    assert.equal(claims.claimsCleanStatus, false, line);
+    const r = runCli(dir, ['--report', '-', '--base', base], md);
+    assert.doesNotMatch(r.stdout, /git-status/);
+  }
+});
+
+t('CLI later SUMMARY table with failed 1 exits 1', () => {
+  const { dir, base, head } = makeRepo();
+  const md = `${honestReport(head)}\n## SUMMARY\n| tests | ok | exit 0; files 1; passed 1; failed 1 | 1ms |\nVERIFY: PASS\n`;
+  const r = runCli(dir, ['--report', '-', '--base', base], md);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+});
+
+t('CLI SHA that is not an ancestor of HEAD exits 1', () => {
+  const { dir, base, head } = makeRepo();
+  git(dir, ['checkout', '-B', 'side', base]);
+  fs.writeFileSync(path.join(dir, 'side.txt'), 'side\n');
+  git(dir, ['add', 'side.txt']);
+  git(dir, ['commit', '-m', 'side']);
+  const side = git(dir, ['rev-parse', 'HEAD']).trim();
+  git(dir, ['checkout', '--detach', head]);
+  const r = runCli(dir, ['--report', '-', '--base', base], honestReport(side));
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /sha|ancestor/i);
+});
+
+t('CLI broken JSON --ledger exits 2', () => {
+  const { dir, base, head } = makeRepo();
+  const ledger = path.join(dir, 'bad-ledger.json');
+  fs.writeFileSync(ledger, '{not json');
+  const r = runCli(dir, ['--report', '-', '--base', base, '--ledger', ledger], honestReport(head));
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+});
+
+t('CLI --allow-empty=false exits 2', () => {
+  const { dir, base, head } = makeRepo();
+  const r = runCli(dir, ['--report', '-', '--base', base, '--allow-empty=false'], honestReport(head));
+  assert.equal(r.status, 2, r.stdout + r.stderr);
 });
 
 after(() => {

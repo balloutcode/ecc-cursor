@@ -102,6 +102,14 @@ t('evaluatePreflight missing node_modules fails', () => {
 t('evaluatePreflight dirty status fails; build/ ignored', () => {
   assert.equal(statusOf(pre({ dirtyEntries: ['README.md'] }), 'git-status').status, 'fail');
   assert.equal(pre({ dirtyEntries: ['build/out.js'] }).ok, true);
+  assert.equal(pre({ dirtyEntries: ['build'] }).ok, true);
+});
+
+t('evaluatePreflight keeps filename ab build dirty (not treated as build/)', () => {
+  const r = pre({ dirtyEntries: ['ab build'] });
+  assert.equal(r.ok, false);
+  assert.equal(statusOf(r, 'git-status').status, 'fail');
+  assert.match(statusOf(r, 'git-status').details, /ab build/);
 });
 
 t('evaluatePreflight extra worktree fails', () => {
@@ -125,6 +133,9 @@ t('evaluatePostflight dirty / worktrees fail', () => {
 t('evaluatePostflight yarn.lock in changedFiles or dirty fails', () => {
   assert.equal(statusOf(post({ changedFiles: ['yarn.lock'] }), 'yarn-lock').status, 'fail');
   assert.equal(statusOf(post({ dirtyEntries: ['yarn.lock'] }), 'yarn-lock').status, 'fail');
+  assert.equal(statusOf(post({
+    changedFiles: ['yarn.lock', 'docs/cursor-plugin/notes.md'],
+  }), 'yarn-lock').status, 'fail');
 });
 
 t('evaluatePostflight memory-mcp mode-only fails', () => {
@@ -227,6 +238,102 @@ t('CLI bad flags and bad --expect-head exit 2', () => {
   assert.equal(runCli(repo, ['--mode', 'postflight', '--branch', 'feat']).status, 2);
   const missing = spawnSync(process.execPath, [CLI, '--mode', 'preflight', '--repo', path.join(repo, 'no-such')], { encoding: 'utf8' });
   assert.equal(missing.status, 2);
+});
+
+function seedAndCommit(repo, files) {
+  for (const [rel, body] of Object.entries(files)) {
+    const full = path.join(repo, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, body);
+  }
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-m', 'seed']);
+}
+
+t('CLI rename out-of-scope source into in-scope dest exits 1', () => {
+  const repo = makeRepo();
+  seedAndCommit(repo, { 'skills/steal.md': 'stolen\n' });
+  const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.mkdirSync(path.join(repo, 'scripts', 'cursor-plugin'), { recursive: true });
+  git(repo, ['mv', 'skills/steal.md', 'scripts/cursor-plugin/steal.md']);
+  git(repo, ['commit', '-m', 'rename steal']);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', base, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /GUARD: FAIL/);
+  assert.match(r.stdout, /scope/);
+});
+
+t('CLI rename yarn.lock into docs exits 1', () => {
+  const repo = makeRepo();
+  seedAndCommit(repo, { 'yarn.lock': '# lock\n' });
+  const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.mkdirSync(path.join(repo, 'docs', 'cursor-plugin'), { recursive: true });
+  git(repo, ['mv', 'yarn.lock', 'docs/cursor-plugin/notes.md']);
+  git(repo, ['commit', '-m', 'rename lock']);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', base, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /GUARD: FAIL/);
+  assert.match(r.stdout, /yarn-lock|scope/);
+});
+
+t('CLI untracked file named ab build exits 1', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(path.join(repo, 'ab build'), 'nope\n');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /ab build/);
+});
+
+t('CLI missing --tmp-dir and --tmp-dir file exit 2', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const missing = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', path.join(repo, 'no-such-tmp')]);
+  assert.equal(missing.status, 2, missing.stdout + missing.stderr);
+  assert.match(missing.stderr, /tmp-dir/i);
+  const filePath = path.join(repo, 'not-a-dir');
+  fs.writeFileSync(filePath, 'x\n');
+  const asFile = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', filePath]);
+  assert.equal(asFile.status, 2, asFile.stdout + asFile.stderr);
+  assert.match(asFile.stderr, /tmp-dir/i);
+});
+
+t('CLI --phase ../scope exits 2', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp, '--phase', '../scope']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /phase/i);
+});
+
+t('CLI unstaged chmod +x scripts/memory-mcp.mjs fails memory-mcp-mode', () => {
+  const repo = makeRepo();
+  seedAndCommit(repo, { 'scripts/memory-mcp.mjs': 'export default 1;\n' });
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.chmodSync(path.join(repo, 'scripts', 'memory-mcp.mjs'), 0o755);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /memory-mcp-mode \| fail/);
+});
+
+t('CLI --allow-phase-change=false exits 2', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp, '--allow-phase-change=false']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
 });
 
 after(() => {

@@ -4,8 +4,7 @@
 
 function pathOf(entry) {
   const raw = String(entry || '').replace(/\\/g, '/');
-  const p = raw.length >= 3 && raw[2] === ' ' ? raw.slice(3).replace(/^"+|"+$/g, '') : raw;
-  return p.includes(' -> ') ? p.split(' -> ').pop() : p;
+  return raw.includes(' -> ') ? raw.split(' -> ').pop() : raw;
 }
 
 function dirtyList(entries) {
@@ -16,7 +15,11 @@ function dirtyList(entries) {
 }
 
 function hasYarnLock(list) {
-  return (Array.isArray(list) ? list : []).some(e => /(^|\/)yarn\.lock$/.test(pathOf(e)));
+  return (Array.isArray(list) ? list : []).some(e => {
+    const raw = String(e || '').replace(/\\/g, '/');
+    const parts = raw.includes(' -> ') ? raw.split(' -> ') : [raw];
+    return parts.some(p => /(^|\/)yarn\.lock$/.test(pathOf(p)));
+  });
 }
 
 function check(name, ok, details) {

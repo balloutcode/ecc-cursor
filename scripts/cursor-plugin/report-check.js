@@ -47,8 +47,10 @@ function parseArgs(argv) {
     else if (flag === '--base') args.base = val();
     else if (flag === '--repo') args.repo = val();
     else if (flag === '--ledger') args.ledger = val();
-    else if (flag === '--allow-empty') args.allowEmpty = true;
-    else usage(`Unknown argument: ${a}`);
+    else if (flag === '--allow-empty') {
+      if (inline != null) usage(`Flag ${flag} does not take a value`);
+      args.allowEmpty = true;
+    } else usage(`Unknown argument: ${a}`);
   }
   return args;
 }

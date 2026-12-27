@@ -2,16 +2,64 @@
 
 /** Pure report-claim extraction and verification. Callers pass git/ledger facts. */
 
+const CLEAN_NEGATION = /(?:не\s+пуст|не\s+чист|not\s+empty|not\s+clean|\bunclean\b|non-empty|\bdirty\b)/i;
+const STATUS_CTX = /(?:git\s+status(?:\s+--porcelain)?|porcelain|working\s+tree)/i;
+const CLEAN_WORD = /(?:^|[^A-Za-zА-Яа-яЁё])(?:пуст|чист|empty|clean)(?:$|[^A-Za-zА-Яа-яЁё])/i;
+
+function claimsCleanFromText(text) {
+  for (const line of String(text || '').split(/\n/)) {
+    if (!STATUS_CTX.test(line) || CLEAN_NEGATION.test(line)) continue;
+    if (CLEAN_WORD.test(line)) return true;
+  }
+  return false;
+}
+
 function extractReportClaims(markdown) {
   const text = String(markdown || '');
   const shas = [...new Set((text.match(/\b[0-9a-f]{40}\b/gi) || []).map(s => s.toLowerCase()))];
-  const verifySummaries = { verify: null, tests: null, bundleDiff: null };
-  if (/VERIFY:\s*FAIL\b/.test(text)) verifySummaries.verify = 'FAIL';
-  else if (/VERIFY:\s*PASS\b/.test(text)) verifySummaries.verify = 'PASS';
-  const tests = text.match(/\|\s*tests\s*\|\s*[^|]*\|\s*[^|]*files\s+(\d+);\s*passed\s+(\d+);\s*failed\s+(\d+)/i);
-  if (tests) verifySummaries.tests = { files: +tests[1], passed: +tests[2], failed: +tests[3] };
-  const bundle = text.match(/\|\s*bundle-diff\s*\|\s*[^|]*\|\s*\+(\d+)\s+-(\d+)\s+~(\d+)/i);
-  if (bundle) verifySummaries.bundleDiff = { added: +bundle[1], removed: +bundle[2], changed: +bundle[3] };
+  const verifyHits = [...text.matchAll(/VERIFY:\s*(PASS|FAIL)\b/gi)].map(m => m[1].toUpperCase());
+  const verifySummaries = {
+    verify: verifyHits.includes('FAIL') ? 'FAIL' : (verifyHits.includes('PASS') ? 'PASS' : null),
+    verifyHits,
+    tests: null,
+    testsRows: [],
+    bundleDiff: null,
+    bundleDiffRows: [],
+  };
+
+  for (const m of text.matchAll(/\|\s*tests\s*\|\s*([^|]+)\|\s*([^|\n]*)/gi)) {
+    const status = String(m[1] || '').trim().toLowerCase();
+    const details = String(m[2] || '');
+    const nums = details.match(/files\s+(\d+);\s*passed\s+(\d+);\s*failed\s+(\d+)/i);
+    const row = {
+      status,
+      files: nums ? +nums[1] : null,
+      passed: nums ? +nums[2] : null,
+      failed: nums ? +nums[3] : null,
+    };
+    verifySummaries.testsRows.push(row);
+    if (!verifySummaries.tests && nums) {
+      verifySummaries.tests = { files: row.files, passed: row.passed, failed: row.failed };
+    }
+  }
+
+  for (const m of text.matchAll(/\|\s*bundle-diff\s*\|\s*([^|]+)\|\s*([^|\n]*)/gi)) {
+    const status = String(m[1] || '').trim().toLowerCase();
+    const details = String(m[2] || '');
+    const counts = details.match(/\+(\d+)\s+-(\d+)\s+~(\d+)/);
+    const modeM = details.match(/\(mode\s+([a-z]+)\)/i) || details.match(/\bmode\s+([a-z]+)\b/i);
+    const row = {
+      status,
+      added: counts ? +counts[1] : null,
+      removed: counts ? +counts[2] : null,
+      changed: counts ? +counts[3] : null,
+      mode: modeM ? modeM[1].toLowerCase() : null,
+    };
+    verifySummaries.bundleDiffRows.push(row);
+    if (!verifySummaries.bundleDiff && counts) {
+      verifySummaries.bundleDiff = { added: row.added, removed: row.removed, changed: row.changed };
+    }
+  }
 
   const ledger = {};
   const entries = text.match(/\bentries=(\d+)/);
@@ -22,15 +70,13 @@ function extractReportClaims(markdown) {
   if (clean) ledger.clean = +clean[1];
 
   const diffMatches = [...text.matchAll(/\b(\d+)\s+files? changed\b/gi)];
-  const claimsCleanStatus = /git status(?:\s+--porcelain)?[^\n]{0,80}(?:пуст|empty|clean|чист)/i.test(text)
-    || /(?:porcelain|working tree)[^\n]{0,40}(?:пуст|empty|clean|чист)/i.test(text);
 
   return {
     shas,
     verifySummaries,
     ledger: Object.keys(ledger).length ? ledger : null,
     diffStatFiles: diffMatches.length ? +diffMatches[diffMatches.length - 1][1] : null,
-    claimsCleanStatus,
+    claimsCleanStatus: claimsCleanFromText(text),
   };
 }
 
@@ -53,10 +99,29 @@ function verifyReportClaims(claims, actual, options = {}) {
   }
 
   const vs = c.verifySummaries || {};
-  if (vs.verify || vs.tests) {
+  const testsRows = Array.isArray(vs.testsRows) && vs.testsRows.length
+    ? vs.testsRows
+    : (vs.tests ? [vs.tests] : []);
+  const bundleRows = Array.isArray(vs.bundleDiffRows) && vs.bundleDiffRows.length
+    ? vs.bundleDiffRows
+    : (vs.bundleDiff ? [{ ...vs.bundleDiff, status: 'ok', mode: null }] : []);
+  if (vs.verify || testsRows.length || bundleRows.length || (vs.verifyHits && vs.verifyHits.length)) {
     checkedCount += 1;
-    if (vs.verify === 'FAIL' || (vs.tests && vs.tests.failed > 0)) {
-      miss('verify', vs.verify === 'FAIL' ? 'VERIFY: FAIL' : `failed ${vs.tests.failed}`, 'VERIFY: PASS');
+    if (vs.verify === 'FAIL' || (vs.verifyHits || []).includes('FAIL')) {
+      miss('verify', 'VERIFY: FAIL', 'VERIFY: PASS');
+    }
+    for (const row of testsRows) {
+      if (row.status && row.status !== 'ok') miss('verify', `tests status ${row.status}`, 'ok');
+      if (row.failed > 0) miss('verify', `failed ${row.failed}`, 'VERIFY: PASS');
+    }
+    for (const row of bundleRows) {
+      if (row.status && row.status !== 'ok') miss('bundle-diff', row.status, 'ok');
+      const added = Number(row.added) || 0;
+      const removed = Number(row.removed) || 0;
+      const changed = Number(row.changed) || 0;
+      if (row.mode !== 'allow' && (added || removed || changed)) {
+        miss('bundle-diff', `+${added} -${removed} ~${changed}`, '+0 -0 ~0');
+      }
     }
   }
 
