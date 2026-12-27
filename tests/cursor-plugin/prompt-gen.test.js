@@ -429,6 +429,31 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F6 English negation word boundaries', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    for (const [text, detail] of [
+      [['Role: fix', 'Nevertheless, see yarn.lock for versions.', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'Whenever you see yarn.lock, restore it.', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'dontcare yarn.lock', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'never-ending yarn.lock churn', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'cannotedit yarn.lock', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'must notice yarn.lock', instBan, prBan, ''].join('\n'), /missing yarn\.lock constraint/],
+      [['Role: fix', 'Nevertheless, see install-local.js for details.', yarnBan, prBan, ''].join('\n'), /missing install-local\.js constraint/],
+    ]) {
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${text}: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(detail.test(r.stdout), r.stdout);
+    }
+    const pass = ['Role: fix', 'Never edit yarn.lock.', instBan, prBan, ''].join('\n');
+    const r = runCli(['--check', '-'], { input: pass });
+    assert.strictEqual(r.status, 0, r.stdout);
+    assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+    assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

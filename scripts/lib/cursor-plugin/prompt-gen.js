@@ -37,8 +37,8 @@ const KNOWN_REPO_DIRS = new Set([
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
-const PROHIBIT_RE = /(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|\bno\s+pr\b|read-only|(?<![\p{L}\p{N}_])не(?![\p{L}\p{N}_])\s+\S+|(?<![\p{L}\p{N}_])откати(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])без(?![\p{L}\p{N}_]))/iu;
-const PERMIT_RE = /(?:\bmay\b|feel\s+free|freely|\bplease\b|\byou\s+can\b|allowed\s+to|go\s+ahead)/i;
+const PROHIBIT_RE = /(?:(?<![\p{L}\p{N}_-])(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|no\s+pr|read-only)(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_-])не(?![\p{L}\p{N}_-])\s+\S+|(?<![\p{L}\p{N}_-])откати(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_-])без(?![\p{L}\p{N}_-]))/iu;
+const PERMIT_RE = /(?<![\p{L}\p{N}_-])(?:may|feel\s+free|freely|please|you\s+can|allowed\s+to|go\s+ahead)(?![\p{L}\p{N}_-])/iu;
 const VALUE_FLAGS = new Set([
   '--role', '--repo', '--branch', '--base', '--head', '--phase',
   '--files', '--new-files', '--goal', '--findings-file', '--ledger',
@@ -524,7 +524,7 @@ function normalizeNegationWindow(s) {
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  return /(?:^|[^\p{L}\p{N}_])(?:do\s+not|don't|dont|never|without|must\s+not|cannot|can't|нельзя|не|без|no)(?=$|[^\p{L}\p{N}_])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
+  return /(?<![\p{L}\p{N}_-])(?:do\s+not|don't|dont|never|without|must\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_-])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
 }
 
 function hasUnnegatedMatch(src, re) {
@@ -548,7 +548,7 @@ function hasUnnegatedCommitPush(src) {
 }
 
 function isNewConstraintClause(afterComma) {
-  return /(?:you\s+may|\bmay\b|feel\s+free|please|you\s+can|go\s+ahead|можно|разрешено|допускается|открой(?:те)?|создай(?:те)?|\byou\b)/iu.test(afterComma);
+  return /(?:(?<![\p{L}\p{N}_-])(?:you\s+may|may|feel\s+free|please|you\s+can|go\s+ahead|you)(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_-])(?:можно|разрешено|допускается|открой(?:те)?|создай(?:те)?)(?![\p{L}\p{N}_-]))/iu.test(afterComma);
 }
 
 function isFilenameDot(line, i) {
@@ -589,15 +589,15 @@ function localConstraintClause(line, index) {
 
 function stripFakeProhibitions(clause) {
   return String(clause || '')
-    .replace(/do\s+not\s+forget(?:\s+to)?/gi, ' ')
-    .replace(/do\s+not\s+worry/gi, ' ')
-    .replace(/never\s+mind/gi, ' ')
-    .replace(/read-only/gi, ' ');
+    .replace(/(?<![\p{L}\p{N}_-])do\s+not\s+forget(?:\s+to)?(?![\p{L}\p{N}_-])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}_-])do\s+not\s+worry(?![\p{L}\p{N}_-])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}_-])never\s+mind(?![\p{L}\p{N}_-])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}_-])read-only(?![\p{L}\p{N}_-])/giu, ' ');
 }
 
 function clauseHasNegationToken(clause) {
-  return /(?:do\s+not|don't|dont|never|must\s+not|cannot|can't)/i.test(clause)
-    || /(?:^|[^\p{L}\p{N}_])(?:нельзя|никогда|без|откати)(?=$|[^\p{L}\p{N}_])/iu.test(clause)
+  return /(?<![\p{L}\p{N}_-])(?:do\s+not|don't|dont|never|must\s+not|cannot|can't)(?![\p{L}\p{N}_-])/iu.test(clause)
+    || /(?<![\p{L}\p{N}_-])(?:нельзя|никогда|без|откати)(?![\p{L}\p{N}_-])/iu.test(clause)
     || /(?<![\p{L}\p{N}_])не\s+(?:трогай|трогать|тронь|редактируй|редактировать|правь|править|меняй|менять|изменяй|изменять|коммить|коммитить|пушь|пушить|добавляй|добавлять|запускай|запускать|выполняй|выполнять|используй|использовать|вызывай|вызывать|открывай|открывать|включай|включать|сохраняй|сохранять)(?![\p{L}\p{N}_])/iu.test(clause);
 }
 
@@ -609,11 +609,11 @@ function clauseProhibitsYarnOrInstall(clause) {
 
 function clauseProhibitsPr(clause) {
   const cleaned = stripFakeProhibitions(clause);
-  return /(?:do\s+not|don't|dont|never|must\s+not)\s+(?:open|create|merge)\b/i.test(cleaned)
-    || /\bno\s+(?:a\s+)?pr\b/i.test(cleaned)
-    || /(?:^|[^\p{L}\p{N}_])не\s+(?:открывай(?:те)?|открывать|открой(?:те)?|создавай(?:те)?|создать|создай(?:те)?)(?=$|[^\p{L}\p{N}_])/iu.test(cleaned)
-    || /(?:^|[^\p{L}\p{N}_])(?:без|нельзя)\s+(?:открыть\s+)?(?:PR|pull request)(?=$|[^\p{L}\p{N}_])/iu.test(cleaned)
-    || /(?:^|[^\p{L}\p{N}_])нельзя(?=$|[^\p{L}\p{N}_])/iu.test(cleaned);
+  return /(?<![\p{L}\p{N}_-])(?:do\s+not|don't|dont|never|must\s+not)(?![\p{L}\p{N}_-])\s+(?:open|create|merge)(?![\p{L}\p{N}_-])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_-])no\s+(?:a\s+)?pr(?![\p{L}\p{N}_-])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_-])не\s+(?:открывай(?:те)?|открывать|открой(?:те)?|создавай(?:те)?|создать|создай(?:те)?)(?![\p{L}\p{N}_-])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_-])(?:без|нельзя)\s+(?:открыть\s+)?(?:PR|pull request)(?![\p{L}\p{N}_-])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_-])нельзя(?![\p{L}\p{N}_-])/iu.test(cleaned);
 }
 
 function hasAffirmedRussianPermit(clause) {
@@ -651,7 +651,7 @@ function findConstraintInversions(src) {
     while ((m = yarnRe.exec(line))) {
       const clause = localConstraintClause(line, m.index);
       if (clauseProhibitsYarnOrInstall(clause)) continue;
-      if (PERMIT_RE.test(clause) || /\bedit\b/i.test(clause) || hasAffirmedRussianPermit(clause)) {
+      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_-])edit(?![\p{L}\p{N}_-])/iu.test(clause) || hasAffirmedRussianPermit(clause)) {
         fails.push('permitting inversion near yarn.lock');
         break;
       }
@@ -660,7 +660,7 @@ function findConstraintInversions(src) {
     while ((m = instRe.exec(line))) {
       const clause = localConstraintClause(line, m.index);
       if (clauseProhibitsYarnOrInstall(clause)) continue;
-      if (PERMIT_RE.test(clause) || /\brun\b/i.test(clause) || hasAffirmedRussianPermit(clause)
+      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_-])run(?![\p{L}\p{N}_-])/iu.test(clause) || hasAffirmedRussianPermit(clause)
         || /запуст/i.test(clause)) {
         fails.push('permitting inversion near install-local.js');
         break;
@@ -741,7 +741,7 @@ function lintPrompt(text, opts = {}) {
   );
 
   const body = String(text || '');
-  const hasReadOnly = /read-only/i.test(body);
+  const hasReadOnly = /(?<![\p{L}\p{N}_-])read-only(?![\p{L}\p{N}_-])/iu.test(body);
   const declaredRole = extractDeclaredRole(body);
   let looksReview;
   if (declaredRole === 'fix' || declaredRole === 'merge') {
