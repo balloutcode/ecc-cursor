@@ -660,6 +660,36 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F12 snake_case identifiers and underscore markdown', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Inspect git_push handling in the linter.',
+      'Inspect commit_and_push handling in the linter.',
+      'Inspect my_git_push_helper in the linter.',
+      'Do not git _push_ origin HEAD.',
+      'Do not git __push__ origin HEAD.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+    for (const line of [
+      'Please git _push_ origin HEAD',
+      'Please git __push__ origin HEAD',
+      'Please commit and _push_.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

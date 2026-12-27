@@ -553,9 +553,11 @@ function hasUnnegatedMatch(src, re) {
 function stripMarkdownMarkers(src) {
   // Same markdown set as normalizeNegationWindow; keep newlines so clause
   // prefixes stay line-local. Collapse spaces so match and negation indices
-  // refer to the same cleaned string.
+  // refer to the same cleaned string. Underscores inside identifiers
+  // (git_push) stay; only markdown wrappers (_push_, __push__) become spaces.
   return String(src || '')
-    .replace(/[*_`~]/g, ' ')
+    .replace(/[*`~]/g, ' ')
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, ' ')
     .replace(/[^\S\r\n]+/g, ' ');
 }
 
