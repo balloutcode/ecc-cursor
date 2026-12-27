@@ -19,7 +19,6 @@ function entryPaths(entry) {
   }
   const raw = String(entry || '');
   if (!raw) return [];
-  if (raw.includes(' -> ')) return raw.split(' -> ').filter(Boolean);
   return [raw];
 }
 

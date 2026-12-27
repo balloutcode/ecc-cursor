@@ -114,6 +114,20 @@ t('evaluatePreflight keeps filename ab build dirty (not treated as build/)', () 
   assert.match(statusOf(r, 'git-status').details, /ab build/);
 });
 
+t('evaluatePreflight treats literal filename build -> build as dirty', () => {
+  const r = pre({ dirtyEntries: ['build -> build'] });
+  assert.equal(r.ok, false);
+  assert.equal(statusOf(r, 'git-status').status, 'fail');
+  assert.match(statusOf(r, 'git-status').details, /build -> build/);
+});
+
+t('evaluatePostflight dirty x -> yarn.lock fails git-status without yarn-lock', () => {
+  const r = post({ dirtyEntries: ['x -> yarn.lock'], changedFiles: ['scripts/cursor-plugin/run-guard.js'] });
+  assert.equal(statusOf(r, 'git-status').status, 'fail');
+  assert.match(statusOf(r, 'git-status').details, /x -> yarn\.lock/);
+  assert.equal(statusOf(r, 'yarn-lock').status, 'ok');
+});
+
 t('evaluatePreflight extra worktree fails', () => {
   assert.equal(statusOf(pre({ worktreeCount: 2 }), 'worktrees').status, 'fail');
 });
@@ -292,6 +306,39 @@ t('CLI untracked file named ab build exits 1', () => {
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /git-status \| fail/);
   assert.match(r.stdout, /ab build/);
+});
+
+t('CLI untracked file named build -> build fails preflight git-status', () => {
+  const repo = makeRepo();
+  fs.writeFileSync(path.join(repo, 'build -> build'), 'nope\n');
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /build -> build/);
+});
+
+t('CLI staged file named build -> build fails preflight git-status', () => {
+  const repo = makeRepo();
+  fs.writeFileSync(path.join(repo, 'build -> build'), 'nope\n');
+  git(repo, ['add', '--', 'build -> build']);
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /build -> build/);
+});
+
+t('CLI untracked file named x -> yarn.lock fails git-status without yarn-lock', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(path.join(repo, 'x -> yarn.lock'), 'nope\n');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /x -> yarn\.lock/);
+  assert.match(r.stdout, /yarn-lock \| ok/);
+  assert.doesNotMatch(r.stdout, /yarn-lock \| fail/);
 });
 
 t('CLI missing --tmp-dir and --tmp-dir file exit 2', () => {
