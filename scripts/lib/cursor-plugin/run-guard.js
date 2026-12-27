@@ -2,23 +2,89 @@
 
 /** Pure preflight/postflight evaluators. Callers pass collected facts. */
 
-function pathOf(entry) {
-  const raw = String(entry || '').replace(/\\/g, '/');
-  return raw.includes(' -> ') ? raw.split(' -> ').pop() : raw;
+function isIgnoredBuildPath(filePath) {
+  const p = String(filePath || '');
+  return p === 'build' || p.startsWith('build/');
+}
+
+function entryPaths(entry) {
+  if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+    const paths = [];
+    if (entry.fromPath) paths.push(String(entry.fromPath));
+    if (entry.path) paths.push(String(entry.path));
+    if (Array.isArray(entry.paths)) {
+      for (const p of entry.paths) if (p) paths.push(String(p));
+    }
+    return paths;
+  }
+  const raw = String(entry || '');
+  if (!raw) return [];
+  if (raw.includes(' -> ')) return raw.split(' -> ').filter(Boolean);
+  return [raw];
 }
 
 function dirtyList(entries) {
-  return (Array.isArray(entries) ? entries : []).filter(e => {
-    const p = pathOf(e);
-    return p && p !== 'build' && !p.startsWith('build/');
-  });
+  const dirty = [];
+  for (const entry of (Array.isArray(entries) ? entries : [])) {
+    const paths = entryPaths(entry);
+    if (paths.some(p => p && !isIgnoredBuildPath(p))) {
+      dirty.push(typeof entry === 'string' ? entry : paths.join(' -> '));
+    }
+  }
+  return dirty;
+}
+
+/**
+ * Parse `git status --porcelain -z -uall`.
+ * Record: `XY PATH\0`; rename/copy (`R`/`C` in either XY column): `XY PATH\0 ORIG_PATH\0`.
+ * PATH is the destination; ORIG_PATH is the source. Returns every path of every record.
+ */
+function parsePorcelainZAllPaths(stdout) {
+  const s = String(stdout || '');
+  const paths = [];
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === '\0') {
+      i += 1;
+      continue;
+    }
+    if (i + 3 > s.length) break;
+    const xy = s.slice(i, i + 2);
+    if (s[i + 2] !== ' ') {
+      const next = s.indexOf('\0', i);
+      if (next < 0) break;
+      i = next + 1;
+      continue;
+    }
+    i += 3;
+    const end1 = s.indexOf('\0', i);
+    if (end1 < 0) {
+      const path1 = s.slice(i);
+      if (path1) paths.push(path1);
+      break;
+    }
+    const path1 = s.slice(i, end1);
+    i = end1 + 1;
+    if (path1) paths.push(path1);
+    const twoPaths = xy[0] === 'R' || xy[1] === 'R' || xy[0] === 'C' || xy[1] === 'C';
+    if (twoPaths && i < s.length) {
+      const end2 = s.indexOf('\0', i);
+      if (end2 < 0) {
+        const path2 = s.slice(i);
+        if (path2) paths.push(path2);
+        break;
+      }
+      const path2 = s.slice(i, end2);
+      i = end2 + 1;
+      if (path2) paths.push(path2);
+    }
+  }
+  return paths;
 }
 
 function hasYarnLock(list) {
   return (Array.isArray(list) ? list : []).some(e => {
-    const raw = String(e || '').replace(/\\/g, '/');
-    const parts = raw.includes(' -> ') ? raw.split(' -> ') : [raw];
-    return parts.some(p => /(^|\/)yarn\.lock$/.test(pathOf(p)));
+    return entryPaths(e).some(p => /(^|\/)yarn\.lock$/.test(p));
   });
 }
 
@@ -94,4 +160,11 @@ function formatGuardTable(mode, result) {
   return lines.join('\n');
 }
 
-module.exports = { evaluatePreflight, evaluatePostflight, formatGuardTable, dirtyList };
+module.exports = {
+  evaluatePreflight,
+  evaluatePostflight,
+  formatGuardTable,
+  dirtyList,
+  parsePorcelainZAllPaths,
+  isIgnoredBuildPath,
+};

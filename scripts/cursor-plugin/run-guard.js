@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { evaluatePreflight, evaluatePostflight, formatGuardTable } = require('../lib/cursor-plugin/run-guard');
+const { evaluatePreflight, evaluatePostflight, formatGuardTable, parsePorcelainZAllPaths } = require('../lib/cursor-plugin/run-guard');
 const { loadScope, applyScopeNarrowing, classifyChange } = require('../lib/cursor-plugin/scope');
 const { parseNameStatusZ, splitNul, normalizeGitPath } = require('../lib/cursor-plugin/git-paths');
 
@@ -36,7 +36,7 @@ function git(repo, args, allowFail) {
 }
 
 function parseArgs(argv) {
-  const args = { mode: null, expectHead: null, branch: null, base: null, phase: 'harness', tmpDir: '/tmp', repo: process.cwd(), allowPhaseChange: false };
+  const args = { mode: null, expectHead: null, branch: null, base: null, phase: 'harness', tmpDir: '/tmp', tmpDirProvided: false, repo: process.cwd(), allowPhaseChange: false };
   for (let i = 2; i < argv.length; i += 1) {
     const a = argv[i];
     const eq = a.indexOf('=');
@@ -53,7 +53,10 @@ function parseArgs(argv) {
     else if (flag === '--branch') args.branch = val();
     else if (flag === '--base') args.base = val();
     else if (flag === '--phase') args.phase = val();
-    else if (flag === '--tmp-dir') args.tmpDir = val();
+    else if (flag === '--tmp-dir') {
+      args.tmpDir = val();
+      args.tmpDirProvided = true;
+    }
     else if (flag === '--repo') args.repo = val();
     else if (flag === '--allow-phase-change') {
       if (inline != null) usage(`Flag ${flag} does not take a value`);
@@ -64,20 +67,14 @@ function parseArgs(argv) {
 }
 
 function porcelainPaths(repo) {
-  const paths = [];
-  for (const line of String(git(repo, ['status', '--porcelain', '-uall']) || '').split(/\r?\n/)) {
-    if (!line) continue;
-    let rest = line.slice(3).replace(/^"+|"+$/g, '').replace(/\\/g, '/');
-    if (rest.includes(' -> ')) {
-      for (const part of rest.split(' -> ')) {
-        const p = part.replace(/^"+|"+$/g, '');
-        if (p) paths.push(p);
-      }
-    } else if (rest) {
-      paths.push(rest);
-    }
-  }
-  return paths;
+  return parsePorcelainZAllPaths(git(repo, ['status', '--porcelain', '-z', '-uall']) || '');
+}
+
+function assertTmpDir(tmpDir) {
+  let st;
+  try { st = fs.statSync(tmpDir); }
+  catch (_) { usage(`--tmp-dir is not a directory: ${tmpDir}`); }
+  if (!st.isDirectory()) usage(`--tmp-dir is not a directory: ${tmpDir}`);
 }
 
 function collectChanges(repo, base) {
@@ -169,12 +166,7 @@ function main() {
   const repo = path.resolve(args.repo);
   if (!fs.existsSync(repo) || !fs.statSync(repo).isDirectory()) usage(`--repo does not exist: ${args.repo}`);
   if (args.mode === 'postflight' && !args.base) usage('Missing required --base <ref> for postflight');
-  if (args.mode === 'postflight') {
-    let st;
-    try { st = fs.statSync(args.tmpDir); }
-    catch (_) { usage(`--tmp-dir is not a directory: ${args.tmpDir}`); }
-    if (!st.isDirectory()) usage(`--tmp-dir is not a directory: ${args.tmpDir}`);
-  }
+  if (args.tmpDirProvided || args.mode === 'postflight') assertTmpDir(args.tmpDir);
 
   let head, abbrev, dirty, wt;
   try {

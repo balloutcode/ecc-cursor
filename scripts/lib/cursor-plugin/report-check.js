@@ -62,20 +62,25 @@ function extractReportClaims(markdown) {
   }
 
   const ledger = {};
-  const entries = text.match(/\bentries=(\d+)/);
-  const reviews = text.match(/\breviews=(\d+)/);
-  const clean = text.match(/\bclean=(\d+)/);
-  if (entries) ledger.entries = +entries[1];
-  if (reviews) ledger.reviews = +reviews[1];
-  if (clean) ledger.clean = +clean[1];
+  const entriesHits = [...text.matchAll(/\bentries=(\d+)/g)].map(m => +m[1]);
+  const reviewsHits = [...text.matchAll(/\breviews=(\d+)/g)].map(m => +m[1]);
+  const cleanHits = [...text.matchAll(/\bclean=(\d+)/g)].map(m => +m[1]);
+  if (entriesHits.length) ledger.entries = entriesHits[0];
+  if (reviewsHits.length) ledger.reviews = reviewsHits[0];
+  if (cleanHits.length) ledger.clean = cleanHits[0];
 
   const diffMatches = [...text.matchAll(/\b(\d+)\s+files? changed\b/gi)];
+  const diffStatFilesAll = diffMatches.map(m => +m[1]);
 
   return {
     shas,
     verifySummaries,
     ledger: Object.keys(ledger).length ? ledger : null,
-    diffStatFiles: diffMatches.length ? +diffMatches[diffMatches.length - 1][1] : null,
+    ledgerHits: (entriesHits.length || reviewsHits.length || cleanHits.length)
+      ? { entries: entriesHits, reviews: reviewsHits, clean: cleanHits }
+      : null,
+    diffStatFiles: diffStatFilesAll.length ? diffStatFilesAll[diffStatFilesAll.length - 1] : null,
+    diffStatFilesAll,
     claimsCleanStatus: claimsCleanFromText(text),
   };
 }
@@ -125,20 +130,31 @@ function verifyReportClaims(claims, actual, options = {}) {
     }
   }
 
-  if (c.ledger) {
+  if (c.ledger || c.ledgerHits) {
     checkedCount += 1;
     const got = a.ledger || {};
+    const hits = c.ledgerHits || {};
     for (const key of ['entries', 'reviews', 'clean']) {
-      if (c.ledger[key] != null && Number(c.ledger[key]) !== Number(got[key])) {
-        miss(`ledger.${key}`, c.ledger[key], got[key]);
+      const claimed = Array.isArray(hits[key]) && hits[key].length
+        ? hits[key]
+        : (c.ledger && c.ledger[key] != null ? [c.ledger[key]] : []);
+      for (const value of claimed) {
+        if (Number(value) !== Number(got[key])) {
+          miss(`ledger.${key}`, value, got[key]);
+        }
       }
     }
   }
 
-  if (c.diffStatFiles != null) {
+  const diffClaims = Array.isArray(c.diffStatFilesAll) && c.diffStatFilesAll.length
+    ? c.diffStatFilesAll
+    : (c.diffStatFiles != null ? [c.diffStatFiles] : []);
+  if (diffClaims.length) {
     checkedCount += 1;
-    if (Number(c.diffStatFiles) !== Number(a.changedFilesCount)) {
-      miss('diffStatFiles', c.diffStatFiles, a.changedFilesCount);
+    for (const claimed of diffClaims) {
+      if (Number(claimed) !== Number(a.changedFilesCount)) {
+        miss('diffStatFiles', claimed, a.changedFilesCount);
+      }
     }
   }
 

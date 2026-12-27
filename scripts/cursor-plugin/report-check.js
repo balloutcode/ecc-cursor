@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { extractReportClaims, verifyReportClaims, formatReportCheck } = require('../lib/cursor-plugin/report-check');
+const { parsePorcelainZAllPaths, isIgnoredBuildPath } = require('../lib/cursor-plugin/run-guard');
 const { loadLedger, validateLedger, summarize, defaultLedgerPath } = require('../lib/cursor-plugin/review-ledger');
 
 function usage(msg) { console.error(msg); process.exit(2); }
@@ -56,12 +57,8 @@ function parseArgs(argv) {
 }
 
 function porcelainClean(repo) {
-  return String(git(repo, ['status', '--porcelain', '-uall']) || '').split(/\r?\n/).filter(Boolean).every(line => {
-    let rest = line.slice(3);
-    if (rest.includes(' -> ')) rest = rest.split(' -> ').pop();
-    rest = rest.replace(/^"+|"+$/g, '').replace(/\\/g, '/');
-    return rest === 'build' || rest.startsWith('build/');
-  });
+  const paths = parsePorcelainZAllPaths(String(git(repo, ['status', '--porcelain', '-z', '-uall']) || ''));
+  return paths.every(p => isIgnoredBuildPath(p));
 }
 
 function main() {

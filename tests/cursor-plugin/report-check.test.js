@@ -125,6 +125,24 @@ t('verifyReportClaims accepts a matching report', () => {
   assert.ok(r.checkedCount > 0);
 });
 
+t('verifyReportClaims fails when a later reviews= claim disagrees', () => {
+  const md = `${sampleReport()}\nreviews=9\n`;
+  const claims = extractReportClaims(md);
+  assert.deepEqual(claims.ledgerHits.reviews, [2, 9]);
+  const r = verifyReportClaims(claims, actualOk());
+  assert.equal(r.ok, false);
+  assert.ok(r.mismatches.some(m => m.field === 'ledger.reviews' && Number(m.claimed) === 9));
+});
+
+t('verifyReportClaims fails when an earlier files-changed claim disagrees', () => {
+  const md = `7 files changed\n${sampleReport({ files: 1 })}`;
+  const claims = extractReportClaims(md);
+  assert.deepEqual(claims.diffStatFilesAll, [7, 1]);
+  const r = verifyReportClaims(claims, { ...actualOk(), changedFilesCount: 1 });
+  assert.equal(r.ok, false);
+  assert.ok(r.mismatches.some(m => m.field === 'diffStatFiles' && Number(m.claimed) === 7));
+});
+
 t('verifyReportClaims flags fake SHA, ledger mismatch, failed tests, false clean', () => {
   const fake = verifyReportClaims(extractReportClaims(sampleReport({ sha: FAKE })), actualOk());
   assert.equal(fake.ok, false);
@@ -292,6 +310,18 @@ t('CLI --allow-empty=false exits 2', () => {
   const { dir, base, head } = makeRepo();
   const r = runCli(dir, ['--report', '-', '--base', base, '--allow-empty=false'], honestReport(head));
   assert.equal(r.status, 2, r.stdout + r.stderr);
+});
+
+t('CLI rename README.md into build/ with clean claim exits 1', () => {
+  const { dir, base, head } = makeRepo();
+  fs.mkdirSync(path.join(dir, 'build'));
+  git(dir, ['mv', 'README.md', 'build/README.md']);
+  const z = git(dir, ['status', '--porcelain', '-z', '-uall']);
+  assert.match(z, /R {2}build\/README\.md\0README\.md\0/);
+  const r = runCli(dir, ['--report', '-', '--base', base], honestReport(head));
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /REPORT-CHECK: FAIL/);
+  assert.match(r.stdout, /git-status/);
 });
 
 after(() => {

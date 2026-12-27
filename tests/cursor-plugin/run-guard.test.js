@@ -10,6 +10,8 @@ const {
   evaluatePreflight,
   evaluatePostflight,
   formatGuardTable,
+  parsePorcelainZAllPaths,
+  dirtyList,
 } = require('../../scripts/lib/cursor-plugin/run-guard');
 
 const CLI = path.resolve(__dirname, '..', '..', 'scripts', 'cursor-plugin', 'run-guard.js');
@@ -277,7 +279,7 @@ t('CLI rename yarn.lock into docs exits 1', () => {
   const r = runCli(repo, ['--mode', 'postflight', '--base', base, '--branch', 'feat', '--tmp-dir', tmp]);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /GUARD: FAIL/);
-  assert.match(r.stdout, /yarn-lock|scope/);
+  assert.match(r.stdout, /yarn-lock \| fail/);
 });
 
 t('CLI untracked file named ab build exits 1', () => {
@@ -303,6 +305,50 @@ t('CLI missing --tmp-dir and --tmp-dir file exit 2', () => {
   const asFile = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', filePath]);
   assert.equal(asFile.status, 2, asFile.stdout + asFile.stderr);
   assert.match(asFile.stderr, /tmp-dir/i);
+});
+
+t('CLI preflight --tmp-dir missing or regular file exits 2', () => {
+  const repo = makeRepo();
+  const missing = runCli(repo, ['--mode', 'preflight', '--branch', 'feat', '--tmp-dir', path.join(repo, 'no-such-tmp')]);
+  assert.equal(missing.status, 2, missing.stdout + missing.stderr);
+  assert.match(missing.stderr, /tmp-dir/i);
+  const filePath = path.join(repo, 'not-a-dir-pre');
+  fs.writeFileSync(filePath, 'x\n');
+  const asFile = runCli(repo, ['--mode', 'preflight', '--branch', 'feat', '--tmp-dir', filePath]);
+  assert.equal(asFile.status, 2, asFile.stdout + asFile.stderr);
+  assert.match(asFile.stderr, /tmp-dir/i);
+});
+
+t('CLI quote filename is not C-quoted and fails git-status', () => {
+  const repo = makeRepo();
+  const name = 'quote"file.txt';
+  fs.writeFileSync(path.join(repo, name), 'nope\n');
+  const z = git(repo, ['-c', 'core.quotePath=false', 'status', '--porcelain', '-z', '-uall']);
+  assert.ok(z.includes(`${name}\0`) || z.includes(name), z);
+  assert.equal(z.includes('quote/"file.txt'), false, z);
+  const parsed = parsePorcelainZAllPaths(z);
+  assert.ok(parsed.includes(name), parsed.join('|'));
+  assert.equal(parsed.some(p => p.includes('quote/"file.txt')), false);
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /quote"file\.txt/);
+  assert.doesNotMatch(r.stdout, /quote\/"file\.txt/);
+});
+
+t('parsePorcelainZAllPaths keeps both rename ends from real git -z', () => {
+  const repo = makeRepo();
+  fs.mkdirSync(path.join(repo, 'build'));
+  git(repo, ['mv', 'README.md', 'build/README.md']);
+  const z = git(repo, ['status', '--porcelain', '-z', '-uall']);
+  assert.match(z, /^R {2}build\/README\.md\0README\.md\0/);
+  const parsed = parsePorcelainZAllPaths(z);
+  assert.deepEqual(parsed, ['build/README.md', 'README.md']);
+  assert.equal(dirtyList(parsed).length > 0, true);
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /git-status \| fail/);
+  assert.match(r.stdout, /README\.md/);
 });
 
 t('CLI --phase ../scope exits 2', () => {
