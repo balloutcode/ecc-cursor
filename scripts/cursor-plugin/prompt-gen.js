@@ -36,7 +36,7 @@ Generate:
   --branch <name>         Branch (default: current; detached HEAD requires --branch)
   --base <ref>            Base commit/branch (default: origin/main or main)
   --head <ref>            Head commit (default: HEAD)
-  --phase <name>          Phase id (default: phases/current.json phase, else harness)
+  --phase <name>          Phase id (default: phases/current.json phase, else harness; empty → exit 2)
   --files <p1,p2>         Existing files for @ refs (repeatable; default: git diff)
   --new-files <p1,p2>     Paths not yet on disk (always plain, never @)
   --goal <text>           Short run goal
@@ -94,6 +94,9 @@ function main() {
     if (args.help) {
       usage();
       process.exit(0);
+    }
+    if (args.phaseSet && !String(args.phase || '').trim()) {
+      throw new CliError(`invalid --phase: ${args.phase}`);
     }
     if (args.check != null) {
       runCheck(args);

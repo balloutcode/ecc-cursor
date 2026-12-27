@@ -83,6 +83,9 @@ function parseArgs(argv) {
   }
   args.top = topNum;
   args.repo = path.resolve(args.repo);
+  if (args.phase !== null && !String(args.phase).trim()) {
+    fail(`invalid --phase: ${args.phase}`);
+  }
   return args;
 }
 
@@ -93,7 +96,7 @@ Read-only analytics over review-ledger.json.
 
   --ledger <path>   Ledger file (default: <repo>/cursor-plugin/maps/review-ledger.json)
   --repo <path>     Repo root (default: cwd)
-  --phase <name>    Filter to one phase (unknown phase → empty zero report)
+  --phase <name>    Filter to one phase (unknown phase → empty zero report; empty → exit 2)
   --format md|json  Output format (default: md)
   --top <N>         Hotspot limit, integer >= 1 (default: 10)
   --fail-on-open    Exit 1 if any selected entry has status !== closed

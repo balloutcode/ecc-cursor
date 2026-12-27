@@ -3,8 +3,9 @@
 /**
  * Deterministic cloud-agent prompt generator and linter for the cursor-plugin harness.
  *
- * formatRef(repoRoot, p): if p exists inside repoRoot and is not a glob, return `@p`;
- * otherwise return the plain path. `--new-files` always emit a plain path.
+ * formatRef(repoRoot, p): if p exists inside repoRoot and is not a glob, return `@p`
+ * (or a delimited `@` form when p contains spaces or quotes); otherwise return the
+ * plain path. `--new-files` always emit a plain path.
  * `--check` fails any `@<missing>` or `@<glob>`.
  */
 
@@ -29,6 +30,15 @@ const CONVENTION_FILES = [
 const KNOWN_ROOT_FILES = new Set([
   'package.json', 'yarn.lock', 'AGENTS.md', 'CLAUDE.md', 'README.md',
 ]);
+const KNOWN_REPO_DIRS = new Set([
+  'scripts', 'docs', 'tests', 'cursor-plugin', 'rules', 'skills',
+  'agents', 'commands', 'hooks',
+]);
+const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
+const AT_PREFIX_RE = /[\s"'`\[(\-]/;
+const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
+const PROHIBIT_RE = /(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|\bno\s+pr\b|read-only|не\s+\S+|откати|\bбез\b)/i;
+const PERMIT_RE = /(?:\bmay\b|feel\s+free|freely|\bplease\b|\byou\s+can\b|allowed\s+to|go\s+ahead)/i;
 const VALUE_FLAGS = new Set([
   '--role', '--repo', '--branch', '--base', '--head', '--phase',
   '--files', '--new-files', '--goal', '--findings-file', '--ledger',
@@ -73,15 +83,26 @@ function existingInside(repoRoot, relPath) {
   }
 }
 
+function needsDelimitedAtRef(rel) {
+  return /[\s"'`]/.test(String(rel || ''));
+}
+
+function formatAtToken(rel) {
+  if (!needsDelimitedAtRef(rel)) return `@${rel}`;
+  if (!String(rel).includes('`')) return `\`@${rel}\``;
+  return `- @${rel}`;
+}
+
 /**
- * If the path exists inside repoRoot and is not a glob mask, return `@path`.
+ * If the path exists inside repoRoot and is not a glob mask, return `@path`
+ * (delimited when the path has spaces or quotes so extractAtPaths can round-trip).
  * Otherwise return the plain path (generation never emits `@` for missing/glob).
  */
 function formatRef(repoRoot, p) {
   const rel = toPosix(p).replace(/^\.\//, '').trim();
   if (!rel) return '';
   if (isGlob(rel)) return rel;
-  if (existingInside(repoRoot, rel)) return `@${rel}`;
+  if (existingInside(repoRoot, rel)) return formatAtToken(rel);
   return rel;
 }
 
@@ -274,7 +295,9 @@ function generatePrompt(opts) {
   const refs = [];
   for (const conv of CONVENTION_FILES) {
     const formatted = formatRef(repoRoot, conv);
-    if (formatted.startsWith('@')) refs.push(formatted);
+    if (formatted.startsWith('@') || formatted.startsWith('`@') || formatted.startsWith('- @')) {
+      refs.push(formatted);
+    }
   }
   for (const f of files || []) {
     const formatted = formatRef(repoRoot, f);
@@ -324,24 +347,85 @@ function generatePrompt(opts) {
   return `${lines.join('\n')}\n`;
 }
 
-function looksLikeRepoPath(p) {
+function isBareScopedNpmPackage(p, repoRoot) {
+  const s = String(p || '');
+  if (!s || s.startsWith('../') || s.startsWith('./') || s.startsWith('.cursor/')) return false;
+  if (s.split('/').length !== 2) return false;
+  if (KNOWN_FILE_EXT_RE.test(s) || /\.[A-Za-z0-9]+$/.test(s)) return false;
+  if (isGlob(s)) return false;
+  const first = s.split('/')[0];
+  if (KNOWN_REPO_DIRS.has(first)) return false;
+  if (repoRoot && existingInside(repoRoot, s)) return false;
+  return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(s);
+}
+
+function looksLikeRepoPath(p, repoRoot) {
   const s = String(p || '');
   if (!s || s.includes('://')) return false;
+  if (isBareScopedNpmPackage(s, repoRoot)) return false;
   if (s.includes('/')) return true;
   if (KNOWN_ROOT_FILES.has(s)) return true;
   return /\.[A-Za-z0-9]+$/.test(s) && !s.includes('@');
 }
 
-function extractAtPaths(text) {
+function isAtPrefix(src, index) {
+  if (index <= 0) return true;
+  return AT_PREFIX_RE.test(src[index - 1]);
+}
+
+function lineBounds(src, index) {
+  const start = src.lastIndexOf('\n', index - 1) + 1;
+  const nl = src.indexOf('\n', index);
+  return { start, end: nl === -1 ? src.length : nl };
+}
+
+function readQuotedAtPath(src, start, quote) {
+  const end = src.indexOf(quote, start);
+  if (end === -1) return '';
+  return src.slice(start, end);
+}
+
+function readBulletAtPath(src, atIndex) {
+  const { start, end } = lineBounds(src, atIndex);
+  const before = src.slice(start, atIndex);
+  if (!/^\s*[-*]\s+$/.test(before)) return null;
+  return src.slice(atIndex + 1, end).trim();
+}
+
+function readUnquotedAtPath(src, start) {
+  const rest = src.slice(start);
+  const nl = rest.search(/\n/);
+  const line = nl === -1 ? rest : rest.slice(0, nl);
+  const spaced = line.match(
+    /^([^\n@]*?\s[^\n@]*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?])/i
+  );
+  if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
+  let i = 0;
+  while (i < rest.length && rest[i] !== '\n' && !AT_UNQUOTED_STOP_RE.test(rest[i])) i += 1;
+  return rest.slice(0, i).replace(/[.,;:!?]+$/g, '');
+}
+
+function readAtPath(src, atIndex) {
+  const prev = atIndex > 0 ? src[atIndex - 1] : '';
+  const start = atIndex + 1;
+  if (prev === '`' || prev === '"' || prev === "'") {
+    const quoted = readQuotedAtPath(src, start, prev);
+    if (quoted) return quoted;
+  }
+  const bullet = readBulletAtPath(src, atIndex);
+  if (bullet) return bullet;
+  return readUnquotedAtPath(src, start);
+}
+
+function extractAtPaths(text, repoRoot) {
   const src = String(text || '');
-  const re = /(^|[\s(`\-])@([^\s)`'"]+)/gm;
   const out = [];
-  let m;
-  while ((m = re.exec(src))) {
-    let p = m[2].replace(/[.,;:!?]+$/g, '');
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] !== '@' || !isAtPrefix(src, i)) continue;
+    let p = String(readAtPath(src, i) || '').trim();
     if (!p) continue;
     if (p.includes('@')) continue;
-    if (!looksLikeRepoPath(p) && !isGlob(p)) continue;
+    if (!looksLikeRepoPath(p, repoRoot) && !isGlob(p)) continue;
     out.push(p);
   }
   return out;
@@ -367,12 +451,73 @@ function extractCounters(text) {
   return out;
 }
 
+function lineAt(src, index) {
+  const { start, end } = lineBounds(src, index);
+  return src.slice(start, end);
+}
+
+function hasProhibitedMention(src, re) {
+  re.lastIndex = 0;
+  let m;
+  while ((m = re.exec(src))) {
+    const line = lineAt(src, m.index);
+    if (PROHIBIT_RE.test(line)) return true;
+  }
+  return false;
+}
+
+function hasProhibitedPrBan(src) {
+  const re = /\b(?:PR|pull request)\b/gi;
+  let m;
+  while ((m = re.exec(src))) {
+    const line = lineAt(src, m.index);
+    if (PROHIBIT_RE.test(line) || /\bno\s+PR\b/i.test(line) || /не\s+открывай\s+PR/i.test(line)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findConstraintInversions(src) {
+  const fails = [];
+  const lines = String(src || '').split('\n');
+  for (const line of lines) {
+    const prohibited = PROHIBIT_RE.test(line);
+    if (/yarn\.lock/.test(line) && !prohibited && (PERMIT_RE.test(line) || /\bedit\b/i.test(line))) {
+      fails.push('permitting inversion near yarn.lock');
+    }
+    if (/install-local\.js/.test(line) && !prohibited
+      && (PERMIT_RE.test(line) || /\brun\b/i.test(line))) {
+      fails.push('permitting inversion near install-local.js');
+    }
+    if (/\b(?:open|create)\s+a\s+PR\b/i.test(line) && !prohibited) {
+      fails.push('permitting inversion: open/create a PR');
+    }
+  }
+  return fails;
+}
+
+function isNegatedBefore(src, index) {
+  const before = src.slice(Math.max(0, index - 48), index);
+  return /(?:do\s+not|don't|dont|never|\bno\b|without|не(?:\s+\S+){0,4}|без)\s*$/i.test(before)
+    || /(?:do\s+not|don't|dont|never|\bno\b|without|не|без)\b[\s\S]{0,32}$/i.test(before);
+}
+
+function hasUnnegatedGitWrite(src) {
+  const re = /\bgit\s+(?:commit|push)\b/gi;
+  let m;
+  while ((m = re.exec(src))) {
+    if (!isNegatedBefore(src, m.index)) return true;
+  }
+  return false;
+}
+
 function lintPrompt(text, opts = {}) {
   const repoRoot = path.resolve(opts.repoRoot || process.cwd());
   const checks = [];
   const add = (id, ok, details) => checks.push({ id, ok, details });
 
-  const atPaths = extractAtPaths(text);
+  const atPaths = extractAtPaths(text, repoRoot);
   const atFails = [];
   for (const p of atPaths) {
     if (isGlob(p)) {
@@ -408,20 +553,21 @@ function lintPrompt(text, opts = {}) {
   );
 
   const body = String(text || '');
-  const hasYarn = /yarn\.lock/.test(body);
-  const hasInstall = /install-local\.js/.test(body);
-  const hasPrBan = /\bPR\b/.test(body) || /pull request/i.test(body);
   const hasReadOnly = /read-only/i.test(body);
   const looksReview = hasReadOnly || /\brole:\s*(review|final)\b/i.test(body)
     || /# Prompt: cursor-plugin (review|final)\b/i.test(body);
   const hardFails = [];
-  if (!hasYarn) hardFails.push('missing yarn.lock constraint');
-  if (!hasInstall) hardFails.push('missing install-local.js constraint');
+  if (!hasProhibitedMention(body, /yarn\.lock/g)) hardFails.push('missing yarn.lock constraint');
+  if (!hasProhibitedMention(body, /install-local\.js/g)) {
+    hardFails.push('missing install-local.js constraint');
+  }
+  const hasPrBan = hasProhibitedPrBan(body);
   if (looksReview) {
     if (!hasReadOnly && !hasPrBan) hardFails.push('review/final prompt missing read-only or PR ban');
   } else if (!hasPrBan) {
     hardFails.push('missing PR ban');
   }
+  hardFails.push(...findConstraintInversions(body));
   add(
     'hard-constraints',
     hardFails.length === 0,
@@ -459,7 +605,8 @@ function lintPrompt(text, opts = {}) {
 
   const commitPush = /commit and push/i.test(body)
     || /commit\s*\+\s*push/i.test(body)
-    || /закоммить и запушь/i.test(body);
+    || /закоммить и запушь/i.test(body)
+    || hasUnnegatedGitWrite(body);
   const roleFails = [];
   if (looksReview && commitPush) {
     roleFails.push('read-only/review/final prompt also instructs commit and push');
@@ -494,6 +641,7 @@ function parsePromptGenArgs(argv) {
     base: null,
     head: 'HEAD',
     phase: null,
+    phaseSet: false,
     files: [],
     filesSet: false,
     newFiles: [],
@@ -545,7 +693,10 @@ function parsePromptGenArgs(argv) {
     else if (flag === '--branch') args.branch = value;
     else if (flag === '--base') args.base = value;
     else if (flag === '--head') args.head = value;
-    else if (flag === '--phase') args.phase = value;
+    else if (flag === '--phase') {
+      args.phase = value;
+      args.phaseSet = true;
+    }
     else if (flag === '--files') {
       args.filesSet = true;
       args.files.push(...splitList(value));
@@ -573,6 +724,9 @@ function parsePromptGenArgs(argv) {
     throw new CliError(`invalid --role: ${args.role}`);
   }
   if (args.check === '') throw new CliError('missing value for --check');
+  if (args.phaseSet && !String(args.phase || '').trim()) {
+    throw new CliError(`invalid --phase: ${args.phase}`);
+  }
   return args;
 }
 
@@ -596,7 +750,12 @@ function resolveGenerateContext(args) {
   if (!baseSha) throw new CliError(`cannot resolve --base ${baseRef} to a commit`);
   const headSha = resolveCommit(repoRoot, args.head || 'HEAD');
   if (!headSha) throw new CliError(`cannot resolve --head ${args.head || 'HEAD'} to a commit`);
-  const phase = args.phase || readPhaseDefault(repoRoot);
+  if (args.phaseSet && !String(args.phase || '').trim()) {
+    throw new CliError(`invalid --phase: ${args.phase}`);
+  }
+  const phase = (args.phaseSet || (args.phase != null && String(args.phase).trim()))
+    ? args.phase
+    : readPhaseDefault(repoRoot);
   assertPhase(repoRoot, phase);
 
   let files;

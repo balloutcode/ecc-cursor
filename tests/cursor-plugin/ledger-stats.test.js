@@ -236,6 +236,11 @@ function runTests() {
       assert.strictEqual(topAbc.status, 2);
       const unk = runCli(['--nope']);
       assert.strictEqual(unk.status, 2);
+      const emptyPhase = runCli(['--phase', '']);
+      assert.strictEqual(emptyPhase.status, 2, emptyPhase.stderr || emptyPhase.stdout);
+      assert.ok(!String(emptyPhase.stderr).includes('    at '), emptyPhase.stderr);
+      const emptyPhaseEq = runCli(['--phase=']);
+      assert.strictEqual(emptyPhaseEq.status, 2, emptyPhaseEq.stderr || emptyPhaseEq.stdout);
     });
   });
 

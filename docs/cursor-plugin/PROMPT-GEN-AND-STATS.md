@@ -22,7 +22,7 @@ node scripts/cursor-plugin/prompt-gen.js --role review --phase harness | node sc
 | `--branch <name>` | Branch (default: current; detached HEAD needs `--branch`) |
 | `--base <ref>` | Base (default: `origin/main` or `main`), resolved to a 40-char SHA |
 | `--head <ref>` | Head (default: `HEAD`), resolved to a 40-char SHA |
-| `--phase <name>` | `cursor-plugin/maps/phases/<name>.json`; default from `current.json`, else `harness` |
+| `--phase <name>` | `cursor-plugin/maps/phases/<name>.json`; default from `current.json`, else `harness`. Explicit `--phase ''` is invalid (exit 2) |
 | `--files <p1,p2>` | Existing files for `@` refs (repeatable). Default: `git diff --name-only -z <base>..<head>` files that exist on disk |
 | `--new-files <p1,p2>` | Paths not yet on disk; always emitted **without** `@` |
 | `--goal <text>` | Optional goal section |
@@ -30,7 +30,11 @@ node scripts/cursor-plugin/prompt-gen.js --role review --phase harness | node sc
 | `--ledger <path>` | Ledger path (explicit missing/invalid → exit 2) |
 | `--out <path>` | Write prompt to a file |
 
-`formatRef(repoRoot, p)` prefixes `@` only when `p` exists inside the repo and is not a glob (`* ? [`). Missing or glob paths stay plain. `--check` still fails any `@<missing>` or `@<glob>`.
+`formatRef(repoRoot, p)` prefixes `@` only when `p` exists inside the repo and is not a glob (`* ? [`). If `p` contains spaces or quotes, the generator emits a delimited form that `--check` reads whole: `` `@<path>` ``, or `- @<path>` when the path itself contains a backtick. Missing or glob paths stay plain. `--check` still fails any `@<missing>` or `@<glob>`.
+
+`extractAtPaths` treats `@` as a repo ref when it follows start-of-line, whitespace, `"`, `'`, `[`, `(`, `` ` ``, or `-`. Quoted and backticked spans are read through the closing delimiter. A markdown bullet `- @...` is read to the end of the line. An unquoted name with a space is kept when it ends in a known file extension (`.js`, `.md`, `.json`, `.txt`, and the same family). Emails (`user@example.com`) and URL userinfo (`https://user@host/path`) are ignored.
+
+A bare scoped npm package (`@scope/pkg`, `@types/node`: exactly one `/`, no file extension, not `../` / `./` / `.cursor/`, not a known repo directory such as `scripts/`, `docs/`, `tests/`, `cursor-plugin/`, `rules/`, `skills/`, `agents/`, `commands/`, `hooks/`, and not present on disk) is **not** a repo path. `@missing/file.js` (has an extension), `@scripts/nonexistent` (known repo directory), `@../outside`, and `@scripts/cursor-plugin/*.js` (glob) **are** repo paths and fail `at-paths-exist`.
 
 Generated prompts include 40-char `HEAD=` / `base=` SHAs, the start command `git fetch origin && git checkout -B <branch> <head>`, existing `@` refs (including `@docs/cursor-plugin/AGENT-RULES.md` and `@.cursor/environment.json` when those files exist), ledger counters, hard constraints, and `node scripts/cursor-plugin/verify.js --phase <phase>`.
 
@@ -40,11 +44,11 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 
 | Check | Fails when |
 | --- | --- |
-| `at-paths-exist` | `@path` is a glob, missing, or escapes the repo. Emails such as `dev@example.com` are ignored |
+| `at-paths-exist` | `@path` is a glob, missing, or escapes the repo. Emails such as `dev@example.com` and bare scoped npm packages such as `@scope/pkg` are ignored |
 | `sha-format` | `HEAD=` / `base=` / `main=` / `starting_ref` is not a 40-char hex commit in `--repo` |
-| `hard-constraints` | Prompt omits `yarn.lock`, `install-local.js`, and a PR ban or `read-only` |
+| `hard-constraints` | `yarn.lock` / `install-local.js` / PR-or-`read-only` lack a nearby prohibition (`do not`, `don't`, `never`, `не трогай`, `откати`, `no PR`, …), or the prompt contains a permitting inversion (`You MAY edit yarn.lock freely.`, `Feel free to run install-local.js.`, `Please open a PR when done.`) |
 | `ledger-counters` | Any `entries=` / `reviews=` / `clean=` disagrees with the ledger |
-| `role-consistency` | A read-only / review / final prompt also says to commit and push |
+| `role-consistency` | A read-only / review / final prompt also says to commit and push, or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`) |
 
 ### Exit codes (`prompt-gen`)
 
@@ -69,14 +73,14 @@ node scripts/cursor-plugin/ledger-stats.js --format json --phase harness --top 5
 | --- | --- |
 | `--ledger <path>` | Ledger file (default: `<repo>/cursor-plugin/maps/review-ledger.json`) |
 | `--repo <path>` | Repo root (default: cwd) |
-| `--phase <name>` | Filter; unknown phase → empty zero report |
+| `--phase <name>` | Filter; unknown phase → empty zero report. Explicit `--phase ''` is invalid (exit 2) |
 | `--format md\|json` | Default `md` |
 | `--top <N>` | Hotspot limit, integer ≥ 1 (default 10) |
 | `--fail-on-open` | Exit 1 if any selected entry has `status !== closed` |
 
 `computeLedgerStats` reports totals (`entries`, `closed`, `open`, `reviews`, `clean`, `notClean`, `cleanRate`, findings-per-review average/max/list), per-phase and per-class breakdowns, recurring classes/areas, and a short convergence tail.
 
-`findingsPerReview` has one value per review in `reviews[]` order (`0` for a clean verdict). Area hotspots are taken from optional `file` / `files` / `area` / `target` / `summary` fields and from path-like or identifier tokens in `text`. Sort is count descending, then name ascending.
+`findingsPerReview` has one value per review in `reviews[]` order (`0` for a clean verdict). A valid `review-ledger.json` entry has only the schema fields (`id`, `branch`, `phase`, `stage`, `round`, `reviewer`, `class`, `severity`, `status`, `closedBy`, `text`); `review-ledger.js` rejects extra keys such as `file`, `files`, `area`, `target`, or `summary` with exit 2. Area hotspots are therefore mined from each entry’s `text`: path-like tokens (for example `scripts/lib/cursor-plugin/rules.js`) and identifier-like tokens (CamelCase or `snake_case`, length ≥ 6, minus a small stop-list). Sort is count descending, then name ascending.
 
 ### Exit codes (`ledger-stats`)
 
@@ -84,4 +88,4 @@ node scripts/cursor-plugin/ledger-stats.js --format json --phase harness --top 5
 | --- | --- |
 | 0 | Report printed |
 | 1 | `--fail-on-open` and at least one selected entry is not `closed` |
-| 2 | Missing/invalid ledger, bad `--format` / `--top`, unknown flag |
+| 2 | Missing/invalid ledger, bad `--format` / `--top` / empty `--phase`, unknown flag |

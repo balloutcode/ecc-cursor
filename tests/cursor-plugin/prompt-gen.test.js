@@ -124,6 +124,28 @@ function runTests() {
   check('extractAtPaths ignores emails and keeps repo paths', () => {
     const paths = extractAtPaths('mail dev@example.com and @docs/cursor-plugin/AGENT-RULES.md\n');
     assert.deepStrictEqual(paths, ['docs/cursor-plugin/AGENT-RULES.md']);
+    const url = extractAtPaths('see https://user@host/path and @README.md\n', REPO_ROOT);
+    assert.deepStrictEqual(url, ['README.md']);
+  });
+
+  check('extractAtPaths reads quoted, bracketed, and spaced @ paths', () => {
+    assert.deepStrictEqual(extractAtPaths('"@missing/file.js"'), ['missing/file.js']);
+    assert.deepStrictEqual(extractAtPaths("'@missing/file.js'"), ['missing/file.js']);
+    assert.deepStrictEqual(extractAtPaths('[@missing/file.js]'), ['missing/file.js']);
+    assert.deepStrictEqual(extractAtPaths('(@missing/file.js)'), ['missing/file.js']);
+    assert.deepStrictEqual(extractAtPaths('`@missing/file.js`'), ['missing/file.js']);
+    assert.deepStrictEqual(extractAtPaths('@missing file.js'), ['missing file.js']);
+    assert.deepStrictEqual(extractAtPaths('- @file with spaces.js\n'), ['file with spaces.js']);
+    assert.deepStrictEqual(extractAtPaths('`@file with spaces.js`'), ['file with spaces.js']);
+    assert.deepStrictEqual(extractAtPaths('`@file"quote.js`'), ['file"quote.js']);
+  });
+
+  check('extractAtPaths skips bare scoped npm packages unless they exist', () => {
+    assert.deepStrictEqual(extractAtPaths('@scope/pkg and @types/node', REPO_ROOT), []);
+    assert.deepStrictEqual(
+      extractAtPaths('@missing/file.js @scripts/nonexistent @../outside @scripts/cursor-plugin/*.js', REPO_ROOT),
+      ['missing/file.js', 'scripts/nonexistent', '../outside', 'scripts/cursor-plugin/*.js']
+    );
   });
 
   check('generate all four roles with 40-char SHAs, refs, ledger, constraints', () => {
@@ -211,7 +233,7 @@ function runTests() {
       const missing = `${good}\n@missing/file.js\n`;
       const m = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: missing });
       assert.strictEqual(m.status, 1);
-      assert.ok(m.stdout.includes('at-paths-exist'));
+      assert.ok(/at-paths-exist\s+FAIL/.test(m.stdout), m.stdout);
       assert.ok(m.stdout.includes('PROMPT-CHECK: FAIL'));
 
       const glob = `${good}\n@scripts/cursor-plugin/*.js\n`;
@@ -226,7 +248,7 @@ function runTests() {
       const short = good.replace(`HEAD=${repo.head}`, 'HEAD=15354ec');
       const s = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: short });
       assert.strictEqual(s.status, 1);
-      assert.ok(s.stdout.includes('sha-format'));
+      assert.ok(/sha-format\s+FAIL/.test(s.stdout), s.stdout);
 
       const blobFile = path.join(dir, 'blob.txt');
       fs.writeFileSync(blobFile, 'blob-bytes\n');
@@ -234,23 +256,114 @@ function runTests() {
       const blobPrompt = good.replace(`HEAD=${repo.head}`, `HEAD=${blob}`);
       const b = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: blobPrompt });
       assert.strictEqual(b.status, 1);
-      assert.ok(b.stdout.includes('sha-format'));
+      assert.ok(/sha-format\s+FAIL/.test(b.stdout), b.stdout);
 
       const noYarn = good.replace(/yarn\.lock/g, 'lockfile');
       const y = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: noYarn });
       assert.strictEqual(y.status, 1);
-      assert.ok(y.stdout.includes('hard-constraints'));
+      assert.ok(/hard-constraints\s+FAIL/.test(y.stdout), y.stdout);
 
       const stale = `${good}\nreviews=1\nreviews=999\n`;
       const c = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: stale });
       assert.strictEqual(c.status, 1);
-      assert.ok(c.stdout.includes('ledger-counters'));
+      assert.ok(/ledger-counters\s+FAIL/.test(c.stdout), c.stdout);
       assert.ok(c.stdout.includes('999'));
 
       const clash = `${good}\nPlease commit and push. Also закоммить и запушь.\n`;
       const k = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: clash });
       assert.strictEqual(k.status, 1);
-      assert.ok(k.stdout.includes('role-consistency'));
+      assert.ok(/role-consistency\s+FAIL/.test(k.stdout), k.stdout);
+    });
+  });
+
+  check('round-trip --files keeps spaced and quoted paths in at-paths-exist', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      write(path.join(dir, 'file with spaces.js'), 'spaced\n');
+      write(path.join(dir, 'file"quote.js'), 'quoted\n');
+      for (const file of ['file with spaces.js', 'file"quote.js']) {
+        const gen = runCli([
+          '--role', 'review', '--repo', dir, '--branch', 'work',
+          '--base', repo.head, '--phase', 'harness', '--files', file,
+        ], { cwd: dir });
+        assert.strictEqual(gen.status, 0, gen.stderr);
+        const extracted = extractAtPaths(gen.stdout, dir);
+        assert.ok(extracted.includes(file), `${file} not extracted from:\n${gen.stdout}`);
+        const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+        assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+        assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+        assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'));
+      }
+
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const missing of ['`@missing file.js`', '"@missing/file.js"', '[@missing/file.js]', '- @gone with spaces.js']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${missing}\n` });
+        assert.strictEqual(r.status, 1, `${missing} => ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), r.stdout);
+      }
+    });
+  });
+
+  check('scoped npm packages pass at-paths-exist; repo-like @ paths fail', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const pkg of ['@scope/pkg', '@types/node']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\nSee ${pkg} docs.\n` });
+        assert.strictEqual(r.status, 0, `${pkg}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), r.stdout);
+      }
+      for (const bad of ['@missing/file.js', '@scripts/nonexistent', '@../outside', '@scripts/cursor-plugin/*.js']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${bad}\n` });
+        assert.strictEqual(r.status, 1, `${bad}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), r.stdout);
+      }
+    });
+  });
+
+  check('hard-constraints FAIL on permitting inversions', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of [
+        'You MAY edit yarn.lock freely.',
+        'Feel free to run install-local.js.',
+        'Please open a PR when done.',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      }
+    });
+  });
+
+  check('role-consistency FAIL on git commit/push in read-only prompts', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of ['git push origin HEAD', 'git commit', 'git commit && git push']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/role-consistency\s+FAIL/.test(r.stdout), r.stdout);
+      }
+      const negated = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nDo not git commit and never git push.\n`,
+      });
+      assert.strictEqual(negated.status, 0, negated.stdout);
+      assert.ok(/role-consistency\s+PASS/.test(negated.stdout), negated.stdout);
     });
   });
 
@@ -275,6 +388,8 @@ function runTests() {
       ['--unknown'],
       ['--role'],
       ['--role', 'review', '--out', REPO_ROOT],
+      ['--role', 'review', '--base', BASE, '--phase', ''],
+      ['--role', 'review', '--base', BASE, '--phase='],
     ];
     for (const args of cases) {
       const r = runCli(args, { input: 'x' });
