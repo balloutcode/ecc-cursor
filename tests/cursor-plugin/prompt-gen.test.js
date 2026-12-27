@@ -589,6 +589,47 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F10 punctuation and markdown in fake prohibitions', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Never, forget to git push.',
+      'Never; forget to git push.',
+      'Never - forget to git push.',
+      'Do not, forget to git push.',
+      "Can't, forget to git push.",
+      'Never, fail to git push.',
+      'Never, hesitate to git push.',
+      'Never, worry, git push origin HEAD',
+      'Не, забудь git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+    {
+      const text = ['Role: fix', 'Never, forget to edit yarn.lock.', instBan, prBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, r.stdout);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), r.stdout);
+    }
+    for (const line of [
+      'Never git push.',
+      'Do not, under any circumstances, git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

@@ -602,14 +602,17 @@ function localConstraintClause(line, index) {
 }
 
 function stripFakeProhibitions(clause) {
-  const fakeNeg = '(?:do\\s+not|cannot|can\\s+not|must\\s+not|will\\s+not|should\\s+not|never)';
+  // Whitespace, or punctuation / dashes / markdown wrappers between tokens.
+  // Word-boundary checks still treat `never-ending` as one token.
+  const sep = '(?:\\s*[,;:\\p{Pd}\\u2212*_`~]\\s*|\\s+)+';
+  const fakeNeg = `(?:do${sep}not|cannot|can${sep}not|must${sep}not|will${sep}not|should${sep}not|never)`;
   return expandNegationContractions(clause)
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+forget(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+worry(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+fail(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+hesitate(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])never\s+mind(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:никогда\s+)?не\s+(?:забудь(?:те)?|забывай(?:те)?|стесняй(?:ся|тесь))(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}forget(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}worry(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}fail(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}hesitate(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])never${sep}mind(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])(?:никогда${sep})?не${sep}(?:забудь(?:те)?|забывай(?:те)?|стесняй(?:ся|тесь))(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
     .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])read-only(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ');
 }
 
