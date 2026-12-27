@@ -48,7 +48,7 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 | `sha-format` | `HEAD=` / `base=` / `main=` / `starting_ref` is not a 40-char hex commit in `--repo` |
 | `hard-constraints` | `yarn.lock` / `install-local.js` / PR-or-`read-only` lack a nearby prohibition (`do not`, `don't`, `never`, `не трогай`, `откати`, `no PR`, …), or the prompt contains a permitting inversion in the local clause (`You MAY edit yarn.lock freely.`, `Do not forget to open a PR when done.`, `можно править yarn.lock`, `открой PR`) |
 | `ledger-counters` | Any `entries=` / `reviews=` / `clean=` disagrees with the ledger |
-| `role-consistency` | A read-only / review / final prompt also says to commit and push (`commit and push`, `commit + push`, `закоммить и запушь`), or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`, `нельзя`), including through markdown or punctuation |
+| `role-consistency` | A read-only / review / final prompt also says to commit and push (`commit and push`, `commit + push`, `закоммить и запушь`), or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`, `нельзя`), including through markdown or punctuation. A comma or semicolon ends that negation when the text before it already names commit/push, or when the text after it starts a new turn (`but`, `но`, `а`, `later`, `then`); parentheticals such as `Do not, under any circumstances, git push` stay negated. Fake prohibitions (`do not forget`, `do not worry`, `never mind`) do not count |
 
 ### Exit codes (`prompt-gen`)
 

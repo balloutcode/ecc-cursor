@@ -496,7 +496,27 @@ function clausePrefix(src, index) {
     slice.lastIndexOf('\n')
   );
   if (cut !== -1) slice = slice.slice(cut + 1);
-  return slice;
+  return breakNegationAtClausePunct(slice);
+}
+
+function hasCommitPushAction(text) {
+  return /(?:^|[^\p{L}\p{N}_])(?:commit|push|коммить|пушь|закоммить|запушь)(?=$|[^\p{L}\p{N}_])/iu.test(text);
+}
+
+function startsNewNegationTurn(afterPunct) {
+  return /^\s*(?:but|later|then|но|а)(?=$|[^\p{L}\p{N}_])/iu.test(afterPunct);
+}
+
+function breakNegationAtClausePunct(slice) {
+  let lastBreak = -1;
+  for (let i = 0; i < slice.length; i += 1) {
+    const ch = slice[i];
+    if (ch !== ',' && ch !== ';') continue;
+    const before = slice.slice(0, i);
+    const after = slice.slice(i + 1);
+    if (hasCommitPushAction(before) || startsNewNegationTurn(after)) lastBreak = i;
+  }
+  return lastBreak === -1 ? slice : slice.slice(lastBreak + 1);
 }
 
 function normalizeNegationWindow(s) {
@@ -507,7 +527,7 @@ function normalizeNegationWindow(s) {
 }
 
 function isNegatedBefore(src, index) {
-  const before = normalizeNegationWindow(clausePrefix(src, index));
+  const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
   return /(?:^|[^\p{L}\p{N}_])(?:do\s+not|don't|dont|never|without|must\s+not|cannot|can't|нельзя|не|без|no)(?=$|[^\p{L}\p{N}_])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
 }
 

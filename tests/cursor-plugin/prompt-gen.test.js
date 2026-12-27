@@ -402,10 +402,24 @@ function runTests() {
         'Please commit and push.',
         'закоммить и запушь',
         'Do not commit and push. Please commit and push later.',
+        'Do not commit and push here, but later commit and push',
+        'Do not commit and push, commit and push',
+        'Do not commit and push; commit and push',
+        'Do not git commit, git push origin HEAD',
+        'Do not forget to commit and push.',
+        'Do not forget to git push.',
+        'never mind, git push origin HEAD',
+        'Do not worry, git push origin HEAD',
       ]) {
         const r = lintLine(line);
         assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
         assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+
+      {
+        const r = lintLine('Do not, under any circumstances, git push.');
+        assert.strictEqual(r.status, 0, r.stdout);
+        assert.ok(/role-consistency\s+PASS/.test(r.stdout), r.stdout);
       }
 
       for (const line of [
