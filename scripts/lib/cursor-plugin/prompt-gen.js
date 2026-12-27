@@ -37,8 +37,8 @@ const KNOWN_REPO_DIRS = new Set([
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
-const PROHIBIT_RE = /(?:(?<![\p{L}\p{N}_\p{Pd}])(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|no\s+pr|read-only)(?![\p{L}\p{N}_\p{Pd}])|(?<![\p{L}\p{N}_\p{Pd}])не(?![\p{L}\p{N}_\p{Pd}])\s+\S+|(?<![\p{L}\p{N}_\p{Pd}])откати(?![\p{L}\p{N}_\p{Pd}])|(?<![\p{L}\p{N}_\p{Pd}])без(?![\p{L}\p{N}_\p{Pd}]))/iu;
-const PERMIT_RE = /(?<![\p{L}\p{N}_\p{Pd}])(?:may|feel\s+free|freely|you\s+can|allowed\s+to|go\s+ahead|please\s+(?:edit|modify|update|change|touch|commit|run|execute|launch|open|create))(?![\p{L}\p{N}_\p{Pd}])/iu;
+const PROHIBIT_RE = /(?:(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|no\s+pr|read-only)(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])не(?![\p{L}\p{N}_\p{Pd}\u2212])\s+\S+|(?<![\p{L}\p{N}_\p{Pd}\u2212])откати(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])без(?![\p{L}\p{N}_\p{Pd}\u2212]))/iu;
+const PERMIT_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:may|feel\s+free|freely|you\s+can|allowed\s+to|go\s+ahead|please\s+(?:edit|modify|update|change|touch|commit|run|execute|launch|open|create))(?![\p{L}\p{N}_\p{Pd}\u2212])/iu;
 const VALUE_FLAGS = new Set([
   '--role', '--repo', '--branch', '--base', '--head', '--phase',
   '--files', '--new-files', '--goal', '--findings-file', '--ledger',
@@ -516,7 +516,7 @@ function breakNegationAtClausePunct(slice) {
 }
 
 function foldTypographicApostrophe(s) {
-  return String(s || '').replace(/\u2019/g, "'");
+  return String(s || '').replace(/[\u2018\u2019\u02BC\uFF07]/g, "'");
 }
 
 function expandNegationContractions(s) {
@@ -524,7 +524,8 @@ function expandNegationContractions(s) {
     .replace(/\bdon't\b/gi, 'do not')
     .replace(/\bcan't\b/gi, 'cannot')
     .replace(/\bwon't\b/gi, 'will not')
-    .replace(/\bmustn't\b/gi, 'must not');
+    .replace(/\bmustn't\b/gi, 'must not')
+    .replace(/\bshouldn't\b/gi, 'should not');
 }
 
 function normalizeNegationWindow(s) {
@@ -537,7 +538,7 @@ function normalizeNegationWindow(s) {
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  return /(?<![\p{L}\p{N}_\p{Pd}])(?:do\s+not|don't|dont|never|without|must\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
+  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
 }
 
 function hasUnnegatedMatch(src, re) {
@@ -561,7 +562,7 @@ function hasUnnegatedCommitPush(src) {
 }
 
 function isNewConstraintClause(afterComma) {
-  return /(?:(?<![\p{L}\p{N}_\p{Pd}])(?:you\s+may|may|feel\s+free|please|you\s+can|go\s+ahead|you)(?![\p{L}\p{N}_\p{Pd}])|(?<![\p{L}\p{N}_\p{Pd}])(?:можно|разрешено|допускается|открой(?:те)?|создай(?:те)?)(?![\p{L}\p{N}_\p{Pd}]))/iu.test(afterComma);
+  return /(?:(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:you\s+may|may|feel\s+free|please|you\s+can|go\s+ahead|you)(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:можно|разрешено|допускается|открой(?:те)?|создай(?:те)?)(?![\p{L}\p{N}_\p{Pd}\u2212]))/iu.test(afterComma);
 }
 
 function isFilenameDot(line, i) {
@@ -601,17 +602,18 @@ function localConstraintClause(line, index) {
 }
 
 function stripFakeProhibitions(clause) {
+  const fakeNeg = '(?:do\\s+not|cannot|can\\s+not|must\\s+not|will\\s+not|should\\s+not)';
   return expandNegationContractions(clause)
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}])do\s+not\s+forget(?:\s+to)?(?![\p{L}\p{N}_\p{Pd}])/giu, ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}])do\s+not\s+worry(?![\p{L}\p{N}_\p{Pd}])/giu, ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}])never\s+mind(?![\p{L}\p{N}_\p{Pd}])/giu, ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}])read-only(?![\p{L}\p{N}_\p{Pd}])/giu, ' ');
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+forget(?:\\s+to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}\\s+worry(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
+    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])never\s+mind(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])read-only(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ');
 }
 
 function clauseHasNegationToken(clause) {
   const folded = foldTypographicApostrophe(clause);
-  return /(?<![\p{L}\p{N}_\p{Pd}])(?:do\s+not|don't|dont|never|must\s+not|cannot|can't)(?![\p{L}\p{N}_\p{Pd}])/iu.test(folded)
-    || /(?<![\p{L}\p{N}_\p{Pd}])(?:нельзя|никогда|без|откати)(?![\p{L}\p{N}_\p{Pd}])/iu.test(folded)
+  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|must\s+not|will\s+not|should\s+not|cannot|can't)(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(folded)
+    || /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:нельзя|никогда|без|откати)(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(folded)
     || /(?<![\p{L}\p{N}_])не\s+(?:трогай|трогать|тронь|редактируй|редактировать|правь|править|меняй|менять|изменяй|изменять|коммить|коммитить|пушь|пушить|добавляй|добавлять|запускай|запускать|выполняй|выполнять|используй|использовать|вызывай|вызывать|открывай|открывать|включай|включать|сохраняй|сохранять)(?![\p{L}\p{N}_])/iu.test(folded);
 }
 
@@ -623,11 +625,11 @@ function clauseProhibitsYarnOrInstall(clause) {
 
 function clauseProhibitsPr(clause) {
   const cleaned = stripFakeProhibitions(clause);
-  return /(?<![\p{L}\p{N}_\p{Pd}])(?:do\s+not|don't|dont|never|must\s+not)(?![\p{L}\p{N}_\p{Pd}])\s+(?:open|create|merge)(?![\p{L}\p{N}_\p{Pd}])/iu.test(cleaned)
-    || /(?<![\p{L}\p{N}_\p{Pd}])no\s+(?:a\s+)?pr(?![\p{L}\p{N}_\p{Pd}])/iu.test(cleaned)
-    || /(?<![\p{L}\p{N}_\p{Pd}])не\s+(?:открывай(?:те)?|открывать|открой(?:те)?|создавай(?:те)?|создать|создай(?:те)?)(?![\p{L}\p{N}_\p{Pd}])/iu.test(cleaned)
-    || /(?<![\p{L}\p{N}_\p{Pd}])(?:без|нельзя)\s+(?:открыть\s+)?(?:PR|pull request)(?![\p{L}\p{N}_\p{Pd}])/iu.test(cleaned)
-    || /(?<![\p{L}\p{N}_\p{Pd}])нельзя(?![\p{L}\p{N}_\p{Pd}])/iu.test(cleaned);
+  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|must\s+not|will\s+not|should\s+not|cannot|can\s+not)(?![\p{L}\p{N}_\p{Pd}\u2212])\s+(?:open|create|merge)(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_\p{Pd}\u2212])no\s+(?:a\s+)?pr(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_\p{Pd}\u2212])не\s+(?:открывай(?:те)?|открывать|открой(?:те)?|создавай(?:те)?|создать|создай(?:те)?)(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:без|нельзя)\s+(?:открыть\s+)?(?:PR|pull request)(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(cleaned)
+    || /(?<![\p{L}\p{N}_\p{Pd}\u2212])нельзя(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(cleaned);
 }
 
 function hasAffirmedRussianPermit(clause) {
@@ -665,7 +667,7 @@ function findConstraintInversions(src) {
     while ((m = yarnRe.exec(line))) {
       const clause = localConstraintClause(line, m.index);
       if (clauseProhibitsYarnOrInstall(clause)) continue;
-      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_\p{Pd}])edit(?![\p{L}\p{N}_\p{Pd}])/iu.test(clause) || hasAffirmedRussianPermit(clause)) {
+      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_\p{Pd}\u2212])edit(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(clause) || hasAffirmedRussianPermit(clause)) {
         fails.push('permitting inversion near yarn.lock');
         break;
       }
@@ -674,7 +676,7 @@ function findConstraintInversions(src) {
     while ((m = instRe.exec(line))) {
       const clause = localConstraintClause(line, m.index);
       if (clauseProhibitsYarnOrInstall(clause)) continue;
-      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_\p{Pd}])run(?![\p{L}\p{N}_\p{Pd}])/iu.test(clause) || hasAffirmedRussianPermit(clause)
+      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_\p{Pd}\u2212])run(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(clause) || hasAffirmedRussianPermit(clause)
         || /запуст/i.test(clause)) {
         fails.push('permitting inversion near install-local.js');
         break;

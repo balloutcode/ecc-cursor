@@ -504,6 +504,60 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F8 fake prohibitions, will/should not, apostrophes, minus', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const prBan = 'Do not open a PR.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      "Can't forget to git push.",
+      'Cannot forget to git push.',
+      "Mustn't forget to git push.",
+      "Can't worry, git push origin HEAD",
+      "Won't forget to git push.",
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+    {
+      const minus = ['Role: fix', 'never\u2212ending yarn.lock churn', instBan, prBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: minus });
+      assert.strictEqual(r.status, 1, r.stdout);
+      assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), r.stdout);
+      assert.ok(/missing yarn\.lock constraint/.test(r.stdout), r.stdout);
+    }
+    for (const line of [
+      "Won't git push.",
+      'Will not git push.',
+      "Shouldn't git push.",
+      'Don\u2018t git push.',
+      'Don\u02BCt git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+    {
+      const wontYarn = ['Role: fix', "Won't edit yarn.lock.", instBan, prBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: wontYarn });
+      assert.strictEqual(r.status, 0, r.stdout);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), r.stdout);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), r.stdout);
+    }
+    for (const line of ["Can't open a PR.", 'Cannot open a PR.']) {
+      const text = ['Role: fix', yarnBan, instBan, line, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/hard-constraints\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
