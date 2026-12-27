@@ -37,7 +37,7 @@ const KNOWN_REPO_DIRS = new Set([
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
-const PROHIBIT_RE = /(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|\bno\s+pr\b|read-only|не\s+\S+|откати|\bбез\b)/i;
+const PROHIBIT_RE = /(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|\bno\s+pr\b|read-only|(?<![\p{L}\p{N}_])не(?![\p{L}\p{N}_])\s+\S+|(?<![\p{L}\p{N}_])откати(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])без(?![\p{L}\p{N}_]))/iu;
 const PERMIT_RE = /(?:\bmay\b|feel\s+free|freely|\bplease\b|\byou\s+can\b|allowed\s+to|go\s+ahead)/i;
 const VALUE_FLAGS = new Set([
   '--role', '--repo', '--branch', '--base', '--head', '--phase',
@@ -451,17 +451,16 @@ function extractCounters(text) {
   return out;
 }
 
-function lineAt(src, index) {
+function localClauseAt(src, index) {
   const { start, end } = lineBounds(src, index);
-  return src.slice(start, end);
+  return localConstraintClause(src.slice(start, end), index - start);
 }
 
 function hasProhibitedMention(src, re) {
   re.lastIndex = 0;
   let m;
   while ((m = re.exec(src))) {
-    const line = lineAt(src, m.index);
-    if (PROHIBIT_RE.test(line)) return true;
+    if (clauseProhibitsYarnOrInstall(localClauseAt(src, m.index))) return true;
   }
   return false;
 }
@@ -470,10 +469,7 @@ function hasProhibitedPrBan(src) {
   const re = /\b(?:PR|pull request)\b/gi;
   let m;
   while ((m = re.exec(src))) {
-    const line = lineAt(src, m.index);
-    if (PROHIBIT_RE.test(line) || /\bno\s+PR\b/i.test(line) || /не\s+открывай\s+PR/i.test(line)) {
-      return true;
-    }
+    if (clauseProhibitsPr(localClauseAt(src, m.index))) return true;
   }
   return false;
 }
@@ -555,11 +551,24 @@ function isNewConstraintClause(afterComma) {
   return /(?:you\s+may|\bmay\b|feel\s+free|please|you\s+can|go\s+ahead|можно|разрешено|допускается|открой(?:те)?|создай(?:те)?|\byou\b)/iu.test(afterComma);
 }
 
+function isFilenameDot(line, i) {
+  if (line[i] !== '.') return false;
+  const prev = i > 0 ? line[i - 1] : '';
+  const next = i + 1 < line.length ? line[i + 1] : '';
+  return /[A-Za-z0-9_-]/.test(prev) && /[A-Za-z0-9_-]/.test(next);
+}
+
+function isClauseEndPunct(line, i) {
+  const ch = line[i];
+  if (ch === '!' || ch === '?' || ch === ';') return true;
+  return ch === '.' && !isFilenameDot(line, i);
+}
+
 function localConstraintClause(line, index) {
   let start = 0;
   for (let i = index - 1; i >= 0; i -= 1) {
     const ch = line[i];
-    if (ch === '.' || ch === '!' || ch === '?' || ch === ';' || ch === ':') {
+    if (isClauseEndPunct(line, i) || ch === ':') {
       start = i + 1;
       break;
     }
@@ -570,8 +579,7 @@ function localConstraintClause(line, index) {
   }
   let end = line.length;
   for (let i = index; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === '.' || ch === '!' || ch === '?' || ch === ';') {
+    if (isClauseEndPunct(line, i)) {
       end = i;
       break;
     }
