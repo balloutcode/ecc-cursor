@@ -367,6 +367,80 @@ function runTests() {
     });
   });
 
+  check('CLI role-consistency and hard-constraints catch H8F1 negation and inversion cases', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      const lintLine = (line) => runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\n${line}\n`,
+      });
+
+      for (const line of [
+        'без `git push`',
+        'без "git push"',
+        'Нельзя: git push origin HEAD',
+        'не запускай `git commit`',
+        'не делай git commit',
+        'Do not commit and push.',
+        'Never commit and push',
+        'Не коммить и не пушь',
+      ]) {
+        const r = lintLine(line);
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+
+      for (const line of [
+        'git commit',
+        'git push origin HEAD',
+        'git commit && git push',
+        'запусти `git push`',
+        'Please commit and push.',
+        'закоммить и запушь',
+        'Do not commit and push. Please commit and push later.',
+      ]) {
+        const r = lintLine(line);
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+
+      for (const line of [
+        'Do not forget to open a PR when done.',
+        'Do not worry, You MAY edit yarn.lock freely.',
+        'This read-only note: You MAY edit yarn.lock freely.',
+        'never mind, please open a PR',
+        'можно править yarn.lock',
+        'можно запустить install-local.js',
+        'открой PR',
+        'откройте PR после работы',
+      ]) {
+        const r = lintLine(line);
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/hard-constraints\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+
+      for (const line of [
+        'Do not edit yarn.lock',
+        'Never run install-local.js',
+        'Do not open a PR',
+        'НЕ трогай yarn.lock',
+        'НЕ открывай PR',
+        'без PR',
+        'никогда не запускай install-local.js',
+        'не открывай PR',
+        'НЕ открывать PR',
+      ]) {
+        const r = lintLine(line);
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/hard-constraints\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
   check('--check --json and stdin work', () => {
     const gen = runCli([
       '--role', 'final', '--branch', 'work', '--base', BASE, '--phase', 'harness',

@@ -234,6 +234,11 @@ function runTests() {
       assert.strictEqual(topNeg.status, 2);
       const topAbc = runCli(['--top', 'abc']);
       assert.strictEqual(topAbc.status, 2);
+      for (const badTop of ['1.5', '1.0', '1e1', '01']) {
+        const bad = runCli(['--top', badTop]);
+        assert.strictEqual(bad.status, 2, `--top ${badTop} => ${bad.status} ${bad.stderr}`);
+        assert.ok(!String(bad.stderr).includes('    at '), bad.stderr);
+      }
       const unk = runCli(['--nope']);
       assert.strictEqual(unk.status, 2);
       const emptyPhase = runCli(['--phase', '']);

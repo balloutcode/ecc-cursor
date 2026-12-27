@@ -46,9 +46,9 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 | --- | --- |
 | `at-paths-exist` | `@path` is a glob, missing, or escapes the repo. Emails such as `dev@example.com` and bare scoped npm packages such as `@scope/pkg` are ignored |
 | `sha-format` | `HEAD=` / `base=` / `main=` / `starting_ref` is not a 40-char hex commit in `--repo` |
-| `hard-constraints` | `yarn.lock` / `install-local.js` / PR-or-`read-only` lack a nearby prohibition (`do not`, `don't`, `never`, `не трогай`, `откати`, `no PR`, …), or the prompt contains a permitting inversion (`You MAY edit yarn.lock freely.`, `Feel free to run install-local.js.`, `Please open a PR when done.`) |
+| `hard-constraints` | `yarn.lock` / `install-local.js` / PR-or-`read-only` lack a nearby prohibition (`do not`, `don't`, `never`, `не трогай`, `откати`, `no PR`, …), or the prompt contains a permitting inversion in the local clause (`You MAY edit yarn.lock freely.`, `Do not forget to open a PR when done.`, `можно править yarn.lock`, `открой PR`) |
 | `ledger-counters` | Any `entries=` / `reviews=` / `clean=` disagrees with the ledger |
-| `role-consistency` | A read-only / review / final prompt also says to commit and push, or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`) |
+| `role-consistency` | A read-only / review / final prompt also says to commit and push (`commit and push`, `commit + push`, `закоммить и запушь`), or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`, `нельзя`), including through markdown or punctuation |
 
 ### Exit codes (`prompt-gen`)
 
@@ -75,7 +75,7 @@ node scripts/cursor-plugin/ledger-stats.js --format json --phase harness --top 5
 | `--repo <path>` | Repo root (default: cwd) |
 | `--phase <name>` | Filter; unknown phase → empty zero report. Explicit `--phase ''` is invalid (exit 2) |
 | `--format md\|json` | Default `md` |
-| `--top <N>` | Hotspot limit, integer ≥ 1 (default 10) |
+| `--top <N>` | Hotspot limit, positive integer matching `^[1-9]\d*$` (default 10); `1.5`, `1.0`, `1e1`, `01` are invalid |
 | `--fail-on-open` | Exit 1 if any selected entry has `status !== closed` |
 
 `computeLedgerStats` reports totals (`entries`, `closed`, `open`, `reviews`, `clean`, `notClean`, `cleanRate`, findings-per-review average/max/list), per-phase and per-class breakdowns, recurring classes/areas, and a short convergence tail.

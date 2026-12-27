@@ -478,38 +478,181 @@ function hasProhibitedPrBan(src) {
   return false;
 }
 
-function findConstraintInversions(src) {
-  const fails = [];
-  const lines = String(src || '').split('\n');
-  for (const line of lines) {
-    const prohibited = PROHIBIT_RE.test(line);
-    if (/yarn\.lock/.test(line) && !prohibited && (PERMIT_RE.test(line) || /\bedit\b/i.test(line))) {
-      fails.push('permitting inversion near yarn.lock');
-    }
-    if (/install-local\.js/.test(line) && !prohibited
-      && (PERMIT_RE.test(line) || /\brun\b/i.test(line))) {
-      fails.push('permitting inversion near install-local.js');
-    }
-    if (/\b(?:open|create)\s+a\s+PR\b/i.test(line) && !prohibited) {
-      fails.push('permitting inversion: open/create a PR');
-    }
-  }
-  return fails;
+function unicodeWordBoundaryOk(src, index, length) {
+  const before = index > 0 ? src[index - 1] : '';
+  const after = index + length < src.length ? src[index + length] : '';
+  const word = /[\p{L}\p{N}_]/u;
+  if (before && word.test(before)) return false;
+  if (after && word.test(after)) return false;
+  return true;
+}
+
+function clausePrefix(src, index) {
+  let slice = src.slice(Math.max(0, index - 96), index);
+  const cut = Math.max(
+    slice.lastIndexOf('.'),
+    slice.lastIndexOf('!'),
+    slice.lastIndexOf('?'),
+    slice.lastIndexOf('\n')
+  );
+  if (cut !== -1) slice = slice.slice(cut + 1);
+  return slice;
+}
+
+function normalizeNegationWindow(s) {
+  return String(s || '')
+    .replace(/[`'"“”«»„‟*_~]+/g, ' ')
+    .replace(/[:：,;()[\]{}]+/g, ' ')
+    .replace(/\s+/g, ' ');
 }
 
 function isNegatedBefore(src, index) {
-  const before = src.slice(Math.max(0, index - 48), index);
-  return /(?:do\s+not|don't|dont|never|\bno\b|without|не(?:\s+\S+){0,4}|без)\s*$/i.test(before)
-    || /(?:do\s+not|don't|dont|never|\bno\b|without|не|без)\b[\s\S]{0,32}$/i.test(before);
+  const before = normalizeNegationWindow(clausePrefix(src, index));
+  return /(?:^|[^\p{L}\p{N}_])(?:do\s+not|don't|dont|never|without|must\s+not|cannot|can't|нельзя|не|без|no)(?=$|[^\p{L}\p{N}_])(?:\s+[\p{L}\p{N}_'-]+){0,6}\s*$/iu.test(before);
 }
 
-function hasUnnegatedGitWrite(src) {
-  const re = /\bgit\s+(?:commit|push)\b/gi;
+function hasUnnegatedMatch(src, re) {
+  re.lastIndex = 0;
   let m;
   while ((m = re.exec(src))) {
     if (!isNegatedBefore(src, m.index)) return true;
   }
   return false;
+}
+
+function hasUnnegatedGitWrite(src) {
+  return hasUnnegatedMatch(src, /\bgit\s+(?:commit|push)\b/gi);
+}
+
+function hasUnnegatedCommitPush(src) {
+  return hasUnnegatedMatch(src, /commit and push/gi)
+    || hasUnnegatedMatch(src, /commit\s*\+\s*push/gi)
+    || hasUnnegatedMatch(src, /закоммить и запушь/giu)
+    || hasUnnegatedGitWrite(src);
+}
+
+function isNewConstraintClause(afterComma) {
+  return /(?:you\s+may|\bmay\b|feel\s+free|please|you\s+can|go\s+ahead|можно|разрешено|допускается|открой(?:те)?|создай(?:те)?|\byou\b)/iu.test(afterComma);
+}
+
+function localConstraintClause(line, index) {
+  let start = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const ch = line[i];
+    if (ch === '.' || ch === '!' || ch === '?' || ch === ';' || ch === ':') {
+      start = i + 1;
+      break;
+    }
+    if (ch === ',' && isNewConstraintClause(line.slice(i + 1, index))) {
+      start = i + 1;
+      break;
+    }
+  }
+  let end = line.length;
+  for (let i = index; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '.' || ch === '!' || ch === '?' || ch === ';') {
+      end = i;
+      break;
+    }
+  }
+  return line.slice(start, end);
+}
+
+function stripFakeProhibitions(clause) {
+  return String(clause || '')
+    .replace(/do\s+not\s+forget(?:\s+to)?/gi, ' ')
+    .replace(/do\s+not\s+worry/gi, ' ')
+    .replace(/never\s+mind/gi, ' ')
+    .replace(/read-only/gi, ' ');
+}
+
+function clauseHasNegationToken(clause) {
+  return /(?:do\s+not|don't|dont|never|must\s+not|cannot|can't)/i.test(clause)
+    || /(?:^|[^\p{L}\p{N}_])(?:нельзя|никогда|не|без|откати)(?=$|[^\p{L}\p{N}_])/iu.test(clause);
+}
+
+function clauseProhibitsYarnOrInstall(clause) {
+  const cleaned = stripFakeProhibitions(clause);
+  return clauseHasNegationToken(cleaned)
+    || /git\s+checkout\s+--\s+yarn\.lock/i.test(cleaned);
+}
+
+function clauseProhibitsPr(clause) {
+  const cleaned = stripFakeProhibitions(clause);
+  return /(?:do\s+not|don't|dont|never|must\s+not)\s+(?:open|create|merge)\b/i.test(cleaned)
+    || /\bno\s+(?:a\s+)?pr\b/i.test(cleaned)
+    || /(?:^|[^\p{L}\p{N}_])не\s+(?:открывай(?:те)?|открывать|открой(?:те)?|создавай(?:те)?|создать|создай(?:те)?)(?=$|[^\p{L}\p{N}_])/iu.test(cleaned)
+    || /(?:^|[^\p{L}\p{N}_])(?:без|нельзя)\s+(?:открыть\s+)?(?:PR|pull request)(?=$|[^\p{L}\p{N}_])/iu.test(cleaned)
+    || /(?:^|[^\p{L}\p{N}_])нельзя(?=$|[^\p{L}\p{N}_])/iu.test(cleaned);
+}
+
+function hasAffirmedRussianPermit(clause) {
+  const re = /можно|разрешено|допускается/giu;
+  let m;
+  while ((m = re.exec(clause))) {
+    if (!unicodeWordBoundaryOk(clause, m.index, m[0].length)) continue;
+    const before = clause.slice(Math.max(0, m.index - 12), m.index);
+    if (/(?:^|[^\p{L}\p{N}_])не\s*$/iu.test(before)) continue;
+    return true;
+  }
+  return false;
+}
+
+function findRussianPrOpens(line) {
+  const re = /(?:можно\s+открыть|открой(?:те)?|создай(?:те)?)\s+(?:a\s+)?(?:PR|pull request)/giu;
+  const out = [];
+  let m;
+  while ((m = re.exec(line))) {
+    if (!unicodeWordBoundaryOk(line, m.index, m[0].length)
+      && !/можно\s+открыть/iu.test(m[0])) {
+      continue;
+    }
+    out.push(m);
+  }
+  return out;
+}
+
+function findConstraintInversions(src) {
+  const fails = [];
+  const lines = String(src || '').split('\n');
+  for (const line of lines) {
+    const yarnRe = /yarn\.lock/gi;
+    let m;
+    while ((m = yarnRe.exec(line))) {
+      const clause = localConstraintClause(line, m.index);
+      if (clauseProhibitsYarnOrInstall(clause)) continue;
+      if (PERMIT_RE.test(clause) || /\bedit\b/i.test(clause) || hasAffirmedRussianPermit(clause)) {
+        fails.push('permitting inversion near yarn.lock');
+        break;
+      }
+    }
+    const instRe = /install-local\.js/gi;
+    while ((m = instRe.exec(line))) {
+      const clause = localConstraintClause(line, m.index);
+      if (clauseProhibitsYarnOrInstall(clause)) continue;
+      if (PERMIT_RE.test(clause) || /\brun\b/i.test(clause) || hasAffirmedRussianPermit(clause)
+        || /запуст/i.test(clause)) {
+        fails.push('permitting inversion near install-local.js');
+        break;
+      }
+    }
+    const prRe = /\b(?:open|create)\s+a\s+PR\b/gi;
+    while ((m = prRe.exec(line))) {
+      const clause = localConstraintClause(line, m.index);
+      if (!clauseProhibitsPr(clause)) {
+        fails.push('permitting inversion: open/create a PR');
+        break;
+      }
+    }
+    for (const hit of findRussianPrOpens(line)) {
+      const clause = localConstraintClause(line, hit.index);
+      if (clauseProhibitsPr(clause) || isNegatedBefore(line, hit.index)) continue;
+      fails.push('permitting inversion: open/create a PR');
+      break;
+    }
+  }
+  return fails;
 }
 
 function lintPrompt(text, opts = {}) {
@@ -603,10 +746,7 @@ function lintPrompt(text, opts = {}) {
     )
   );
 
-  const commitPush = /commit and push/i.test(body)
-    || /commit\s*\+\s*push/i.test(body)
-    || /закоммить и запушь/i.test(body)
-    || hasUnnegatedGitWrite(body);
+  const commitPush = hasUnnegatedCommitPush(body);
   const roleFails = [];
   if (looksReview && commitPush) {
     roleFails.push('read-only/review/final prompt also instructs commit and push');

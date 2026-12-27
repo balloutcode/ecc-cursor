@@ -77,11 +77,10 @@ function parseArgs(argv) {
   if (args.format !== 'md' && args.format !== 'json') {
     fail(`invalid --format: ${args.format} (expected md|json)`);
   }
-  const topNum = Number(args.top);
-  if (!Number.isInteger(topNum) || topNum < 1 || String(args.top).trim() === '') {
+  if (!/^[1-9]\d*$/.test(String(args.top))) {
     fail(`invalid --top: ${args.top} (expected integer >= 1)`);
   }
-  args.top = topNum;
+  args.top = Number(args.top);
   args.repo = path.resolve(args.repo);
   if (args.phase !== null && !String(args.phase).trim()) {
     fail(`invalid --phase: ${args.phase}`);
