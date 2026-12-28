@@ -547,7 +547,15 @@ function normalizeNegationWindow(s) {
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  return /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+(?:\.\.?[\\/]|[\\/.])?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?)*\s*$/iu.test(before);
+  // Path/word tokens may end with / or \ (rules/, scripts\). Standalone ./ ../
+  // and leading /, ~/, or ~ paths (/.gitignore, ~/.cursor) are tokens too.
+  // Sentence-ending trailing . stays excluded so "foo." / "..." cannot glue
+  // a later git-push onto the negation.
+  const token = String.raw`(?:\.\.?[\\/]|~(?:[\\/]\.?|\.)?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?[\\/]?|[\\/]\.?(?:[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?)?[\\/]?|(?:\.\.?[\\/]|[\\/.])?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?[\\/]?)`;
+  return new RegExp(
+    String.raw`(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+${token})*\s*$`,
+    'iu'
+  ).test(before);
 }
 
 function hasUnnegatedMatch(src, re) {
