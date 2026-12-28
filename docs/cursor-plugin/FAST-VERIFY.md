@@ -39,7 +39,7 @@ node scripts/cursor-plugin/verify.js --phases harness,rules --base <sha>
 
 ## `--jobs <N|auto>`
 
-Controls the `tests` step (`tests/run-all.js` over `tests/cursor-plugin/*.test.js`).
+Controls the `tests` step (`tests/run-all.js` over nested `tests/cursor-plugin/**/*.test.js`).
 
 | Value | Behavior |
 |---|---|
@@ -54,38 +54,36 @@ and `AUDIT_ROOT` are still stripped. Verify sets its own runner env.
 ### Safe two-stage schedule
 
 `tests/run-all.js` runs a worker pool, then `ECC_TEST_SERIAL` files one at a
-time. Verify builds that serial list from the `tests/cursor-plugin/*.test.js`
-files actually on disk. Only the fail-safe allowlist may enter the pool:
+time. Verify builds that serial list from the regular
+`tests/cursor-plugin/**/*.test.js` files actually on disk (recursive; a
+directory named `*.test.js` is walked, not counted). Only the fail-safe
+allowlist may enter the pool:
 
 - `facts`, `mcp`, `review-ledger`, `rules-frontmatter`, `validate-rules`
 
-Every other `tests/cursor-plugin/*.test.js` file — including a newly added or
-unknown suite such as `zz-new-writer.test.js` — is appended to
-`ECC_TEST_SERIAL` (sorted) until it is audited and added to the allowlist.
-That keeps live-repo writers (`build`, `scope-guard`, `verify`, …) and
-git-heavy suites (`bundle-diff`, `dev-hooks`) serial, and it fails safe if a
-future test writes to `build/`.
+Every other regular `tests/cursor-plugin/**/*.test.js` file — including a
+newly added, nested, or unknown suite such as `zz-new-writer.test.js` or
+`nested/hidden-writer.test.js` — is appended to `ECC_TEST_SERIAL` (sorted)
+until it is audited and added to the allowlist. That keeps live-repo writers
+(`build`, `scope-guard`, `verify`, …) and git-heavy suites (`bundle-diff`,
+`dev-hooks`) serial, and it fails safe if a future test writes to `build/`.
 
-Every `tests/cursor-plugin/*.test.js` file on disk is still executed. The
-`tests` SUMMARY row keeps `exit 0; files N; passed M; failed 0`.
+Every regular `tests/cursor-plugin/**/*.test.js` file on disk is still
+executed. The `tests` SUMMARY row keeps `exit 0; files N; passed M; failed 0`.
 
 On this 4-CPU VM most of the tests step is serial by necessity (`verify.test.js`
-alone is ~40–50s), so `--jobs auto` matches `--jobs 1` within noise. The
+alone is 42.1s), so `--jobs auto` matches `--jobs 1` within noise. The
 multi-phase flag is the large saving: one shared pass instead of three full
 verifies.
 
 ## Measured timings (this branch, base `15354ec9`)
 
+Live counts on this HEAD: `files 15; passed 538`. `node --test tests/cursor-plugin/verify.test.js`: 83 passed, 0 failed, 42.1s.
+
 | Command | Wall | tests step | Result |
 |---|---:|---:|---|
-| `verify.js --phase harness --jobs 1` | 94.5s | 84.3s | PASS; files 15; passed 532 |
-| `verify.js --phase harness` (auto) | 96.3s | 85.8s | PASS; files 15; passed 532 |
-| `verify.js --phases harness,rules --base 15354ec9…` | 96.5s | 85.9s | PASS |
-| `verify.js --phase rules` | 98.0s | 87.7s | PASS |
+| `verify.js --phase harness` (auto) | 94.9s | 85.2s | PASS; files 15; passed 538 |
+| `verify.js --phases harness,rules --base 15354ec9…` | 97.4s | 84.8s | PASS; files 15; passed 538 |
 
-Three consecutive parallel `tests` runs: each `exit 0; files 15; passed 532; failed 0`
-(86.3s, 85.8s, 85.7s).
-
-Previous loop of `--phase harness`, `--phase rules`, and `--base` was three
-full verifies (~3 × 95s). `--phases harness,rules --base <sha>` covers the
-same phase policies in one ~97s run.
+`--phases harness,rules --base <sha>` covers the same phase policies as
+separate `--phase harness` and `--phase rules` verifies in one ~97s run.
