@@ -5,6 +5,7 @@
  * Unified cursor-plugin verify entrypoint.
  *
  *   node scripts/cursor-plugin/verify.js [--base <ref>] [--phase <id>]
+ *     [--phases <id1,id2,...>] [--jobs <N|auto>]
  *     [--json] [--report <file>] [--skip <id,...>] [--fast] [--allow-dirty]
  *
  * Exit 0 only when every step is ok.
@@ -26,6 +27,8 @@ function usage(exitCode = 1) {
 Options:
   --base <ref>       Diff / scope base (default: merge-base with origin/main, else main)
   --phase <id>       Phase profile id (default: cursor-plugin/maps/phases/current.json)
+  --phases <ids>     Comma-separated phase ids; shared steps run once
+  --jobs <N|auto>    Test workers (default auto: min(4, cpus); 1 = sequential)
   --json             Machine-readable JSON on stdout (summary still in .summary)
   --report <file>    Write markdown report to <file>
   --skip <id,...>    Skip steps; SUMMARY shows SKIPPED and exit is 1
@@ -64,6 +67,7 @@ function main() {
         ok: result.ok,
         exitCode: result.exitCode,
         phaseId: result.phaseId,
+        phases: result.phases || (result.phaseId ? [result.phaseId] : []),
         base: result.base,
         totalMs: result.totalMs,
         steps: result.steps.map(s => ({

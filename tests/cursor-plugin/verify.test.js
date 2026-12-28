@@ -15,6 +15,10 @@ const { spawnSync } = require('child_process');
 
 const {
   parseArgs,
+  parsePhasesList,
+  parseJobsValue,
+  testsRunnerEnv,
+  SERIAL_CURSOR_PLUGIN_TEST_FILES,
   loadPhaseProfile,
   PhaseLoadError,
   compareBundleCounts,
@@ -121,6 +125,40 @@ function runTests() {
     assert.strictEqual(args.json, true);
     assert.strictEqual(args.report, 'out.md');
     assert.strictEqual(args.allowDirty, true);
+    assert.strictEqual(args.phases, null);
+    assert.strictEqual(args.jobs, null);
+  });
+
+  check('parseArgs reads --phases list, equals form, and dedupes in order', () => {
+    const a = parseArgs(['node', 'verify.js', '--phases', 'harness, rules, harness']);
+    assert.deepStrictEqual(a.phases, ['harness', 'rules']);
+    assert.strictEqual(a.phase, null);
+    const b = parseArgs(['node', 'verify.js', '--phases=rules,harness']);
+    assert.deepStrictEqual(b.phases, ['rules', 'harness']);
+    assert.deepStrictEqual(parsePhasesList('harness,harness,rules'), ['harness', 'rules']);
+  });
+
+  check('parseArgs rejects empty --phases and --phase combined with --phases', () => {
+    assert.throws(() => parseArgs(['node', 'verify.js', '--phases', '']), /Empty --phases/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--phases=,']), /Empty --phases/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--phases']), /Empty --phases/);
+    assert.throws(
+      () => parseArgs(['node', 'verify.js', '--phase', 'harness', '--phases', 'rules']),
+      /Cannot combine --phase and --phases/
+    );
+  });
+
+  check('parseArgs reads --jobs 1/4/auto and rejects invalid values', () => {
+    assert.strictEqual(parseArgs(['node', 'verify.js', '--jobs', '1']).jobs, 1);
+    assert.strictEqual(parseArgs(['node', 'verify.js', '--jobs=4']).jobs, 4);
+    assert.strictEqual(parseArgs(['node', 'verify.js', '--jobs', 'auto']).jobs, 'auto');
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs', '0']), /Invalid --jobs/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs', '-1']), /Invalid --jobs/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs', 'abc']), /Invalid --jobs/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs', '1.5']), /Invalid --jobs/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs', '17']), /Invalid --jobs/);
+    assert.throws(() => parseArgs(['node', 'verify.js', '--jobs']), /Missing --jobs/);
+    assert.strictEqual(parseJobsValue('16'), 16);
   });
 
   check('loadPhaseProfile loads harness from repo maps', () => {
@@ -1080,7 +1118,7 @@ function runTests() {
     assert.strictEqual(result.status, 2, `stdout=${result.stdout}\nstderr=${result.stderr}`);
   });
 
-  check('tests step forces ECC_TEST_JOBS=1 and drops ECC_TEST_SKIP', () => {
+  check('tests step --jobs 1 forces ECC_TEST_JOBS=1 and drops ECC_TEST_SKIP', () => {
     withTempDir(dir => {
       const reportPath = path.join(dir, 'report.json');
       fs.writeFileSync(reportPath, JSON.stringify({
@@ -1106,6 +1144,7 @@ function runTests() {
         args: {
           base: 'HEAD',
           phase: 'harness',
+          jobs: 1,
           skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
           allowDirty: true,
         },
@@ -1138,6 +1177,437 @@ function runTests() {
       const testsStep = result.steps.find(s => s.id === 'tests');
       assert.strictEqual(testsStep.status, 'ok');
     });
+  });
+
+  check('SERIAL list covers every cursor-plugin test that spawns build.js', () => {
+    const dir = path.join(REPO_ROOT, 'tests', 'cursor-plugin');
+    const writers = fs.readdirSync(dir)
+      .filter(name => name.endsWith('.test.js'))
+      .filter(name => {
+        const src = fs.readFileSync(path.join(dir, name), 'utf8');
+        return /runNode\(\[path\.join\('scripts', 'cursor-plugin', 'build\.js'\)\]\)/.test(src);
+      })
+      .map(name => `cursor-plugin/${name}`)
+      .sort();
+    assert.ok(writers.length >= 6, `expected build writers, got ${writers.join(',')}`);
+    for (const file of writers) {
+      assert.ok(
+        SERIAL_CURSOR_PLUGIN_TEST_FILES.includes(file),
+        `${file} mutates build/ and must be serial`
+      );
+    }
+    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/scope-guard.test.js'));
+  });
+
+  check('testsRunnerEnv auto uses safe jobs + SERIAL; jobs 1 stays sequential', () => {
+    const seq = testsRunnerEnv(1);
+    assert.strictEqual(seq.ECC_TEST_JOBS, '1');
+    assert.strictEqual(seq.ECC_TEST_ONLY, 'cursor-plugin');
+    assert.strictEqual(seq.ECC_TEST_SERIAL, undefined);
+    const auto = testsRunnerEnv(null);
+    const n = Number(auto.ECC_TEST_JOBS);
+    assert.ok(n >= 1 && n <= 4, auto.ECC_TEST_JOBS);
+    if (n > 1) {
+      assert.ok(String(auto.ECC_TEST_SERIAL).includes('cursor-plugin/build.test.js'));
+      assert.ok(String(auto.ECC_TEST_SERIAL).includes('cursor-plugin/scope-guard.test.js'));
+    }
+  });
+
+  check('default tests step uses auto jobs and still strips caller ECC_TEST_*', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({ counts: {}, warnings: [] }));
+      let capturedEnv = null;
+      const files = Array.from({ length: 9 }, (_, i) => `cursor-plugin/f${i}.test.js`);
+      const runAllOut = [
+        `ECC_TEST_PLAN ${JSON.stringify({ jobs: 4, files })}`,
+        ...files.flatMap(f => [
+          `━━━ Running ${f} ━━━`,
+          '=== 1 passed, 0 failed ===',
+        ]),
+        `ECC_TEST_COMPLETE ${JSON.stringify({ counts: { planned: 9, attempted: 9, completed: 9, passed: 9, failed: 0 }, integrity: { ok: true, errors: [] } })}`,
+      ].join('\n');
+      const prev = {
+        ECC_TEST_JOBS: process.env.ECC_TEST_JOBS,
+        ECC_TEST_SKIP: process.env.ECC_TEST_SKIP,
+        ECC_TEST_ONLY: process.env.ECC_TEST_ONLY,
+        AUDIT_ROOT: process.env.AUDIT_ROOT,
+      };
+      process.env.ECC_TEST_JOBS = '8';
+      process.env.ECC_TEST_SKIP = 'mcp';
+      process.env.ECC_TEST_ONLY = 'x';
+      process.env.AUDIT_ROOT = '/tmp/ecc-audit';
+      try {
+        const result = runVerify({
+          args: {
+            base: 'HEAD',
+            phase: 'harness',
+            skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+            allowDirty: true,
+          },
+          baseline: {
+            bundle: {
+              rules: 99, agents: 72, skills: 308, commands: 107,
+              hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+            },
+            audit: {
+              repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+              consumer: { score: 0, max: 39 },
+            },
+          },
+          reportJsonPath: reportPath,
+          countCursorPluginTestFiles: () => 9,
+          spawnNode: (script, _args, opts) => {
+            const name = String(script).replace(/\\/g, '/');
+            if (name.endsWith('run-all.js')) {
+              capturedEnv = childEnv(opts && opts.env, {
+                ECC_TEST_JOBS: '8',
+                ECC_TEST_SKIP: 'mcp',
+                ECC_TEST_ONLY: 'x',
+                AUDIT_ROOT: '/tmp/ecc-audit',
+              });
+              return { status: 0, stdout: runAllOut, stderr: '', error: null };
+            }
+            return { status: 0, stdout: '', stderr: '', error: null };
+          },
+        });
+        assert.ok(capturedEnv);
+        assert.notStrictEqual(capturedEnv.ECC_TEST_JOBS, '8');
+        assert.strictEqual(capturedEnv.ECC_TEST_ONLY, 'cursor-plugin');
+        assert.strictEqual(capturedEnv.ECC_TEST_SKIP, undefined);
+        assert.strictEqual(capturedEnv.AUDIT_ROOT, undefined);
+        const jobsN = Number(capturedEnv.ECC_TEST_JOBS);
+        assert.ok(jobsN >= 1 && jobsN <= 4, capturedEnv.ECC_TEST_JOBS);
+        if (jobsN > 1) {
+          assert.ok(String(capturedEnv.ECC_TEST_SERIAL || '').includes('build.test.js'));
+        }
+        const testsStep = result.steps.find(s => s.id === 'tests');
+        assert.strictEqual(testsStep.status, 'ok', testsStep && testsStep.details);
+      } finally {
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+  });
+
+  check('tests step reports failed file and disk-count mismatch', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({ counts: {}, warnings: [] }));
+      const files = ['cursor-plugin/a.test.js', 'cursor-plugin/b.test.js'];
+      const failOut = [
+        `ECC_TEST_PLAN ${JSON.stringify({ jobs: 2, files })}`,
+        '━━━ Running cursor-plugin/a.test.js ━━━',
+        '=== 1 passed, 0 failed ===',
+        '━━━ Running cursor-plugin/b.test.js ━━━',
+        '=== 0 passed, 1 failed ===',
+        'FAIL: boom',
+      ].join('\n');
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phase: 'harness',
+          jobs: 2,
+          skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        countCursorPluginTestFiles: () => 2,
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('run-all.js')) {
+            return { status: 1, stdout: failOut, stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+      });
+      const testsStep = result.steps.find(s => s.id === 'tests');
+      assert.strictEqual(testsStep.status, 'FAIL');
+      assert.ok(/failed/.test(testsStep.details), testsStep.details);
+      assert.strictEqual(result.exitCode, 1);
+
+      const shortOut = [
+        'ECC_TEST_PLAN {"jobs":2,"files":["cursor-plugin/a.test.js"]}',
+        '━━━ Running cursor-plugin/a.test.js ━━━',
+        '=== 1 passed, 0 failed ===',
+      ].join('\n');
+      const missing = runVerify({
+        args: {
+          base: 'HEAD',
+          phase: 'harness',
+          jobs: 2,
+          skip: ['preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        countCursorPluginTestFiles: () => 2,
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('run-all.js')) {
+            return { status: 0, stdout: shortOut, stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+      });
+      const missStep = missing.steps.find(s => s.id === 'tests');
+      assert.strictEqual(missStep.status, 'FAIL');
+      assert.ok(/executed 1 ≠ disk 2/.test(missStep.details), missStep.details);
+    });
+  });
+
+  check('multi-phase runs shared steps once and labels per-phase checks', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({
+        counts: {
+          rules: 99, agents: 72, skills: 308,
+          commands: { total: 107 },
+          hooks: { events: 0, entries: 0 },
+          scripts: 41, files: 928,
+        },
+        warnings: [],
+      }));
+      const counts = { build: 0, tests: 0, facts: 0, scope: 0, bundle: 0, validate: 0 };
+      const snapDir = path.join(dir, 'mock-head-snap');
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phases: ['harness', 'rules'],
+          jobs: 1,
+          skip: ['audit-repo', 'audit-consumer', 'git-status'],
+          allowDirty: true,
+          fast: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        runPreflight: () => ({ ok: true, details: 'stub', missing: [], hint: null }),
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          fs.writeFileSync(path.join(snapDir, 'ecc-cursor', 'stub.txt'), 'x');
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('scope-guard.js')) {
+            counts.scope += 1;
+            return { status: 0, stdout: 'summary: allowed=0 guard=0 out_of_scope=0\n', stderr: '', error: null };
+          }
+          if (name.endsWith('build.js')) {
+            counts.build += 1;
+            const later = new Date(Date.now() + 2000);
+            fs.utimesSync(reportPath, later, later);
+            return { status: 0, stdout: 'warnings: 0\n', stderr: '', error: null };
+          }
+          if (name.endsWith('validate.js')) {
+            counts.validate += 1;
+            return { status: 0, stdout: 'validate OK (0 warning(s))\n', stderr: '', error: null };
+          }
+          if (name.endsWith('check-links.js')) {
+            return { status: 0, stdout: 'broken: 0\n', stderr: '', error: null };
+          }
+          if (name.endsWith('run-all.js')) {
+            counts.tests += 1;
+            const n = countCursorPluginTestFiles(REPO_ROOT);
+            const files = Array.from({ length: n }, (_, i) => `cursor-plugin/f${i}.test.js`);
+            const stdout = [
+              `ECC_TEST_PLAN ${JSON.stringify({ jobs: 1, files })}`,
+              ...files.flatMap(f => [`━━━ Running ${f} ━━━`, '=== 1 passed, 0 failed ===']),
+            ].join('\n');
+            return { status: 0, stdout, stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        collectBundleJsFiles: () => [],
+        runSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
+        runChangedJsSyntaxChecks: () => ({ ok: true, checked: 0, failures: [], details: 'checked 0 file(s)' }),
+        collectDirtyPaths: () => [],
+        runBundleFacts: () => {
+          counts.facts += 1;
+          return { ok: true, details: 'facts stub', facts: [], classes: [], frozen: [] };
+        },
+        runBundleDiffStep: () => {
+          counts.bundle += 1;
+          return {
+            ok: true,
+            details: '+0 -0 ~0 (mode report)',
+            diff: {
+              added: [],
+              removed: [],
+              changed: [],
+              counts: { added: 0, removed: 0, changed: 0 },
+              byCategory: {},
+            },
+          };
+        },
+        loadPhaseCheckModule: (id) => ({
+          run: () => ({ ok: true, details: `${id} stub` }),
+        }),
+      });
+      assert.strictEqual(counts.build, 1, 'build once');
+      assert.strictEqual(counts.tests, 1, 'tests once');
+      assert.strictEqual(counts.facts, 1, 'facts once');
+      assert.strictEqual(counts.validate, 1, 'validate once');
+      assert.strictEqual(counts.scope, 2, 'scope-guard per phase');
+      assert.strictEqual(counts.bundle, 1, 'bundle-diff compute once');
+      assert.deepStrictEqual(result.phases, ['harness', 'rules']);
+      assert.ok(result.steps.find(s => s.id === 'scope-guard[harness]'));
+      assert.ok(result.steps.find(s => s.id === 'scope-guard[rules]'));
+      const bdH = result.steps.find(s => s.id === 'bundle-diff[harness]');
+      const bdR = result.steps.find(s => s.id === 'bundle-diff[rules]');
+      assert.ok(bdH && bdR);
+      assert.strictEqual(bdH.status, 'ok', bdH.details);
+      assert.strictEqual(bdR.status, 'ok', bdR.details);
+      assert.ok(/mode none/.test(bdH.details), bdH.details);
+      assert.ok(/mode allow/.test(bdR.details), bdR.details);
+      assert.ok(result.steps.find(s => s.id === 'review-ledger[harness]'));
+      assert.ok(result.steps.find(s => s.id === 'review-ledger[rules]'));
+      assert.ok(result.steps.find(s => s.id === 'rules-frontmatter[rules]'));
+      assert.ok(!result.steps.find(s => s.id === 'scope-guard'));
+      assert.strictEqual(result.steps.filter(s => s.id === 'build').length, 1);
+      assert.strictEqual(result.steps.filter(s => s.id === 'tests').length, 1);
+    });
+  });
+
+  check('multi-phase FAIL if any phase policy fails; unknown phase exits 2 first', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({
+        counts: {
+          rules: 99, agents: 72, skills: 308,
+          commands: { total: 107 },
+          hooks: { events: 0, entries: 0 },
+          scripts: 41, files: 928,
+        },
+        warnings: [],
+      }));
+      const snapDir = path.join(dir, 'mock-head-snap');
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phases: ['harness', 'rules'],
+          skip: ['preflight', 'scope-guard', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status', 'review-ledger', 'rules-frontmatter'],
+          allowDirty: true,
+          fast: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          fs.writeFileSync(path.join(snapDir, 'ecc-cursor', 'stub.txt'), 'x');
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('build.js')) {
+            const later = new Date(Date.now() + 2000);
+            fs.utimesSync(reportPath, later, later);
+            return { status: 0, stdout: 'warnings: 0\n', stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        runBundleDiffStep: () => ({
+          ok: true,
+          details: '+1 -0 ~0 (mode report)',
+          diff: {
+            added: ['skills/new.md'],
+            removed: [],
+            changed: [],
+            counts: { added: 1, removed: 0, changed: 0 },
+            byCategory: {},
+          },
+        }),
+      });
+      const bdH = result.steps.find(s => s.id === 'bundle-diff[harness]');
+      const bdR = result.steps.find(s => s.id === 'bundle-diff[rules]');
+      assert.strictEqual(bdH.status, 'FAIL', bdH && bdH.details);
+      assert.strictEqual(bdR.status, 'FAIL', bdR && bdR.details);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.exitCode, 1);
+      assert.ok(/VERIFY: FAIL/.test(result.summary));
+    });
+
+    const unknown = runVerify({
+      args: {
+        phases: ['harness', 'no-such-phase'],
+        skip: [...CORE_STEP_IDS],
+      },
+    });
+    assert.strictEqual(unknown.exitCode, 2);
+    assert.strictEqual(unknown.steps.length, 0);
+    assert.ok(/Unknown phase/.test(unknown.error || unknown.summary));
+  });
+
+  check('CLI --phases unknown exits 2; --phase with --phases exits 1; --jobs 0 exits 1', () => {
+    const unknown = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--phases', 'harness,nope', '--skip', 'preflight,scope-guard,build,facts,validate,tests,syntax-check,check-links,audit-repo,audit-consumer,git-status'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    assert.strictEqual(unknown.status, 2, `stdout=${unknown.stdout}\nstderr=${unknown.stderr}`);
+
+    const conflict = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--phase', 'harness', '--phases', 'rules'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    assert.strictEqual(conflict.status, 1, conflict.stderr);
+    assert.ok(/Cannot combine --phase and --phases/.test(conflict.stderr), conflict.stderr);
+
+    const badJobs = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--jobs', '0'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    assert.strictEqual(badJobs.status, 1, badJobs.stderr);
+    assert.ok(/Invalid --jobs/.test(badJobs.stderr), badJobs.stderr);
   });
 
   check('bundle-diff SKIPPED when build step skipped', () => {

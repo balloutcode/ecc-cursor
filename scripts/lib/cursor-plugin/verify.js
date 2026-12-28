@@ -35,8 +35,16 @@ const {
   validateBundleDiffConfig,
   formatBuildFailure,
   pruneOrphanBundleTempDirs,
+  evaluateBundleDiffPolicy,
   DEFAULT_BUNDLE_REL: BUNDLE_DIFF_DEFAULT_REL,
 } = require('./bundle-diff');
+const {
+  parsePhasesList,
+  parseJobsValue,
+  testsRunnerEnv,
+  phaseStepId,
+  skipMatches,
+} = require('./verify-runner');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
 const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
@@ -84,6 +92,8 @@ function parseArgs(argv) {
   const args = {
     base: null,
     phase: null,
+    phases: null,
+    jobs: null,
     json: false,
     report: null,
     skip: [],
@@ -102,6 +112,10 @@ function parseArgs(argv) {
     else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
     else if (a === '--phase') args.phase = list[++i];
     else if (a.startsWith('--phase=')) args.phase = a.slice('--phase='.length);
+    else if (a === '--phases') args.phases = parsePhasesList(list[++i]);
+    else if (a.startsWith('--phases=')) args.phases = parsePhasesList(a.slice('--phases='.length));
+    else if (a === '--jobs') args.jobs = parseJobsValue(list[++i]);
+    else if (a.startsWith('--jobs=')) args.jobs = parseJobsValue(a.slice('--jobs='.length));
     else if (a === '--report') args.report = list[++i];
     else if (a.startsWith('--report=')) args.report = a.slice('--report='.length);
     else if (a === '--skip') {
@@ -112,6 +126,9 @@ function parseArgs(argv) {
     } else {
       throw new Error(`Unknown argument: ${a}`);
     }
+  }
+  if (args.phase && args.phases) {
+    throw new Error('Cannot combine --phase and --phases');
   }
   return args;
 }
@@ -1195,21 +1212,35 @@ function runVerify(options = {}) {
     return result;
   };
 
-  const maybeSkip = (id) => {
-    if (!skipSet.has(id)) return null;
+  const maybeSkip = (id, baseId) => {
+    if (!skipMatches(skipSet, id, baseId)) return null;
     return mark(createStepResult(id, 'SKIPPED', 'via --skip', 0, { countsAsFail: true }));
   };
 
   // Phase load (before steps; unknown / bad JSON → exit 2)
   let phaseId;
+  let phaseIds = [];
+  let phaseProfiles = [];
   let narrowedScope = null;
+  let narrowedScopes = [];
+  let multiPhase = false;
   try {
-    phaseId = args.phase || readCurrentPhaseId(options.currentPhasePath || CURRENT_PHASE_PATH);
-    phaseProfile = loadPhaseProfile(phaseId, {
-      phasesDir: options.phasesDir || PHASES_DIR,
-    });
+    if (typeof args.phases === 'string') {
+      phaseIds = parsePhasesList(args.phases);
+    } else if (Array.isArray(args.phases) && args.phases.length > 0) {
+      phaseIds = [...args.phases];
+    } else {
+      phaseId = args.phase || readCurrentPhaseId(options.currentPhasePath || CURRENT_PHASE_PATH);
+      phaseIds = [phaseId];
+    }
+    const phasesDir = options.phasesDir || PHASES_DIR;
+    phaseProfiles = phaseIds.map(id => loadPhaseProfile(id, { phasesDir }));
+    phaseId = phaseIds[0];
+    phaseProfile = phaseProfiles[0];
+    multiPhase = phaseIds.length > 1;
     const coreScope = loadScope(options.scopePath);
-    narrowedScope = resolvePhaseScope(coreScope, phaseProfile);
+    narrowedScopes = phaseProfiles.map(profile => resolvePhaseScope(coreScope, profile));
+    narrowedScope = narrowedScopes[0];
   } catch (err) {
     // Any phase/scope load failure → exit 2 with SUMMARY (incl. ENOENT, applyScopeNarrowing).
     const message = err && err.message ? err.message : String(err);
@@ -1218,7 +1249,8 @@ function runVerify(options = {}) {
       exitCode: 2,
       steps,
       summary: `## SUMMARY\nVERIFY: FAIL (phase)\n${message}`,
-      phaseId: args.phase || null,
+      phaseId: args.phase || (Array.isArray(args.phases) && args.phases[0]) || null,
+      phases: Array.isArray(args.phases) ? [...args.phases] : (args.phase ? [args.phase] : []),
       error: message,
       guardFilesChanged: '',
       totalMs: Date.now() - started,
@@ -1260,17 +1292,24 @@ function runVerify(options = {}) {
     }
   }
 
-  // b) scope-guard (with phase-narrowed scope)
-  {
-    const skipped = maybeSkip('scope-guard');
+  // b) scope-guard (with phase-narrowed scope; once per requested phase)
+  const scopeGuardRuns = multiPhase
+    ? phaseProfiles.map((profile, idx) => ({
+      profile,
+      scope: narrowedScopes[idx],
+      stepId: phaseStepId('scope-guard', profile.id, true),
+    }))
+    : [{ profile: phaseProfile, scope: narrowedScope, stepId: 'scope-guard' }];
+  for (const run of scopeGuardRuns) {
+    const skipped = maybeSkip(run.stepId, 'scope-guard');
     if (!skipped) {
       const t0 = Date.now();
       let tmpScopePath = null;
       try {
         const scopeArgs = ['--base', base];
-        if (narrowedScope) {
+        if (run.scope) {
           tmpScopePath = (options.writeTempScopeFile || writeTempScopeFile)(
-            narrowedScope,
+            run.scope,
             options.tmpDir
           );
           scopeArgs.push('--scope', tmpScopePath);
@@ -1282,21 +1321,27 @@ function runVerify(options = {}) {
         );
         const out = `${result.stdout}\n${result.stderr}`;
         const guardMatch = out.match(/GUARD FILES CHANGED:\n([\s\S]*?)(?:\n\n|\nsummary:)/);
+        let guardChunk = '';
         if (guardMatch) {
-          guardFilesChanged = `GUARD FILES CHANGED:\n${guardMatch[1].trimEnd()}`;
+          guardChunk = `GUARD FILES CHANGED:\n${guardMatch[1].trimEnd()}`;
         } else if (/GUARD FILES CHANGED:/.test(out)) {
-          guardFilesChanged = out.split('GUARD FILES CHANGED:')[1].split(/\nsummary:/)[0]
+          guardChunk = out.split('GUARD FILES CHANGED:')[1].split(/\nsummary:/)[0]
             .split(/\n\n/)[0]
             .replace(/^\n/, 'GUARD FILES CHANGED:\n')
             .trimEnd();
-          if (!guardFilesChanged.startsWith('GUARD')) {
-            guardFilesChanged = `GUARD FILES CHANGED:${guardFilesChanged}`;
+          if (!guardChunk.startsWith('GUARD')) {
+            guardChunk = `GUARD FILES CHANGED:${guardChunk}`;
           }
+        }
+        if (guardChunk) {
+          guardFilesChanged = guardFilesChanged
+            ? `${guardFilesChanged}\n${guardChunk}`
+            : guardChunk;
         }
         const summaryLine = (out.match(/summary:.*$/m) || [''])[0];
         const ok = result.status === 0;
         mark(createStepResult(
-          'scope-guard',
+          run.stepId,
           ok ? 'ok' : 'FAIL',
           summaryLine || `exit ${result.status}`,
           Date.now() - t0,
@@ -1398,45 +1443,91 @@ function runVerify(options = {}) {
     }
   }
 
-  // c2) bundle-diff — after build
+  // c2) bundle-diff — after build (compute once; evaluate each phase policy)
   {
-    const skipped = maybeSkip('bundle-diff');
-    if (!skipped) {
+    const bundleStepIds = multiPhase
+      ? phaseProfiles.map(p => phaseStepId('bundle-diff', p.id, true))
+      : ['bundle-diff'];
+    const anyBundleWanted = bundleStepIds.some(id => !skipMatches(skipSet, id, 'bundle-diff'));
+    if (!anyBundleWanted) {
+      for (const id of bundleStepIds) maybeSkip(id, 'bundle-diff');
+    } else if (buildStepSkipped) {
+      for (let i = 0; i < bundleStepIds.length; i += 1) {
+        const id = bundleStepIds[i];
+        const skipped = maybeSkip(id, 'bundle-diff');
+        if (!skipped) {
+          mark(createStepResult(
+            id,
+            'SKIPPED',
+            'build skipped',
+            0,
+            { countsAsFail: false }
+          ));
+        }
+      }
+    } else {
       const t0 = Date.now();
-      if (buildStepSkipped) {
-        mark(createStepResult(
-          'bundle-diff',
-          'SKIPPED',
-          'build skipped',
-          0,
-          { countsAsFail: false }
-        ));
+      const buildStep = steps.find(s => s.id === 'build');
+      const buildOk = buildStep
+        ? buildStep.status === 'ok'
+        : buildStepOk;
+      const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
+      const sharedCtx = {
+        base,
+        repoRoot,
+        buildOk,
+        headSnapshotError: options.headSnapshotError != null
+          ? options.headSnapshotError
+          : headSnapshotError,
+        runGit: options.runGit || runGit,
+        spawnNode: options.spawnNode || spawnNode,
+        headBundleRoot: options.headBundleSnapshotRoot != null
+          ? options.headBundleSnapshotRoot
+          : headBundleSnapshotRoot,
+      };
+      if (!multiPhase) {
+        const skipped = maybeSkip('bundle-diff');
+        if (!skipped) {
+          const bundleDiffResult = bundleDiffRunner({
+            ...sharedCtx,
+            bundleDiffConfig: phaseProfile.bundleDiff,
+          });
+          mark(createStepResult(
+            'bundle-diff',
+            bundleDiffResult.ok ? 'ok' : 'FAIL',
+            bundleDiffResult.details || bundleDiffResult.error || '',
+            Date.now() - t0
+          ));
+        }
       } else {
-        const buildStep = steps.find(s => s.id === 'build');
-        const buildOk = buildStep
-          ? buildStep.status === 'ok'
-          : buildStepOk;
-        const bundleDiffRunner = options.runBundleDiffStep || runBundleDiffStep;
-        const bundleDiffResult = bundleDiffRunner({
-          base,
-          repoRoot,
-          buildOk,
-          headSnapshotError: options.headSnapshotError != null
-            ? options.headSnapshotError
-            : headSnapshotError,
-          bundleDiffConfig: phaseProfile.bundleDiff,
-          runGit: options.runGit || runGit,
-          spawnNode: options.spawnNode || spawnNode,
-          headBundleRoot: options.headBundleSnapshotRoot != null
-            ? options.headBundleSnapshotRoot
-            : headBundleSnapshotRoot,
+        const computed = bundleDiffRunner({
+          ...sharedCtx,
+          bundleDiffConfig: undefined,
         });
-        mark(createStepResult(
-          'bundle-diff',
-          bundleDiffResult.ok ? 'ok' : 'FAIL',
-          bundleDiffResult.details || bundleDiffResult.error || '',
-          Date.now() - t0
-        ));
+        const elapsed = Date.now() - t0;
+        for (let i = 0; i < phaseProfiles.length; i += 1) {
+          const profile = phaseProfiles[i];
+          const id = bundleStepIds[i];
+          const skipped = maybeSkip(id, 'bundle-diff');
+          if (skipped) continue;
+          if (!computed || !computed.diff) {
+            mark(createStepResult(
+              id,
+              'FAIL',
+              (computed && (computed.details || computed.error)) || 'bundle-diff compute failed',
+              i === 0 ? elapsed : 0
+            ));
+            continue;
+          }
+          const policyFn = options.evaluateBundleDiffPolicy || evaluateBundleDiffPolicy;
+          const policy = policyFn(computed.diff, profile.bundleDiff);
+          mark(createStepResult(
+            id,
+            policy.ok ? 'ok' : 'FAIL',
+            policy.details || '',
+            i === 0 ? elapsed : 0
+          ));
+        }
       }
     }
   }
@@ -1514,10 +1605,7 @@ function runVerify(options = {}) {
         [],
         {
           cwd: repoRoot,
-          env: {
-            ECC_TEST_ONLY: 'cursor-plugin',
-            ECC_TEST_JOBS: '1',
-          },
+          env: (options.testsRunnerEnv || testsRunnerEnv)(args.jobs),
         }
       );
       const parsed = parseTestRunnerOutput(result.stdout, result.stderr);
@@ -1690,35 +1778,38 @@ function runVerify(options = {}) {
     }
   }
 
-  // phase checks
-  for (const check of phaseProfile.checks || []) {
-    const id = check.id;
-    const skipped = maybeSkip(id);
-    if (skipped) continue;
-    const t0 = Date.now();
-    try {
-      const mod = (options.loadPhaseCheckModule || loadPhaseCheckModule)(
-        check.module || id,
-        options.phaseChecksDir || PHASE_CHECKS_DIR
-      );
-      const ctx = {
-        repoRoot,
-        base,
-        phaseId,
-        phaseProfile,
-        baseline,
-        args,
-      };
-      const outcome = mod.run(ctx);
-      const ok = Boolean(outcome && outcome.ok === true);
-      mark(createStepResult(
-        id,
-        ok ? 'ok' : 'FAIL',
-        (outcome && outcome.details) || '',
-        Date.now() - t0
-      ));
-    } catch (err) {
-      mark(createStepResult(id, 'FAIL', err.message, Date.now() - t0));
+  // phase checks (per requested phase; labeled when --phases has 2+)
+  for (const profile of phaseProfiles) {
+    for (const check of profile.checks || []) {
+      const baseId = check.id;
+      const id = phaseStepId(baseId, profile.id, multiPhase);
+      const skipped = maybeSkip(id, baseId);
+      if (skipped) continue;
+      const t0 = Date.now();
+      try {
+        const mod = (options.loadPhaseCheckModule || loadPhaseCheckModule)(
+          check.module || baseId,
+          options.phaseChecksDir || PHASE_CHECKS_DIR
+        );
+        const ctx = {
+          repoRoot,
+          base,
+          phaseId: profile.id,
+          phaseProfile: profile,
+          baseline,
+          args,
+        };
+        const outcome = mod.run(ctx);
+        const ok = Boolean(outcome && outcome.ok === true);
+        mark(createStepResult(
+          id,
+          ok ? 'ok' : 'FAIL',
+          (outcome && outcome.details) || '',
+          Date.now() - t0
+        ));
+      } catch (err) {
+        mark(createStepResult(id, 'FAIL', err.message, Date.now() - t0));
+      }
     }
   }
 
@@ -1736,7 +1827,9 @@ function runVerify(options = {}) {
     steps,
     summary,
     phaseId,
+    phases: phaseIds,
     phaseProfile,
+    phaseProfiles,
     base,
     guardFilesChanged,
     factsReportSection,
@@ -1763,9 +1856,16 @@ function renderFullReport(result) {
     parts.push('');
     parts.push(result.factsReportSection);
   }
-  if (result.phaseProfile && result.phaseProfile.acceptance) {
-    parts.push('');
-    parts.push(`acceptance: ${result.phaseProfile.acceptance}`);
+  const profiles = Array.isArray(result.phaseProfiles) && result.phaseProfiles.length > 0
+    ? result.phaseProfiles
+    : (result.phaseProfile ? [result.phaseProfile] : []);
+  for (const profile of profiles) {
+    if (profile && profile.acceptance) {
+      parts.push('');
+      parts.push(profiles.length > 1
+        ? `acceptance[${profile.id}]: ${profile.acceptance}`
+        : `acceptance: ${profile.acceptance}`);
+    }
   }
   return parts.join('\n');
 }
@@ -1781,6 +1881,11 @@ module.exports = {
   FIVE_TREES,
   PhaseLoadError,
   parseArgs,
+  parsePhasesList,
+  parseJobsValue,
+  resolveTestJobs: require('./verify-runner').resolveTestJobs,
+  testsRunnerEnv,
+  SERIAL_CURSOR_PLUGIN_TEST_FILES: require('./verify-runner').SERIAL_CURSOR_PLUGIN_TEST_FILES,
   resolveDefaultBase,
   loadBaseline,
   readCurrentPhaseId,
@@ -1829,4 +1934,5 @@ module.exports = {
   runBundleDiffStep,
   mergeBundleDiff,
   snapshotHeadBundle,
+  evaluateBundleDiffPolicy,
 };
