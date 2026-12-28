@@ -537,23 +537,87 @@ function expandNegationContractions(s) {
     .replace(/\bshouldn't\b/gi, 'should not');
 }
 
+function isPathPunctChar(ch) {
+  return ch === '/' || ch === '\\' || ch === '.';
+}
+
+function isGlobStarAt(s, i) {
+  if (!s || s[i] !== '*') return false;
+  const prev = i > 0 ? s[i - 1] : '';
+  const next = i + 1 < s.length ? s[i + 1] : '';
+  if (prev === '*' || next === '*') {
+    const left = prev === '*' ? (i > 1 ? s[i - 2] : '') : prev;
+    const right = next === '*' ? (i + 2 < s.length ? s[i + 2] : '') : next;
+    return isPathPunctChar(left) || isPathPunctChar(right);
+  }
+  return isPathPunctChar(prev) || isPathPunctChar(next)
+    || /[\p{L}\p{N}_-]/u.test(prev) || /[\p{L}\p{N}_-]/u.test(next);
+}
+
+function stripMarkdownEmphasis(s) {
+  let out = String(s || '');
+  out = out.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, (m, inner) => (
+    inner.includes('*') || inner.includes('\n') ? m : ` ${inner} `
+  ));
+  out = out.replace(/(^|[^*])\*(?=\S)([^*\n]*?\S)\*(?!\*)/g, (m, pre, inner, offset, str) => {
+    const open = offset + pre.length;
+    const close = open + 1 + inner.length;
+    const openPrev = open > 0 ? str[open - 1] : '';
+    const openNext = str[open + 1] || '';
+    const closePrev = close > 0 ? str[close - 1] : '';
+    const closeNext = close + 1 < str.length ? str[close + 1] : '';
+    if (isPathPunctChar(openPrev) || isPathPunctChar(openNext)
+      || isPathPunctChar(closePrev) || isPathPunctChar(closeNext)) {
+      return m;
+    }
+    return `${pre} ${inner} `;
+  });
+  return out;
+}
+
+function replaceNonGlobStars(s) {
+  return String(s || '').replace(/\*/g, (ch, offset, str) => (isGlobStarAt(str, offset) ? '*' : ' '));
+}
+
+function replaceNegationColons(s) {
+  return String(s || '').replace(/[:：]+/g, (m, offset, whole) => {
+    if (m !== ':') return ' ';
+    const prev = offset > 0 ? whole[offset - 1] : '';
+    const prev2 = offset > 1 ? whole[offset - 2] : '';
+    const next = whole[offset + 1] || '';
+    if (/[A-Za-z]/.test(prev) && !/[A-Za-z0-9_]/.test(prev2) && (next === '/' || next === '\\')) {
+      return ':';
+    }
+    return ' ';
+  });
+}
+
 function normalizeNegationWindow(s) {
-  return expandNegationContractions(s)
-    .replace(/[`"“”«»„‟*_~]+/g, ' ')
-    .replace(/(^|[^\p{L}\p{N}_])'|'(?=$|[^\p{L}\p{N}_])/gu, '$1 ')
-    .replace(/[:：,;()[\]{}]+/g, ' ')
-    .replace(/\s+/g, ' ');
+  let t = expandNegationContractions(s);
+  t = stripMarkdownEmphasis(t);
+  t = t.replace(/[`"“”«»„‟_~]+/g, ' ');
+  t = replaceNonGlobStars(t);
+  t = t.replace(/(^|[^\p{L}\p{N}_])'|'(?=$|[^\p{L}\p{N}_])/gu, '$1 ');
+  t = replaceNegationColons(t);
+  t = t.replace(/[,;()[\]{}]+/g, ' ');
+  t = t.replace(/\s+/g, ' ');
+  return t;
 }
 
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
-  // Path/word tokens may end with / or \ (rules/, scripts\). Standalone ./ ../
-  // are tokens. A leading / or \ requires a non-empty path body so bare /, \,
-  // //, /\, /., and stripped ~/ cannot glue a later git-push onto the negation.
+  // Path/word tokens may end with / \ or glob * (rules/, /tmp/ecc-*, rules/*).
+  // Standalone ./ ../ are tokens. A leading / or \ requires a non-empty path
+  // body so bare /, \, //, /\, /., and stripped ~/ cannot glue a later
+  // git-push onto the negation. Bare * is not a token. Windows drive paths
+  // (C:/tmp/ecc-*, C:\tmp\ecc-*) and globs such as *.js remain tokens.
   // Hidden and absolute paths (/.gitignore, /tmp/ecc-foo, and ~/.cursor after
   // ~ is stripped) remain tokens. Sentence-ending trailing . stays excluded
   // so "foo." / "..." cannot glue a later git-push onto the negation.
-  const token = String.raw`(?:\.\.?[\\/]|[\\/]\.?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?[\\/]?|(?:\.\.?[\\/])?\.?[\p{L}\p{N}_'@](?:[\p{L}\p{N}_'@./\\-]*[\p{L}\p{N}_'@])?[\\/]?)`;
+  const pathChar = String.raw`[\p{L}\p{N}_'@]`;
+  const pathMid = String.raw`[\p{L}\p{N}_'@./\\*-]`;
+  const pathEnd = String.raw`(?:${pathChar}|\*)`;
+  const token = String.raw`(?:\.\.?[\\/]|[A-Za-z]:[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|\*+(?:\.|[\\/])?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|(?:\.\.?[\\/])?\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?)`;
   return new RegExp(
     String.raw`(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+${token})*\s*$`,
     'iu'
@@ -574,10 +638,14 @@ function stripMarkdownMarkers(src) {
   // prefixes stay line-local. Collapse spaces so match and negation indices
   // refer to the same cleaned string. Underscores inside identifiers
   // (git_push, git__push) stay; only markdown wrappers (_push_, __push__) become spaces.
-  return String(src || '')
-    .replace(/[*`~]/g, ' ')
-    .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, ' ')
-    .replace(/[^\S\r\n]+/g, ' ');
+  // Path-glob * (/tmp/ecc-*, rules/*, *.js, C:/tmp/ecc-*) stays so negation
+  // tokens survive; markdown emphasis (*word*, **push**) is still stripped.
+  let s = stripMarkdownEmphasis(src);
+  s = s.replace(/[`~]/g, ' ');
+  s = replaceNonGlobStars(s);
+  s = s.replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, ' ');
+  s = s.replace(/[^\S\r\n]+/g, ' ');
+  return s;
 }
 
 function hasUnnegatedGitWrite(src) {
@@ -597,7 +665,7 @@ function isNewConstraintClause(afterComma) {
 }
 
 function isPathDotBoundary(ch) {
-  return ch === '' || /\s/.test(ch) || ch === '/' || ch === '\\'
+  return ch === '' || /\s/.test(ch) || ch === '/' || ch === '\\' || ch === '*'
     || ch === '`' || ch === "'" || ch === '"' || ch === '(' || ch === '[';
 }
 
@@ -606,7 +674,7 @@ function isFilenameDot(line, i) {
   const prev = i > 0 ? line[i - 1] : '';
   const next = i + 1 < line.length ? line[i + 1] : '';
   const next2 = i + 2 < line.length ? line[i + 2] : '';
-  const word = /[\p{L}\p{N}_-]/u;
+  const word = /[\p{L}\p{N}_*-]/u;
   const hiddenNext = /[\p{L}\p{N}_]/u;
   const slash = ch => ch === '/' || ch === '\\';
 
