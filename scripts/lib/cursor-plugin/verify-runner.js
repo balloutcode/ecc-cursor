@@ -14,14 +14,16 @@ const JOBS_MAX = 16;
 const AUTO_JOBS_CAP = 4;
 
 /**
- * Suites that mutate the shared checkout.
+ * Suites that mutate the shared checkout or spawn verify.js / build.js
+ * against the live repo (no isolated output dir).
  * - Build writers spawn scripts/cursor-plugin/build.js against repo build/.
  * - scope-guard.test.js writes temporary files into the live worktree.
+ * - verify.test.js CLI cases spawn verify.js on the live repo.
  * These run one-at-a-time after the parallel pool (ECC_TEST_SERIAL).
  *
- * Read-only consumers of build/ (validate-rules, rules-frontmatter, verify CLI
- * facts/syntax) stay in the pool: writers are held until the pool finishes, so
- * the tree produced by verify's own build step stays stable.
+ * Read-only consumers of build/ (validate-rules, rules-frontmatter) stay in
+ * the pool: writers are held until the pool finishes, so the tree produced
+ * by verify's own build step stays stable.
  */
 const SERIAL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
   'cursor-plugin/agents.test.js',
@@ -31,6 +33,7 @@ const SERIAL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
   'cursor-plugin/rules.test.js',
   'cursor-plugin/scope-guard.test.js',
   'cursor-plugin/skills.test.js',
+  'cursor-plugin/verify.test.js',
 ]);
 
 function parsePhasesList(raw) {
