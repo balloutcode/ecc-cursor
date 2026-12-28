@@ -72,18 +72,18 @@ Every regular `tests/cursor-plugin/**/*.test.js` file on disk is still
 executed. The `tests` SUMMARY row keeps `exit 0; files N; passed M; failed 0`.
 
 On this 4-CPU VM most of the tests step is serial by necessity (`verify.test.js`
-alone is 42.1s), so `--jobs auto` matches `--jobs 1` within noise. The
+alone is 38.0s), so `--jobs auto` matches `--jobs 1` within noise. The
 multi-phase flag is the large saving: one shared pass instead of three full
 verifies.
 
 ## Measured timings (this branch, base `15354ec9`)
 
-Live counts on this HEAD: `files 15; passed 538`. `node --test tests/cursor-plugin/verify.test.js`: 83 passed, 0 failed, 42.1s.
+Live counts on this HEAD: `files 15; passed 538`. `node --test tests/cursor-plugin/verify.test.js`: 83 passed, 0 failed, 38.0s.
 
 | Command | Wall | tests step | Result |
 |---|---:|---:|---|
-| `verify.js --phase harness` (auto) | 94.9s | 85.2s | PASS; files 15; passed 538 |
-| `verify.js --phases harness,rules --base 15354ec9…` | 97.4s | 84.8s | PASS; files 15; passed 538 |
+| `verify.js --phase harness` (auto) | 94.1s | 84.6s | PASS; files 15; passed 538 |
+| `verify.js --phases harness,rules --base 15354ec9…` | 94.3s | 84.6s | PASS; files 15; passed 538 |
 
 `--phases harness,rules --base <sha>` covers the same phase policies as
-separate `--phase harness` and `--phase rules` verifies in one ~97s run.
+separate `--phase harness` and `--phase rules` verifies in one ~94s run.
