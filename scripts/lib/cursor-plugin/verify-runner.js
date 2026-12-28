@@ -17,9 +17,9 @@ const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 
 /**
  * Proven-isolated, read-only (or /tmp-only) cursor-plugin tests that may
- * run in the worker pool. Every other tests/cursor-plugin/*.test.js file
- * on disk — including newly added or unknown suites — is serial by default
- * until it is audited and added here.
+ * run in the worker pool. Every other nested or top-level cursor-plugin
+ * `.test.js` file on disk — including newly added or unknown suites — is
+ * serial by default until it is audited and added here.
  */
 const PARALLEL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
   'cursor-plugin/facts.test.js',
@@ -72,14 +72,31 @@ function resolveTestJobs(jobs, cpuCount = os.cpus().length) {
   return jobs;
 }
 
+function walkCursorPluginTestFiles(dir, testsRoot, acc) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkCursorPluginTestFiles(full, testsRoot, acc);
+    } else if (entry.isFile() && entry.name.endsWith('.test.js')) {
+      acc.push(path.relative(testsRoot, full).split(path.sep).join('/'));
+    }
+  }
+}
+
+/**
+ * Recursively list regular `*.test.js` files under tests/cursor-plugin/,
+ * matching tests/run-all.js discovery. Directories named `*.test.js` are
+ * walked, not listed. Paths are POSIX, relative to tests/, sorted.
+ */
 function listCursorPluginTestFiles(repoRoot) {
   const root = repoRoot || DEFAULT_REPO_ROOT;
-  const dir = path.join(root, 'tests', 'cursor-plugin');
+  const testsRoot = path.join(root, 'tests');
+  const dir = path.join(testsRoot, 'cursor-plugin');
   if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir)
-    .filter(name => name.endsWith('.test.js'))
-    .sort()
-    .map(name => `cursor-plugin/${name}`);
+  const acc = [];
+  walkCursorPluginTestFiles(dir, testsRoot, acc);
+  return acc.sort();
 }
 
 function serialCursorPluginTestFiles(repoRoot) {
@@ -95,8 +112,8 @@ function serialTestPatterns(repoRoot) {
  * Env overrides for tests/run-all.js. Caller ECC_TEST_* must already be
  * stripped by childEnv; these values are the only ones the child sees.
  * --jobs 1 keeps the historical sequential spawn (no SERIAL).
- * ECC_TEST_SERIAL is computed from tests/cursor-plugin/*.test.js on disk:
- * any file not in PARALLEL_CURSOR_PLUGIN_TEST_FILES runs serial.
+ * ECC_TEST_SERIAL is computed from recursive cursor-plugin `.test.js` files
+ * on disk: any file not in PARALLEL_CURSOR_PLUGIN_TEST_FILES runs serial.
  */
 function testsRunnerEnv(jobs, repoRoot) {
   const n = resolveTestJobs(jobs);

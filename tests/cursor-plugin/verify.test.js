@@ -19,6 +19,7 @@ const {
   parseJobsValue,
   testsRunnerEnv,
   PARALLEL_CURSOR_PLUGIN_TEST_FILES,
+  listCursorPluginTestFiles,
   loadPhaseProfile,
   PhaseLoadError,
   compareBundleCounts,
@@ -638,9 +639,14 @@ function runTests() {
   check('countCursorPluginTestFiles matches disk', () => {
     const n = countCursorPluginTestFiles(REPO_ROOT);
     assert.ok(n >= 9);
-    const dir = path.join(REPO_ROOT, 'tests', 'cursor-plugin');
-    const expected = fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).length;
-    assert.strictEqual(n, expected);
+    const listed = listCursorPluginTestFiles(REPO_ROOT);
+    assert.strictEqual(n, listed.length);
+    assert.deepStrictEqual(listed, [...listed].sort());
+    for (const file of listed) {
+      assert.ok(file.startsWith('cursor-plugin/'), file);
+      assert.ok(!file.includes('\\'), file);
+      assert.ok(file.endsWith('.test.js'), file);
+    }
   });
 
   check('parseTestRunnerOutput ignores Results: inside PASS: test names', () => {
@@ -1230,6 +1236,68 @@ function runTests() {
         'allowlisted facts.test.js must stay in the pool'
       );
       assert.deepStrictEqual(serial, [...serial].sort());
+    });
+  });
+
+  check('nested unknown cursor-plugin test files are discovered, counted, and serial', () => {
+    withTempDir(dir => {
+      const testDir = path.join(dir, 'tests', 'cursor-plugin');
+      const nestedDir = path.join(testDir, 'nested');
+      fs.mkdirSync(nestedDir, { recursive: true });
+      fs.writeFileSync(path.join(testDir, 'facts.test.js'), "'use strict';\n");
+      fs.writeFileSync(
+        path.join(nestedDir, 'hidden-writer.test.js'),
+        "'use strict';\n"
+      );
+      const listed = listCursorPluginTestFiles(dir);
+      assert.ok(
+        listed.includes('cursor-plugin/nested/hidden-writer.test.js'),
+        `nested file must be listed, got ${listed.join(',')}`
+      );
+      assert.deepStrictEqual(listed, [...listed].sort());
+      assert.strictEqual(countCursorPluginTestFiles(dir), listed.length);
+      assert.strictEqual(countCursorPluginTestFiles(dir), 2);
+      const env = testsRunnerEnv(4, dir);
+      const serial = String(env.ECC_TEST_SERIAL || '').split(',').filter(Boolean);
+      assert.ok(
+        serial.includes('cursor-plugin/nested/hidden-writer.test.js'),
+        `nested unknown file must be serial, got ${env.ECC_TEST_SERIAL}`
+      );
+      assert.ok(
+        !serial.includes('cursor-plugin/facts.test.js'),
+        'allowlisted facts.test.js must stay in the pool'
+      );
+    });
+  });
+
+  check('directory named *.test.js is not listed; nested regular files inside it are', () => {
+    withTempDir(dir => {
+      const testDir = path.join(dir, 'tests', 'cursor-plugin');
+      const fakeDir = path.join(testDir, 'dir.test.js');
+      fs.mkdirSync(fakeDir, { recursive: true });
+      fs.writeFileSync(path.join(testDir, 'facts.test.js'), "'use strict';\n");
+      fs.writeFileSync(path.join(fakeDir, 'inside.test.js'), "'use strict';\n");
+      const listed = listCursorPluginTestFiles(dir);
+      assert.ok(
+        !listed.includes('cursor-plugin/dir.test.js'),
+        `directory dir.test.js must not be listed, got ${listed.join(',')}`
+      );
+      assert.ok(
+        listed.includes('cursor-plugin/dir.test.js/inside.test.js'),
+        `regular file inside dir.test.js must be listed, got ${listed.join(',')}`
+      );
+      assert.strictEqual(countCursorPluginTestFiles(dir), listed.length);
+      assert.strictEqual(countCursorPluginTestFiles(dir), 2);
+      const env = testsRunnerEnv(4, dir);
+      const serial = String(env.ECC_TEST_SERIAL || '').split(',').filter(Boolean);
+      assert.ok(
+        serial.includes('cursor-plugin/dir.test.js/inside.test.js'),
+        `file inside dir.test.js must be serial, got ${env.ECC_TEST_SERIAL}`
+      );
+      assert.ok(
+        !serial.includes('cursor-plugin/dir.test.js'),
+        'directory name must not appear in ECC_TEST_SERIAL'
+      );
     });
   });
 

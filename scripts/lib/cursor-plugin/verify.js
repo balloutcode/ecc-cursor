@@ -44,6 +44,7 @@ const {
   testsRunnerEnv,
   phaseStepId,
   skipMatches,
+  listCursorPluginTestFiles,
 } = require('./verify-runner');
 
 const REPO_ROOT = SCOPE_REPO_ROOT;
@@ -782,11 +783,9 @@ function evaluateTestResults(parsed, processStatus, opts = {}) {
   return { ok, reasons, details };
 }
 
-/** Count tests/cursor-plugin/*.test.js on disk (not recursive). */
+/** Count regular cursor-plugin `.test.js` files on disk (recursive). */
 function countCursorPluginTestFiles(repoRoot = REPO_ROOT) {
-  const dir = path.join(repoRoot, 'tests', 'cursor-plugin');
-  if (!fs.existsSync(dir)) return 0;
-  return fs.readdirSync(dir).filter(name => name.endsWith('.test.js')).length;
+  return listCursorPluginTestFiles(repoRoot).length;
 }
 
 /**
@@ -1920,6 +1919,7 @@ module.exports = {
   parseJobsValue,
   resolveTestJobs: require('./verify-runner').resolveTestJobs,
   testsRunnerEnv,
+  listCursorPluginTestFiles,
   PARALLEL_CURSOR_PLUGIN_TEST_FILES: require('./verify-runner').PARALLEL_CURSOR_PLUGIN_TEST_FILES,
   resolveDefaultBase,
   loadBaseline,
