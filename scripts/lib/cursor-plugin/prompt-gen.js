@@ -541,17 +541,35 @@ function isPathPunctChar(ch) {
   return ch === '/' || ch === '\\' || ch === '.';
 }
 
+function isPathGlobPunctChar(ch) {
+  return isPathPunctChar(ch) || ch === '-';
+}
+
+function globStarTokenHasPathPunct(s, i) {
+  let start = i;
+  let end = i + 1;
+  while (start > 0 && !/\s/.test(s[start - 1])) start -= 1;
+  while (end < s.length && !/\s/.test(s[end])) end += 1;
+  for (let j = start; j < end; j += 1) {
+    if (isPathGlobPunctChar(s[j])) return true;
+  }
+  return false;
+}
+
 function isGlobStarAt(s, i) {
+  // Path globs keep *: adjacent to / \ . -, or inside a token that already
+  // contains that punctuation (/tmp/ecc-*, rules/*, *.js, **/.gitignore,
+  // ./*, /tmp/ecc-foo*). Bare *, **push**, git*push, and " *push" are not globs.
   if (!s || s[i] !== '*') return false;
   const prev = i > 0 ? s[i - 1] : '';
   const next = i + 1 < s.length ? s[i + 1] : '';
+  if (isPathGlobPunctChar(prev) || isPathGlobPunctChar(next)) return true;
   if (prev === '*' || next === '*') {
     const left = prev === '*' ? (i > 1 ? s[i - 2] : '') : prev;
     const right = next === '*' ? (i + 2 < s.length ? s[i + 2] : '') : next;
-    return isPathPunctChar(left) || isPathPunctChar(right);
+    if (isPathGlobPunctChar(left) || isPathGlobPunctChar(right)) return true;
   }
-  return isPathPunctChar(prev) || isPathPunctChar(next)
-    || /[\p{L}\p{N}_-]/u.test(prev) || /[\p{L}\p{N}_-]/u.test(next);
+  return globStarTokenHasPathPunct(s, i);
 }
 
 function stripMarkdownEmphasis(s) {
@@ -607,30 +625,39 @@ function normalizeNegationWindow(s) {
 function isNegatedBefore(src, index) {
   const before = normalizeNegationWindow(stripFakeProhibitions(clausePrefix(src, index)));
   // Path/word tokens may end with / \ or glob * (rules/, /tmp/ecc-*, rules/*).
-  // Standalone ./ ../ are tokens. A leading / or \ requires a non-empty path
-  // body so bare /, \, //, /\, /., and stripped ~/ cannot glue a later
-  // git-push onto the negation. Bare * is not a token. Windows drive paths
-  // (C:/tmp/ecc-*, C:\tmp\ecc-*) and globs such as *.js remain tokens.
-  // Hidden and absolute paths (/.gitignore, /tmp/ecc-foo, and ~/.cursor after
-  // ~ is stripped) remain tokens. Sentence-ending trailing . stays excluded
-  // so "foo." / "..." cannot glue a later git-push onto the negation.
+  // Standalone ./ ../ and glob continuations (./* ../* ./**/*.js) are tokens.
+  // A leading / or \ requires a non-empty path body so bare /, \, //, /\, /.,
+  // and stripped ~/ cannot glue a later git-push onto the negation. Bare *
+  // and ** are not tokens. Windows drive paths (C:/tmp/ecc-*, C:\tmp\ecc-*)
+  // and globs such as *.js, *.*, .*, **/.gitignore, **/*.js, */*.js remain
+  // tokens. Hidden and absolute paths (/.gitignore, /tmp/ecc-foo, and
+  // ~/.cursor after ~ is stripped) remain tokens. Sentence-ending trailing .
+  // stays excluded so "foo." / "..." cannot glue a later git-push onto the
+  // negation.
   const pathChar = String.raw`[\p{L}\p{N}_'@]`;
+  const pathCharOrStar = String.raw`[\p{L}\p{N}_'@*]`;
   const pathMid = String.raw`[\p{L}\p{N}_'@./\\*-]`;
   const pathEnd = String.raw`(?:${pathChar}|\*)`;
-  const token = String.raw`(?:\.\.?[\\/]|[A-Za-z]:[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|\*+(?:\.|[\\/])?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|(?:\.\.?[\\/])?\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?)`;
+  const token = String.raw`(?:\.\.?[\\/](?:${pathMid}*${pathCharOrStar})?|\.\*+|\*+(?:[\\/.]${pathMid}*|${pathChar}(?:${pathMid}*${pathEnd})?)|[A-Za-z]:[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|(?:\.\.?[\\/])?\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?)`;
   return new RegExp(
     String.raw`(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+${token})*\s*$`,
     'iu'
   ).test(before);
 }
 
-function hasUnnegatedMatch(src, re) {
+function hasUnnegatedMatch(src, re, negSrc) {
+  const negationSrc = negSrc == null ? src : negSrc;
   re.lastIndex = 0;
   let m;
   while ((m = re.exec(src))) {
-    if (!isNegatedBefore(src, m.index)) return true;
+    if (!isNegatedBefore(negationSrc, m.index)) return true;
   }
   return false;
+}
+
+function starToSpaceView(s) {
+  // 1:1 so match.index on the write-command view indexes the glob-preserving string.
+  return String(s || '').replace(/\*/g, ' ');
 }
 
 function stripMarkdownMarkers(src) {
@@ -638,8 +665,10 @@ function stripMarkdownMarkers(src) {
   // prefixes stay line-local. Collapse spaces so match and negation indices
   // refer to the same cleaned string. Underscores inside identifiers
   // (git_push, git__push) stay; only markdown wrappers (_push_, __push__) become spaces.
-  // Path-glob * (/tmp/ecc-*, rules/*, *.js, C:/tmp/ecc-*) stays so negation
-  // tokens survive; markdown emphasis (*word*, **push**) is still stripped.
+  // Path-glob * (/tmp/ecc-*, rules/*, *.js, **/.gitignore, ./*, C:/tmp/ecc-*)
+  // stays so negation tokens survive; markdown emphasis (*word*, **push**)
+  // and unmatched write-command stars (git *push, git*push) become spaces
+  // on the write-command match view.
   let s = stripMarkdownEmphasis(src);
   s = s.replace(/[`~]/g, ' ');
   s = replaceNonGlobStars(s);
@@ -648,16 +677,17 @@ function stripMarkdownMarkers(src) {
   return s;
 }
 
-function hasUnnegatedGitWrite(src) {
-  return hasUnnegatedMatch(src, /\bgit\s+(?:commit|push)\b/gi);
+function hasUnnegatedGitWrite(src, negSrc) {
+  return hasUnnegatedMatch(src, /\bgit\s+(?:commit|push)\b/gi, negSrc);
 }
 
 function hasUnnegatedCommitPush(src) {
   const cleaned = stripMarkdownMarkers(src);
-  return hasUnnegatedMatch(cleaned, /\bcommit and push\b/gi)
-    || hasUnnegatedMatch(cleaned, /\bcommit\s*\+\s*push\b/gi)
-    || hasUnnegatedMatch(cleaned, /(?<![\p{L}\p{N}_])закоммить\s+и\s+запушь(?![\p{L}\p{N}_])/giu)
-    || hasUnnegatedGitWrite(cleaned);
+  const writeView = starToSpaceView(cleaned);
+  return hasUnnegatedMatch(writeView, /\bcommit\s+and\s+push\b/gi, cleaned)
+    || hasUnnegatedMatch(writeView, /\bcommit\s*\+\s*push\b/gi, cleaned)
+    || hasUnnegatedMatch(writeView, /(?<![\p{L}\p{N}_])закоммить\s+и\s+запушь(?![\p{L}\p{N}_])/giu, cleaned)
+    || hasUnnegatedGitWrite(writeView, cleaned);
 }
 
 function isNewConstraintClause(afterComma) {
@@ -683,7 +713,7 @@ function isFilenameDot(line, i) {
   if (isPathDotBoundary(prev)) {
     if (slash(next)) return true;
     if (next === '.' && slash(next2)) return true;
-    if (hiddenNext.test(next)) return true;
+    if (hiddenNext.test(next) || next === '*') return true;
   }
 
   if (prev === '.' && slash(next)) {

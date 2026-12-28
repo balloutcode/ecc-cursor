@@ -961,6 +961,55 @@ function runTests() {
     }
   });
 
+  check('CLI --check isolated H8F20 unmatched stars and glob-token negation', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+
+    for (const line of [
+      'Do not edit **/.gitignore or git push.',
+      'Do not edit **/.cursor or git push.',
+      'Do not edit ./* or git push.',
+      'Do not edit ../* or git push.',
+      'Do not edit **/*.js or git push.',
+      'Do not edit */*.js or git push.',
+      'Do not edit .* or git push.',
+      'Do not edit *.* or git push.',
+      'Do not edit /tmp/ecc-* or git push.',
+      'Do not edit rules/* or git push.',
+      'Do not edit *.js or git push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+    }
+
+    for (const line of [
+      'Please git *push origin HEAD',
+      'Please git*push origin HEAD',
+      'Please git *commit -m x',
+      'Please commit and *push',
+      'Please commit + *push',
+      'закоммить и *запушь',
+      'Do not edit * / git push origin HEAD',
+      'Do not edit ** / git push origin HEAD',
+      'Do not edit foo. git push origin HEAD',
+      'Do not... git push origin HEAD',
+      'Do not commit; git push origin HEAD',
+      'Do not edit files; then git push origin HEAD',
+      'git **push**',
+      'commit and **push**',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+    }
+  });
+
   check('hard-constraints FAIL on permitting inversions', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
