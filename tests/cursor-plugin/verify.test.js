@@ -1198,6 +1198,8 @@ function runTests() {
     }
     assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/scope-guard.test.js'));
     assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/verify.test.js'));
+    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/bundle-diff.test.js'));
+    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/dev-hooks.test.js'));
     const verifySrc = fs.readFileSync(path.join(dir, 'verify.test.js'), 'utf8');
     assert.ok(verifySrc.includes('VERIFY_CLI'), 'verify.test.js spawns verify CLI');
   });

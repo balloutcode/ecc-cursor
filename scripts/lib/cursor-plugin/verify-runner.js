@@ -19,17 +19,22 @@ const AUTO_JOBS_CAP = 4;
  * - Build writers spawn scripts/cursor-plugin/build.js against repo build/.
  * - scope-guard.test.js writes temporary files into the live worktree.
  * - verify.test.js CLI cases spawn verify.js on the live repo.
+ * - bundle-diff.test.js and dev-hooks.test.js are git-heavy; together they
+ *   inflate from <6s sequential to >20s under a worker pool on this harness.
  * These run one-at-a-time after the parallel pool (ECC_TEST_SERIAL).
  *
- * Read-only consumers of build/ (validate-rules, rules-frontmatter) stay in
- * the pool: writers are held until the pool finishes, so the tree produced
- * by verify's own build step stays stable.
+ * Read-only / temp-isolated consumers (facts, mcp, review-ledger,
+ * validate-rules, rules-frontmatter) stay in the pool: writers are held
+ * until the pool finishes, so the tree produced by verify's own build step
+ * stays stable.
  */
 const SERIAL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
   'cursor-plugin/agents.test.js',
   'cursor-plugin/build.test.js',
+  'cursor-plugin/bundle-diff.test.js',
   'cursor-plugin/claude-paths.test.js',
   'cursor-plugin/commands.test.js',
+  'cursor-plugin/dev-hooks.test.js',
   'cursor-plugin/rules.test.js',
   'cursor-plugin/scope-guard.test.js',
   'cursor-plugin/skills.test.js',
