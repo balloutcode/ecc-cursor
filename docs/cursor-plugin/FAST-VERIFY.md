@@ -2,7 +2,9 @@
 
 `node scripts/cursor-plugin/verify.js` accepts two speed flags. Single-phase
 invocations (`--phase <id>` or default `current.json`) keep the previous
-SUMMARY step ids, JSON fields, and exit codes.
+SUMMARY step ids, JSON fields, and exit codes. `--json` for those runs uses
+exactly `ok`, `exitCode`, `phaseId`, `base`, `totalMs`, `steps`, `summary`,
+`guardFilesChanged`, `factsReport`, `factsHits`, `error`.
 
 ## `--phases <id1,id2,...>`
 
@@ -22,9 +24,12 @@ When two or more phases are requested:
 - Bundle diff against `--base` is computed once; each phase then applies its
   own `bundleDiff` policy (`none` vs `allow`) to that diff.
 - Exit 0 only when every shared step and every phase check is `ok`.
-- `--json` adds `phases` (evaluated ids). `phaseId` remains the first id.
+- `--json` adds `phases` (evaluated ids) only because `--phases` was passed.
+  `phaseId` remains the first id.
 
-`--phases harness` (one id) is treated as a single-phase run.
+`--phases harness` (one id) keeps unlabeled SUMMARY step ids (`scope-guard`,
+`bundle-diff`, `review-ledger`) and still emits `"phases": ["harness"]` in
+`--json`.
 
 Typical agent loop:
 
@@ -49,15 +54,17 @@ and `AUDIT_ROOT` are still stripped. Verify sets its own runner env.
 ### Safe two-stage schedule
 
 `tests/run-all.js` runs a worker pool, then `ECC_TEST_SERIAL` files one at a
-time. Suites that mutate the shared checkout, spawn `build.js` / `verify.js`
-on the live repo, or inflate under git contention stay serial:
+time. Verify builds that serial list from the `tests/cursor-plugin/*.test.js`
+files actually on disk. Only the fail-safe allowlist may enter the pool:
 
-- build writers: `agents`, `build`, `claude-paths`, `commands`, `rules`, `skills`
-- live-repo writers / spawners: `scope-guard`, `verify`
-- git-heavy: `bundle-diff`, `dev-hooks`
+- `facts`, `mcp`, `review-ledger`, `rules-frontmatter`, `validate-rules`
 
-Pool (read-only or `/tmp`-isolated): `facts`, `mcp`, `review-ledger`,
-`rules-frontmatter`, `validate-rules`.
+Every other `tests/cursor-plugin/*.test.js` file — including a newly added or
+unknown suite such as `zz-new-writer.test.js` — is appended to
+`ECC_TEST_SERIAL` (sorted) until it is audited and added to the allowlist.
+That keeps live-repo writers (`build`, `scope-guard`, `verify`, …) and
+git-heavy suites (`bundle-diff`, `dev-hooks`) serial, and it fails safe if a
+future test writes to `build/`.
 
 Every `tests/cursor-plugin/*.test.js` file on disk is still executed. The
 `tests` SUMMARY row keeps `exit 0; files N; passed M; failed 0`.

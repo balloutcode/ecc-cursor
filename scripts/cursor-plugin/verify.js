@@ -19,6 +19,7 @@ const {
   parseArgs,
   runVerify,
   renderFullReport,
+  verifyJsonPayload,
 } = require('../lib/cursor-plugin/verify');
 
 function usage(exitCode = 1) {
@@ -63,26 +64,7 @@ function main() {
     }
 
     if (args.json) {
-      console.log(JSON.stringify({
-        ok: result.ok,
-        exitCode: result.exitCode,
-        phaseId: result.phaseId,
-        phases: result.phases || (result.phaseId ? [result.phaseId] : []),
-        base: result.base,
-        totalMs: result.totalMs,
-        steps: result.steps.map(s => ({
-          id: s.id,
-          status: s.status,
-          details: s.details,
-          ms: s.ms,
-          countsAsFail: s.countsAsFail,
-        })),
-        summary: result.summary,
-        guardFilesChanged: result.guardFilesChanged || '',
-        factsReport: result.factsReportSection || '',
-        factsHits: result.factsHits || [],
-        error: result.error || null,
-      }, null, 2));
+      console.log(JSON.stringify(verifyJsonPayload(result, args), null, 2));
     } else {
       console.log(reportText);
     }

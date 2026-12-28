@@ -13,32 +13,20 @@ const JOBS_MIN = 1;
 const JOBS_MAX = 16;
 const AUTO_JOBS_CAP = 4;
 
+const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+
 /**
- * Suites that mutate the shared checkout or spawn verify.js / build.js
- * against the live repo (no isolated output dir).
- * - Build writers spawn scripts/cursor-plugin/build.js against repo build/.
- * - scope-guard.test.js writes temporary files into the live worktree.
- * - verify.test.js CLI cases spawn verify.js on the live repo.
- * - bundle-diff.test.js and dev-hooks.test.js are git-heavy; together they
- *   inflate from <6s sequential to >20s under a worker pool on this harness.
- * These run one-at-a-time after the parallel pool (ECC_TEST_SERIAL).
- *
- * Read-only / temp-isolated consumers (facts, mcp, review-ledger,
- * validate-rules, rules-frontmatter) stay in the pool: writers are held
- * until the pool finishes, so the tree produced by verify's own build step
- * stays stable.
+ * Proven-isolated, read-only (or /tmp-only) cursor-plugin tests that may
+ * run in the worker pool. Every other tests/cursor-plugin/*.test.js file
+ * on disk — including newly added or unknown suites — is serial by default
+ * until it is audited and added here.
  */
-const SERIAL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
-  'cursor-plugin/agents.test.js',
-  'cursor-plugin/build.test.js',
-  'cursor-plugin/bundle-diff.test.js',
-  'cursor-plugin/claude-paths.test.js',
-  'cursor-plugin/commands.test.js',
-  'cursor-plugin/dev-hooks.test.js',
-  'cursor-plugin/rules.test.js',
-  'cursor-plugin/scope-guard.test.js',
-  'cursor-plugin/skills.test.js',
-  'cursor-plugin/verify.test.js',
+const PARALLEL_CURSOR_PLUGIN_TEST_FILES = Object.freeze([
+  'cursor-plugin/facts.test.js',
+  'cursor-plugin/mcp.test.js',
+  'cursor-plugin/review-ledger.test.js',
+  'cursor-plugin/rules-frontmatter.test.js',
+  'cursor-plugin/validate-rules.test.js',
 ]);
 
 function parsePhasesList(raw) {
@@ -84,34 +72,42 @@ function resolveTestJobs(jobs, cpuCount = os.cpus().length) {
   return jobs;
 }
 
-function serialTestPatterns() {
-  return SERIAL_CURSOR_PLUGIN_TEST_FILES.join(',');
+function listCursorPluginTestFiles(repoRoot) {
+  const root = repoRoot || DEFAULT_REPO_ROOT;
+  const dir = path.join(root, 'tests', 'cursor-plugin');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter(name => name.endsWith('.test.js'))
+    .sort()
+    .map(name => `cursor-plugin/${name}`);
+}
+
+function serialCursorPluginTestFiles(repoRoot) {
+  const allow = new Set(PARALLEL_CURSOR_PLUGIN_TEST_FILES);
+  return listCursorPluginTestFiles(repoRoot).filter(file => !allow.has(file));
+}
+
+function serialTestPatterns(repoRoot) {
+  return serialCursorPluginTestFiles(repoRoot).join(',');
 }
 
 /**
  * Env overrides for tests/run-all.js. Caller ECC_TEST_* must already be
  * stripped by childEnv; these values are the only ones the child sees.
  * --jobs 1 keeps the historical sequential spawn (no SERIAL).
+ * ECC_TEST_SERIAL is computed from tests/cursor-plugin/*.test.js on disk:
+ * any file not in PARALLEL_CURSOR_PLUGIN_TEST_FILES runs serial.
  */
-function testsRunnerEnv(jobs) {
+function testsRunnerEnv(jobs, repoRoot) {
   const n = resolveTestJobs(jobs);
   const env = {
     ECC_TEST_ONLY: 'cursor-plugin',
     ECC_TEST_JOBS: String(n),
   };
   if (n > 1) {
-    env.ECC_TEST_SERIAL = serialTestPatterns();
+    env.ECC_TEST_SERIAL = serialTestPatterns(repoRoot);
   }
   return env;
-}
-
-function listCursorPluginTestFiles(repoRoot) {
-  const dir = path.join(repoRoot, 'tests', 'cursor-plugin');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir)
-    .filter(name => name.endsWith('.test.js'))
-    .sort()
-    .map(name => `cursor-plugin/${name}`);
 }
 
 function phaseStepId(stepId, phaseId, multiPhase) {
@@ -129,10 +125,11 @@ module.exports = {
   JOBS_MIN,
   JOBS_MAX,
   AUTO_JOBS_CAP,
-  SERIAL_CURSOR_PLUGIN_TEST_FILES,
+  PARALLEL_CURSOR_PLUGIN_TEST_FILES,
   parsePhasesList,
   parseJobsValue,
   resolveTestJobs,
+  serialCursorPluginTestFiles,
   serialTestPatterns,
   testsRunnerEnv,
   listCursorPluginTestFiles,

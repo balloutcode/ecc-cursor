@@ -1605,7 +1605,7 @@ function runVerify(options = {}) {
         [],
         {
           cwd: repoRoot,
-          env: (options.testsRunnerEnv || testsRunnerEnv)(args.jobs),
+          env: (options.testsRunnerEnv || testsRunnerEnv)(args.jobs, repoRoot),
         }
       );
       const parsed = parseTestRunnerOutput(result.stdout, result.stderr);
@@ -1846,6 +1846,41 @@ function runVerify(options = {}) {
   }
 }
 
+/**
+ * Machine-readable --json payload. Single-phase runs (--phase or default
+ * current.json) keep the original key set. `phases` is included only when
+ * --phases was explicitly passed.
+ */
+function verifyJsonPayload(result, args = {}) {
+  const payload = {
+    ok: result.ok,
+    exitCode: result.exitCode,
+    phaseId: result.phaseId,
+  };
+  const phasesPassed = args.phases != null
+    && !(Array.isArray(args.phases) && args.phases.length === 0);
+  if (phasesPassed) {
+    payload.phases = Array.isArray(result.phases)
+      ? [...result.phases]
+      : (Array.isArray(args.phases) ? [...args.phases] : []);
+  }
+  payload.base = result.base;
+  payload.totalMs = result.totalMs;
+  payload.steps = (result.steps || []).map(s => ({
+    id: s.id,
+    status: s.status,
+    details: s.details,
+    ms: s.ms,
+    countsAsFail: s.countsAsFail,
+  }));
+  payload.summary = result.summary;
+  payload.guardFilesChanged = result.guardFilesChanged || '';
+  payload.factsReport = result.factsReportSection || '';
+  payload.factsHits = result.factsHits || [];
+  payload.error = result.error || null;
+  return payload;
+}
+
 function renderFullReport(result) {
   const parts = [result.summary];
   if (result.guardFilesChanged) {
@@ -1885,7 +1920,7 @@ module.exports = {
   parseJobsValue,
   resolveTestJobs: require('./verify-runner').resolveTestJobs,
   testsRunnerEnv,
-  SERIAL_CURSOR_PLUGIN_TEST_FILES: require('./verify-runner').SERIAL_CURSOR_PLUGIN_TEST_FILES,
+  PARALLEL_CURSOR_PLUGIN_TEST_FILES: require('./verify-runner').PARALLEL_CURSOR_PLUGIN_TEST_FILES,
   resolveDefaultBase,
   loadBaseline,
   readCurrentPhaseId,
@@ -1925,6 +1960,7 @@ module.exports = {
   formatSummaryBlock,
   loadPhaseCheckModule,
   runVerify,
+  verifyJsonPayload,
   renderFullReport,
   createStepResult,
   runBundleFacts,

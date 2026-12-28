@@ -18,7 +18,7 @@ const {
   parsePhasesList,
   parseJobsValue,
   testsRunnerEnv,
-  SERIAL_CURSOR_PLUGIN_TEST_FILES,
+  PARALLEL_CURSOR_PLUGIN_TEST_FILES,
   loadPhaseProfile,
   PhaseLoadError,
   compareBundleCounts,
@@ -1190,26 +1190,55 @@ function runTests() {
       .map(name => `cursor-plugin/${name}`)
       .sort();
     assert.ok(writers.length >= 6, `expected build writers, got ${writers.join(',')}`);
+    const serial = String(testsRunnerEnv(4, REPO_ROOT).ECC_TEST_SERIAL || '')
+      .split(',')
+      .filter(Boolean);
     for (const file of writers) {
       assert.ok(
-        SERIAL_CURSOR_PLUGIN_TEST_FILES.includes(file),
-        `${file} mutates build/ and must be serial`
+        !PARALLEL_CURSOR_PLUGIN_TEST_FILES.includes(file),
+        `${file} mutates build/ and must not be parallel-allowlisted`
       );
+      assert.ok(serial.includes(file), `${file} mutates build/ and must be serial`);
     }
-    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/scope-guard.test.js'));
-    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/verify.test.js'));
-    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/bundle-diff.test.js'));
-    assert.ok(SERIAL_CURSOR_PLUGIN_TEST_FILES.includes('cursor-plugin/dev-hooks.test.js'));
+    for (const file of [
+      'cursor-plugin/scope-guard.test.js',
+      'cursor-plugin/verify.test.js',
+      'cursor-plugin/bundle-diff.test.js',
+      'cursor-plugin/dev-hooks.test.js',
+    ]) {
+      assert.ok(!PARALLEL_CURSOR_PLUGIN_TEST_FILES.includes(file), `${file} must stay serial`);
+      assert.ok(serial.includes(file), `${file} must be serial`);
+    }
     const verifySrc = fs.readFileSync(path.join(dir, 'verify.test.js'), 'utf8');
     assert.ok(verifySrc.includes('VERIFY_CLI'), 'verify.test.js spawns verify CLI');
   });
 
+  check('unknown cursor-plugin test files default to ECC_TEST_SERIAL', () => {
+    withTempDir(dir => {
+      const testDir = path.join(dir, 'tests', 'cursor-plugin');
+      fs.mkdirSync(testDir, { recursive: true });
+      fs.writeFileSync(path.join(testDir, 'facts.test.js'), "'use strict';\n");
+      fs.writeFileSync(path.join(testDir, 'zz-new-writer.test.js'), "'use strict';\n");
+      const env = testsRunnerEnv(4, dir);
+      const serial = String(env.ECC_TEST_SERIAL || '').split(',').filter(Boolean);
+      assert.ok(
+        serial.includes('cursor-plugin/zz-new-writer.test.js'),
+        `unknown file must be serial, got ${env.ECC_TEST_SERIAL}`
+      );
+      assert.ok(
+        !serial.includes('cursor-plugin/facts.test.js'),
+        'allowlisted facts.test.js must stay in the pool'
+      );
+      assert.deepStrictEqual(serial, [...serial].sort());
+    });
+  });
+
   check('testsRunnerEnv auto uses safe jobs + SERIAL; jobs 1 stays sequential', () => {
-    const seq = testsRunnerEnv(1);
+    const seq = testsRunnerEnv(1, REPO_ROOT);
     assert.strictEqual(seq.ECC_TEST_JOBS, '1');
     assert.strictEqual(seq.ECC_TEST_ONLY, 'cursor-plugin');
     assert.strictEqual(seq.ECC_TEST_SERIAL, undefined);
-    const auto = testsRunnerEnv(null);
+    const auto = testsRunnerEnv(null, REPO_ROOT);
     const n = Number(auto.ECC_TEST_JOBS);
     assert.ok(n >= 1 && n <= 4, auto.ECC_TEST_JOBS);
     if (n > 1) {
@@ -1613,6 +1642,70 @@ function runTests() {
     );
     assert.strictEqual(badJobs.status, 1, badJobs.stderr);
     assert.ok(/Invalid --jobs/.test(badJobs.stderr), badJobs.stderr);
+  });
+
+  const SINGLE_PHASE_JSON_KEYS = [
+    'ok',
+    'exitCode',
+    'phaseId',
+    'base',
+    'totalMs',
+    'steps',
+    'summary',
+    'guardFilesChanged',
+    'factsReport',
+    'factsHits',
+    'error',
+  ];
+  const JSON_SKIP = [
+    'preflight',
+    'build',
+    'facts',
+    'validate',
+    'tests',
+    'syntax-check',
+    'check-links',
+    'audit-repo',
+    'audit-consumer',
+    'git-status',
+  ].join(',');
+
+  check('CLI --phase harness --json keeps original keys and omits phases', () => {
+    const result = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--phase', 'harness', '--json', '--skip', JSON_SKIP, '--allow-dirty', '--fast'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    const doc = JSON.parse(result.stdout);
+    assert.deepStrictEqual(Object.keys(doc), SINGLE_PHASE_JSON_KEYS);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(doc, 'phases'), false);
+    assert.strictEqual(doc.phaseId, 'harness');
+  });
+
+  check('CLI --phases harness,rules --json includes phases ids', () => {
+    const result = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--phases', 'harness,rules', '--json', '--skip', JSON_SKIP, '--allow-dirty', '--fast'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    const doc = JSON.parse(result.stdout);
+    assert.deepStrictEqual(doc.phases, ['harness', 'rules']);
+    assert.ok(Object.keys(doc).includes('phases'));
+  });
+
+  check('CLI --phases harness keeps unlabeled step ids and JSON phases', () => {
+    const result = spawnSync(
+      process.execPath,
+      [VERIFY_CLI, '--phases', 'harness', '--json', '--skip', JSON_SKIP, '--allow-dirty', '--fast'],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    const doc = JSON.parse(result.stdout);
+    assert.deepStrictEqual(doc.phases, ['harness']);
+    const ids = (doc.steps || []).map(s => s.id);
+    assert.ok(ids.includes('scope-guard'), ids.join(','));
+    assert.ok(ids.includes('bundle-diff'), ids.join(','));
+    assert.ok(ids.includes('review-ledger'), ids.join(','));
+    assert.ok(!ids.some(id => String(id).includes('[')), ids.join(','));
   });
 
   check('bundle-diff SKIPPED when build step skipped', () => {
