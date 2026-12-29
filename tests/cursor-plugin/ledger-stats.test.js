@@ -286,6 +286,27 @@ function runTests() {
     }
   });
 
+  check('H8V6-F4 rejected entries are not counted as open', () => {
+    const stats = computeLedgerStats({
+      version: 1,
+      comment: 'rejected',
+      reviews: [{
+        id: 'R1', branch: 'b', phase: 'harness', stage: 'review',
+        round: 1, reviewer: 'g', verdict: 'findings',
+      }],
+      entries: [{
+        id: 'E1', branch: 'b', phase: 'harness', stage: 'review',
+        round: 1, reviewer: 'g', class: 'bug', severity: 'low',
+        status: 'rejected', closedBy: null, text: 'owner rejected this finding',
+      }],
+    });
+    assert.strictEqual(stats.totals.open, 0);
+    assert.strictEqual(stats.totals.closed, 0);
+    assert.strictEqual(stats.byPhase.harness.open, 0);
+    assert.strictEqual(stats.byPhase.harness.closed, 0);
+    assert.strictEqual(stats.byPhase.harness.entries, 1);
+  });
+
   check('sources end with a newline', () => {
     const files = [
       CLI,

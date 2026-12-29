@@ -1891,6 +1891,111 @@ function runTests() {
     }
   });
 
+  check('H8V6-F1 @ inside repo paths is extracted; emails stay ignored', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const existing = 'docs/foo@bar.md';
+      write(path.join(dir, existing), 'at-in-name\n');
+      assert.strictEqual(formatRef(dir, existing), `@${existing}`);
+      const gen = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness', '--files', existing,
+      ], { cwd: dir });
+      assert.strictEqual(gen.status, 0, gen.stderr);
+      assert.ok(gen.stdout.includes(`@${existing}`), gen.stdout);
+      const extracted = extractAtPaths(gen.stdout, dir);
+      assert.ok(extracted.includes(existing), `${existing} not extracted from:\n${gen.stdout}`);
+      const pass = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(pass.status, 0, pass.stdout + pass.stderr);
+      assert.ok(/at-paths-exist\s+PASS/.test(pass.stdout), pass.stdout);
+      assert.ok(pass.stdout.includes('PROMPT-CHECK: PASS'), pass.stdout);
+
+      fs.unlinkSync(path.join(dir, existing));
+      const missing = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes(existing), missing.stdout);
+      assert.ok(missing.stdout.includes('PROMPT-CHECK: FAIL'), missing.stdout);
+
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      assert.deepStrictEqual(extractAtPaths('See @missing@file.js', dir), ['missing@file.js']);
+      assert.deepStrictEqual(extractAtPaths('`@docs/gone@x.md`', dir), ['docs/gone@x.md']);
+      for (const line of ['See @missing@file.js', '`@docs/gone@x.md`']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+      }
+
+      assert.deepStrictEqual(
+        extractAtPaths('mail user@example.com and <user@example.com> plus a.b+c@sub.domain.org', dir),
+        []
+      );
+      for (const line of [
+        'mail user@example.com',
+        'mail <user@example.com>',
+        'mail a.b+c@sub.domain.org',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8V6-F2 --files keeps an existing comma-containing filename whole', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const file = 'docs/a,b.md';
+      write(path.join(dir, file), 'comma\n');
+      const gen = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness', '--files', file,
+      ], { cwd: dir });
+      assert.strictEqual(gen.status, 0, gen.stderr);
+      assert.ok(gen.stdout.includes(`\`@${file}\``), gen.stdout);
+      const extracted = extractAtPaths(gen.stdout, dir);
+      assert.ok(extracted.includes(file), `${file} not extracted from:\n${gen.stdout}`);
+      const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+      assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+      assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+    });
+  });
+
+  check('H8V6-F3 trailing-space git path round-trips through delimited formatRef', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const file = 'trail.md ';
+      write(path.join(dir, file), 'trail\n');
+      git(dir, ['add', '--', file]);
+      git(dir, ['commit', '-m', 'trail']);
+      const formatted = formatRef(dir, file);
+      assert.strictEqual(formatted, `\`@${file}\``);
+      const names = spawnSync('git', ['diff', '--name-only', '-z', `${repo.head}..HEAD`], {
+        cwd: dir,
+      });
+      assert.strictEqual(names.status, 0, names.stderr);
+      assert.ok(String(names.stdout || '').split('\0').includes(file), JSON.stringify(names.stdout));
+      const gen = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir });
+      assert.strictEqual(gen.status, 0, gen.stderr);
+      assert.ok(gen.stdout.includes(`\`@${file}\``), gen.stdout);
+      const extracted = extractAtPaths(gen.stdout, dir);
+      assert.ok(extracted.includes(file), `${JSON.stringify(file)} not extracted from:\n${gen.stdout}`);
+      const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+      assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+      assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+    });
+  });
+
   check('sources end with a newline', () => {
     const files = [
       CLI,

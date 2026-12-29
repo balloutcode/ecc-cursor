@@ -118,7 +118,7 @@ function formatAtToken(rel) {
  * Otherwise return the plain path (generation never emits `@` for missing/glob).
  */
 function formatRef(repoRoot, p) {
-  const rel = toPosix(p).replace(/^\.\//, '').trim();
+  const rel = toPosix(p).replace(/^\.\//, '');
   if (!rel) return '';
   if (isGlob(rel)) return rel;
   if (existingInside(repoRoot, rel)) return formatAtToken(rel);
@@ -130,6 +130,13 @@ function splitList(value) {
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
+}
+
+function splitFilesArg(value, repoRoot) {
+  const raw = String(value || '');
+  const whole = toPosix(raw).replace(/^\.\//, '');
+  if (whole && repoRoot && existingInside(repoRoot, whole)) return [whole];
+  return splitList(value);
 }
 
 function gitOk(args, cwd) {
@@ -378,8 +385,16 @@ function looksLikeRepoPath(p, repoRoot) {
   if (!s || s.includes('://')) return false;
   if (isBareScopedNpmPackage(s, repoRoot)) return false;
   if (s.includes('/')) return true;
-  if (KNOWN_ROOT_FILES.has(s)) return true;
-  return /\.[A-Za-z0-9]+$/.test(s) && !s.includes('@');
+  const classified = s.replace(/[ \t]+$/g, '');
+  if (KNOWN_ROOT_FILES.has(s) || KNOWN_ROOT_FILES.has(classified)) return true;
+  return /\.[A-Za-z0-9]+$/.test(classified);
+}
+
+function isBareEmailAddress(p) {
+  const s = String(p || '');
+  if (!s || s.includes('/') || s.includes('\\')) return false;
+  if (KNOWN_FILE_EXT_RE.test(s)) return false;
+  return /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s);
 }
 
 function isAtPrefix(src, index) {
@@ -404,7 +419,7 @@ function readBulletAtPath(src, atIndex, repoRoot) {
   const before = src.slice(start, atIndex);
   if (!/^\s*[-*]\s+$/.test(before)) return null;
   const remainder = src.slice(atIndex + 1, end).trim();
-  if (remainder && !remainder.includes('@') && repoRoot && existingInside(repoRoot, remainder)) {
+  if (remainder && repoRoot && existingInside(repoRoot, remainder)) {
     return remainder;
   }
   return null;
@@ -542,9 +557,12 @@ function extractAtPaths(text, repoRoot) {
   const out = [];
   for (let i = 0; i < src.length; i += 1) {
     if (src[i] !== '@' || !isAtPrefix(src, i)) continue;
-    let p = String(readAtPath(src, i, repoRoot) || '').trim();
+    const prev = i > 0 ? src[i - 1] : '';
+    const delimited = prev === '`' || prev === '"' || prev === "'";
+    let p = String(readAtPath(src, i, repoRoot) || '');
+    if (!delimited) p = p.trim();
     if (!p) continue;
-    if (p.includes('@')) continue;
+    if (isBareEmailAddress(p) && !(repoRoot && existingInside(repoRoot, p))) continue;
     if (!looksLikeRepoPath(p, repoRoot) && !isGlob(p)) continue;
     out.push(p);
   }
@@ -1234,6 +1252,7 @@ function parsePromptGenArgs(argv) {
     json: false,
     help: false,
   };
+  const rawFiles = [];
   for (let i = 2; i < argv.length; i += 1) {
     const raw = argv[i];
     if (raw === '--help' || raw === '-h') {
@@ -1291,7 +1310,7 @@ function parsePromptGenArgs(argv) {
     }
     else if (flag === '--files') {
       args.filesSet = true;
-      args.files.push(...splitList(value));
+      rawFiles.push(value);
     } else if (flag === '--new-files') {
       args.newFiles.push(...splitList(value));
     } else if (flag === '--goal') args.goal = value;
@@ -1345,6 +1364,12 @@ function parsePromptGenArgs(argv) {
   }
   if (args.headSet && !String(args.head || '').trim()) {
     throw new CliError('missing value for --head');
+  }
+  if (args.filesSet) {
+    const repoRoot = path.resolve(args.repo || process.cwd());
+    for (const raw of rawFiles) {
+      args.files.push(...splitFilesArg(raw, repoRoot));
+    }
   }
   return args;
 }

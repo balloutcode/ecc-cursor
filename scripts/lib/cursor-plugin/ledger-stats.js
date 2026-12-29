@@ -141,7 +141,7 @@ function computeLedgerStats(ledger, opts = {}) {
   const clean = reviews.filter(r => r.verdict === 'clean').length;
   const notClean = reviewCount - clean;
   const closed = entries.filter(e => e.status === 'closed').length;
-  const open = entries.filter(e => e.status !== 'closed').length;
+  const open = entries.filter(e => e.status === 'open').length;
   const sumFindings = findingsPerReview.reduce((a, b) => a + b, 0);
   const avg = reviewCount ? round2(sumFindings / reviewCount) : 0;
   const maxFindings = findingsPerReview.length ? Math.max(...findingsPerReview) : 0;
@@ -154,7 +154,7 @@ function computeLedgerStats(ledger, opts = {}) {
     }
     byPhase[p].entries += 1;
     if (e.status === 'closed') byPhase[p].closed += 1;
-    else byPhase[p].open += 1;
+    else if (e.status === 'open') byPhase[p].open += 1;
     const cls = typeof e.class === 'string' && e.class ? e.class : '(unknown)';
     byPhase[p].byClass[cls] = (byPhase[p].byClass[cls] || 0) + 1;
   }
