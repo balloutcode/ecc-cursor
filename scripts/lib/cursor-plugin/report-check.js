@@ -14,6 +14,27 @@ function claimsCleanFromText(text) {
   return false;
 }
 
+function detailsClaimClean(details) {
+  const d = String(details || '').trim();
+  if (!d || /\bdirty\b/i.test(d)) return false;
+  return /^clean\b/i.test(d);
+}
+
+function parseGitStatusRows(text) {
+  const rows = [];
+  for (const m of String(text || '').matchAll(/\|\s*git-status\s*\|\s*([^|]*)\|\s*([^|\n]*)/gi)) {
+    rows.push({
+      status: String(m[1] || '').trim().toLowerCase(),
+      details: String(m[2] || '').trim(),
+    });
+  }
+  return rows;
+}
+
+function parseCountToken(token) {
+  return token === '?' ? null : +token;
+}
+
 function extractReportClaims(markdown) {
   const text = String(markdown || '');
   const shas = [...new Set((text.match(/\b[0-9a-f]{40}\b/gi) || []).map(s => s.toLowerCase()))];
@@ -30,15 +51,16 @@ function extractReportClaims(markdown) {
   for (const m of text.matchAll(/\|\s*tests\s*\|\s*([^|]+)\|\s*([^|\n]*)/gi)) {
     const status = String(m[1] || '').trim().toLowerCase();
     const details = String(m[2] || '');
-    const nums = details.match(/files\s+(\d+);\s*passed\s+(\d+);\s*failed\s+(\d+)/i);
+    const nums = details.match(/files\s+(\d+|\?);\s*passed\s+(\d+|\?);\s*failed\s+(\d+)/i);
+    const failedFallback = details.match(/\bfailed\s+(\d+)/i);
     const row = {
       status,
-      files: nums ? +nums[1] : null,
-      passed: nums ? +nums[2] : null,
-      failed: nums ? +nums[3] : null,
+      files: nums ? parseCountToken(nums[1]) : null,
+      passed: nums ? parseCountToken(nums[2]) : null,
+      failed: nums ? +nums[3] : (failedFallback ? +failedFallback[1] : null),
     };
     verifySummaries.testsRows.push(row);
-    if (!verifySummaries.tests && nums) {
+    if (!verifySummaries.tests && (nums || row.failed != null)) {
       verifySummaries.tests = { files: row.files, passed: row.passed, failed: row.failed };
     }
   }
@@ -71,6 +93,11 @@ function extractReportClaims(markdown) {
 
   const diffMatches = [...text.matchAll(/\b(\d+)\s+files? changed\b/gi)];
   const diffStatFilesAll = diffMatches.map(m => +m[1]);
+  const gitStatusRows = parseGitStatusRows(text);
+  let claimsCleanStatus = claimsCleanFromText(text);
+  for (const row of gitStatusRows) {
+    if (row.status === 'ok' && detailsClaimClean(row.details)) claimsCleanStatus = true;
+  }
 
   return {
     shas,
@@ -81,7 +108,8 @@ function extractReportClaims(markdown) {
       : null,
     diffStatFiles: diffStatFilesAll.length ? diffStatFilesAll[diffStatFilesAll.length - 1] : null,
     diffStatFilesAll,
-    claimsCleanStatus: claimsCleanFromText(text),
+    claimsCleanStatus,
+    gitStatusRows,
   };
 }
 
@@ -116,11 +144,11 @@ function verifyReportClaims(claims, actual, options = {}) {
       miss('verify', 'VERIFY: FAIL', 'VERIFY: PASS');
     }
     for (const row of testsRows) {
-      if (row.status && row.status !== 'ok') miss('verify', `tests status ${row.status}`, 'ok');
+      if (row.status !== undefined && row.status !== 'ok') miss('verify', `tests status ${row.status}`, 'ok');
       if (row.failed > 0) miss('verify', `failed ${row.failed}`, 'VERIFY: PASS');
     }
     for (const row of bundleRows) {
-      if (row.status && row.status !== 'ok') miss('bundle-diff', row.status, 'ok');
+      if (row.status !== undefined && row.status !== 'ok') miss('bundle-diff', row.status, 'ok');
       const added = Number(row.added) || 0;
       const removed = Number(row.removed) || 0;
       const changed = Number(row.changed) || 0;
@@ -155,6 +183,14 @@ function verifyReportClaims(claims, actual, options = {}) {
       if (Number(claimed) !== Number(a.changedFilesCount)) {
         miss('diffStatFiles', claimed, a.changedFilesCount);
       }
+    }
+  }
+
+  const gitStatusRows = Array.isArray(c.gitStatusRows) ? c.gitStatusRows : [];
+  if (gitStatusRows.length) {
+    checkedCount += 1;
+    for (const row of gitStatusRows) {
+      if (row.status !== 'ok') miss('git-status', row.status || '(blank)', 'ok');
     }
   }
 

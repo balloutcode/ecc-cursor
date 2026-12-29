@@ -8,6 +8,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { extractReportClaims, verifyReportClaims, formatReportCheck } = require('../lib/cursor-plugin/report-check');
 const { parsePorcelainZAllPaths, isIgnoredBuildPath } = require('../lib/cursor-plugin/run-guard');
+const { splitNul } = require('../lib/cursor-plugin/git-paths');
 const { loadLedger, validateLedger, summarize, defaultLedgerPath } = require('../lib/cursor-plugin/review-ledger');
 
 function usage(msg) { console.error(msg); process.exit(2); }
@@ -39,9 +40,12 @@ function parseArgs(argv) {
     const flag = eq > 0 ? a.slice(0, eq) : a;
     const inline = eq > 0 ? a.slice(eq + 1) : null;
     const val = () => {
-      if (inline != null) return inline;
+      if (inline != null) {
+        if (inline === '') usage(`Missing value for ${flag}`);
+        return inline;
+      }
       const v = argv[++i];
-      if (v == null || (String(v).startsWith('--') && v !== '-')) usage(`Missing value for ${flag}`);
+      if (v == null || v === '' || (String(v).startsWith('--') && v !== '-')) usage(`Missing value for ${flag}`);
       return v;
     };
     if (flag === '--report') args.report = val();
@@ -77,22 +81,28 @@ function main() {
   }
 
   const claims = extractReportClaims(markdown);
-  const baseRaw = git(repo, ['rev-parse', '--verify', `${args.base}^{commit}`], true);
-  if (!baseRaw) usage(`Invalid --base: ${args.base}`);
-  const base = String(baseRaw).trim().toLowerCase();
+  let base;
   let head;
-  try { head = String(git(repo, ['rev-parse', 'HEAD'])).trim().toLowerCase(); }
-  catch (err) { usage(String(err.message || err)); }
-
-  const commits = {};
-  for (const sha of claims.shas) {
-    const exists = String(git(repo, ['cat-file', '-t', sha], true) || '').trim() === 'commit';
-    const ancestor = exists && (sha === head || git(repo, ['merge-base', '--is-ancestor', sha, head], true) !== null);
-    commits[sha] = { exists, ancestor };
-  }
+  let commits;
+  let changed;
+  let isClean;
+  try {
+    const baseRaw = git(repo, ['rev-parse', '--verify', `${args.base}^{commit}`], true);
+    if (!baseRaw) usage(`Invalid --base: ${args.base}`);
+    base = String(baseRaw).trim().toLowerCase();
+    head = String(git(repo, ['rev-parse', 'HEAD'])).trim().toLowerCase();
+    commits = {};
+    for (const sha of claims.shas) {
+      const exists = String(git(repo, ['cat-file', '-t', sha], true) || '').trim() === 'commit';
+      const ancestor = exists && (sha === head || git(repo, ['merge-base', '--is-ancestor', sha, head], true) !== null);
+      commits[sha] = { exists, ancestor };
+    }
+    changed = splitNul(git(repo, ['diff', '--name-only', '-z', `${base}...HEAD`]) || '');
+    isClean = porcelainClean(repo);
+  } catch (err) { usage(String(err.message || err)); }
 
   let ledgerCounts = { entries: 0, reviews: 0, clean: 0 };
-  if (claims.ledger) {
+  if (claims.ledger || args.ledger != null) {
     const ledgerPath = args.ledger ? path.resolve(args.ledger) : defaultLedgerPath(repo);
     let doc;
     try { doc = loadLedger(ledgerPath); }
@@ -103,12 +113,9 @@ function main() {
     ledgerCounts = { entries: s.entryTotal, reviews: s.reviewTotal, clean: s.reviewClean };
   }
 
-  const changed = String(git(repo, ['diff', '--name-only', `${base}...HEAD`]) || '')
-    .split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-
   const result = verifyReportClaims(claims, {
     head, base, commits, ledger: ledgerCounts,
-    changedFilesCount: changed.length, isClean: porcelainClean(repo),
+    changedFilesCount: changed.length, isClean,
   }, { allowEmpty: args.allowEmpty });
 
   process.stdout.write(`${formatReportCheck(result)}\n`);

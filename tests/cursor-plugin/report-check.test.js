@@ -324,6 +324,117 @@ t('CLI rename README.md into build/ with clean claim exits 1', () => {
   assert.match(r.stdout, /git-status/);
 });
 
+const VERIFY_SUMMARY_GIT_STATUS_OK = [
+  '## SUMMARY',
+  '| step | status | details | time |',
+  '|---|---|---|---|',
+  '| git-status | ok | clean (outside build/) | 24ms |',
+  'VERIFY: PASS',
+].join('\n');
+
+t('extractReportClaims treats verify.js git-status ok clean row as clean', () => {
+  const claims = extractReportClaims(VERIFY_SUMMARY_GIT_STATUS_OK);
+  assert.equal(claims.claimsCleanStatus, true);
+  const dirty = verifyReportClaims(claims, { ...actualOk(), isClean: false });
+  assert.equal(dirty.ok, false);
+  assert.ok(dirty.mismatches.some(m => m.field === 'git-status'));
+});
+
+t('extractReportClaims does not treat git-status FAIL or blank row as clean', () => {
+  for (const row of [
+    '| git-status | FAIL | dirty 1 path(s): x | 1ms |',
+    '| git-status | fail | dirty | 1ms |',
+    '| git-status |   | clean (outside build/) | 1ms |',
+  ]) {
+    const claims = extractReportClaims(`## SUMMARY\n${row}\nVERIFY: PASS`);
+    assert.equal(claims.claimsCleanStatus, false, row);
+  }
+});
+
+t('CLI verify.js SUMMARY git-status ok clean on dirty repo exits 1', () => {
+  const { dir, base, head } = makeRepo();
+  fs.writeFileSync(path.join(dir, 'dirt.txt'), 'nope\n');
+  const md = [`commit ${head}`, VERIFY_SUMMARY_GIT_STATUS_OK].join('\n');
+  const claims = extractReportClaims(md);
+  assert.equal(claims.claimsCleanStatus, true);
+  const r = runCli(dir, ['--report', '-', '--base', base], md);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /REPORT-CHECK: FAIL/);
+  assert.match(r.stdout, /git-status/);
+});
+
+t('verifyReportClaims rejects blank tests and bundle-diff status cells', () => {
+  const testsBlank = extractReportClaims('| tests |   | exit 0; files 1; passed 1; failed 0 |\nVERIFY: PASS');
+  assert.equal(testsBlank.verifySummaries.testsRows[0].status, '');
+  const testsResult = verifyReportClaims(testsBlank, actualOk());
+  assert.equal(testsResult.ok, false);
+  const bundleBlank = extractReportClaims('| bundle-diff |   | +0 -0 ~0 (mode none) |\nVERIFY: PASS');
+  assert.equal(bundleBlank.verifySummaries.bundleDiffRows[0].status, '');
+  const bundleResult = verifyReportClaims(bundleBlank, actualOk());
+  assert.equal(bundleResult.ok, false);
+});
+
+t('extractReportClaims parses failed N when files is ?', () => {
+  const claims = extractReportClaims('| tests | ok | exit 1; files ?; passed ?; failed 2 | 1s |\nVERIFY: PASS');
+  assert.equal(claims.verifySummaries.testsRows[0].failed, 2);
+  const r = verifyReportClaims(claims, actualOk());
+  assert.equal(r.ok, false);
+  assert.ok(r.mismatches.some(m => m.field === 'verify'));
+});
+
+t('CLI empty inline flag values exit 2', () => {
+  const { dir, base, head } = makeRepo();
+  for (const args of [
+    ['--report=', '--base', base],
+    ['--report', '-', '--base='],
+    ['--report', '-', '--base', base, '--repo='],
+    ['--report', '-', '--base', base, '--ledger='],
+  ]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], {
+      encoding: 'utf8',
+      cwd: dir,
+      input: honestReport(head),
+    });
+    assert.equal(r.status, 2, `${args.join(' ')}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /Missing value for/);
+  }
+});
+
+t('CLI explicit missing --ledger exits 2 without ledger claims', () => {
+  const { dir, base, head } = makeRepo();
+  const md = [`commit ${head}`, 'VERIFY: PASS'].join('\n');
+  const r = runCli(dir, ['--report', '-', '--base', base, '--ledger', path.join(dir, 'no-such-ledger.json')], md);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /ledger/i);
+});
+
+t('CLI space-only changed filename counts toward diff --stat', () => {
+  const { dir, base } = makeRepo();
+  fs.writeFileSync(path.join(dir, '   '), 'space\n');
+  git(dir, ['add', '--', '   ']);
+  git(dir, ['commit', '-m', 'space-only']);
+  const head = git(dir, ['rev-parse', 'HEAD']).trim();
+  const md = [`commit ${head}`, 'VERIFY: PASS', '2 files changed'].join('\n');
+  const r = runCli(dir, ['--report', '-', '--base', base], md);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /REPORT-CHECK: PASS/);
+});
+
+t('CLI unrelated --base exits 2 without a stack trace', () => {
+  const { dir, head } = makeRepo();
+  git(dir, ['checkout', '--orphan', 'orphan']);
+  git(dir, ['rm', '-rf', '.']);
+  fs.writeFileSync(path.join(dir, 'orphan.txt'), 'z\n');
+  git(dir, ['add', 'orphan.txt']);
+  git(dir, ['commit', '-m', 'orphan']);
+  const orphan = git(dir, ['rev-parse', 'HEAD']).trim();
+  git(dir, ['checkout', '--detach', head]);
+  const r = runCli(dir, ['--report', '-', '--base', orphan], honestReport(head));
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stderr, /at git /);
+  assert.doesNotMatch(r.stderr, /Node\.js v/);
+});
+
 after(() => {
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   console.log(`Passed: ${passed}, Failed: ${failed}`);

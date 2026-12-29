@@ -7,7 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { evaluatePreflight, evaluatePostflight, formatGuardTable, parsePorcelainZAllPaths } = require('../lib/cursor-plugin/run-guard');
-const { loadScope, applyScopeNarrowing, classifyChange } = require('../lib/cursor-plugin/scope');
+const { loadScope, classifyChange } = require('../lib/cursor-plugin/scope');
+const { loadPhaseProfile, resolvePhaseScope } = require('../lib/cursor-plugin/verify');
 const { parseNameStatusZ, splitNul, normalizeGitPath } = require('../lib/cursor-plugin/git-paths');
 
 const TOOL_ROOT = path.resolve(__dirname, '..', '..');
@@ -43,9 +44,12 @@ function parseArgs(argv) {
     const flag = eq > 0 ? a.slice(0, eq) : a;
     const inline = eq > 0 ? a.slice(eq + 1) : null;
     const val = () => {
-      if (inline != null) return inline;
+      if (inline != null) {
+        if (inline === '') usage(`Missing value for ${flag}`);
+        return inline;
+      }
       const v = argv[++i];
-      if (v == null || String(v).startsWith('--')) usage(`Missing value for ${flag}`);
+      if (v == null || v === '' || String(v).startsWith('--')) usage(`Missing value for ${flag}`);
       return v;
     };
     if (flag === '--mode') args.mode = val();
@@ -121,7 +125,7 @@ function contentUnchanged(repo, spec, m) {
   if (spec.includes('--cached')) numstatArgs = ['diff', '--numstat', '--cached', '--', 'scripts/memory-mcp.mjs'];
   else if (spec.some(a => String(a).includes('...'))) {
     numstatArgs = ['diff', '--numstat', spec.find(a => String(a).includes('...')), '--', 'scripts/memory-mcp.mjs'];
-  } else numstatArgs = ['diff', '--numstat', '--', 'scripts/memory-mcp.mjs'];
+  } else numstatArgs = ['diff', '--numstat', 'HEAD', '--', 'scripts/memory-mcp.mjs'];
   const ns = String(git(repo, numstatArgs, true) || '').trim();
   if (/^0\t0(\t|$)/.test(ns)) return true;
   const hashed = String(git(repo, ['hash-object', '--', 'scripts/memory-mcp.mjs'], true) || '').trim().toLowerCase();
@@ -135,8 +139,8 @@ function modeOnlyMemoryMcp(repo, base) {
     ['diff', '--raw', '--cached', '--', 'scripts/memory-mcp.mjs'],
   ]) {
     for (const line of String(git(repo, spec, true) || '').split(/\r?\n/)) {
-      const m = line.match(/^:(\d+)\s+(\d+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+/i);
-      if (m && m[1] !== m[2] && contentUnchanged(repo, spec, m)) return true;
+      const m = line.match(/^:(\d+)\s+(\d+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([A-Z])/);
+      if (m && m[5] === 'M' && m[1] !== '000000' && m[2] !== '000000' && m[1] !== m[2] && contentUnchanged(repo, spec, m)) return true;
     }
   }
   return false;
@@ -147,15 +151,17 @@ function leftovers(tmpDir) {
 }
 
 function loadPhaseScope(repo, phase) {
-  const localScope = path.join(repo, 'cursor-plugin', 'maps', 'scope.json');
-  const scope = loadScope(fs.existsSync(localScope) ? localScope : path.join(TOOL_ROOT, 'cursor-plugin', 'maps', 'scope.json'));
-  const localPhase = path.join(repo, 'cursor-plugin', 'maps', 'phases', `${phase}.json`);
-  const phasePath = fs.existsSync(localPhase) ? localPhase : path.join(TOOL_ROOT, 'cursor-plugin', 'maps', 'phases', `${phase}.json`);
-  if (!fs.existsSync(phasePath)) usage(`Unknown phase: ${phase}`);
-  let raw;
-  try { raw = JSON.parse(fs.readFileSync(phasePath, 'utf8')); }
-  catch (err) { usage(`Invalid phase JSON (${phase}): ${err.message}`); }
-  return applyScopeNarrowing(scope, (raw && raw.scope) || {}, phase);
+  try {
+    const localScope = path.join(repo, 'cursor-plugin', 'maps', 'scope.json');
+    const scope = loadScope(fs.existsSync(localScope) ? localScope : path.join(TOOL_ROOT, 'cursor-plugin', 'maps', 'scope.json'));
+    const localPhases = path.join(repo, 'cursor-plugin', 'maps', 'phases');
+    const toolPhases = path.join(TOOL_ROOT, 'cursor-plugin', 'maps', 'phases');
+    const phasesDir = fs.existsSync(path.join(localPhases, `${phase}.json`)) ? localPhases : toolPhases;
+    const profile = loadPhaseProfile(phase, { phasesDir });
+    return resolvePhaseScope(scope, profile);
+  } catch (err) {
+    usage(String(err.message || err));
+  }
 }
 
 function main() {
@@ -173,7 +179,7 @@ function main() {
     head = String(git(repo, ['rev-parse', 'HEAD'])).trim();
     abbrev = String(git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     dirty = porcelainPaths(repo);
-    wt = String(git(repo, ['worktree', 'list', '--porcelain']) || '').split(/\r?\n/).filter(l => l.startsWith('worktree ')).length;
+    wt = String(git(repo, ['worktree', 'list', '--porcelain', '-z']) || '').split('\0').filter(p => p.startsWith('worktree ')).length;
   } catch (err) { usage(String(err.message || err)); }
 
   const detached = abbrev === 'HEAD';

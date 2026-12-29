@@ -429,6 +429,144 @@ t('CLI --allow-phase-change=false exits 2', () => {
   assert.equal(r.status, 2, r.stdout + r.stderr);
 });
 
+t('CLI staged content change plus unstaged chmod is not memory-mcp mode-only', () => {
+  const repo = makeRepo();
+  seedAndCommit(repo, { 'scripts/memory-mcp.mjs': 'export default 1;\n' });
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(path.join(repo, 'scripts', 'memory-mcp.mjs'), 'export default 2;\n');
+  git(repo, ['add', 'scripts/memory-mcp.mjs']);
+  fs.chmodSync(path.join(repo, 'scripts', 'memory-mcp.mjs'), 0o755);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /memory-mcp-mode \| ok/);
+  assert.doesNotMatch(r.stdout, /memory-mcp-mode \| fail/);
+});
+
+t('CLI committed git rm of 0-byte scripts/memory-mcp.mjs is not mode-only', () => {
+  const repo = makeRepo();
+  seedAndCommit(repo, { 'scripts/memory-mcp.mjs': '' });
+  const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  git(repo, ['rm', 'scripts/memory-mcp.mjs']);
+  git(repo, ['commit', '-m', 'rm empty memory-mcp']);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', base, '--branch', 'feat', '--tmp-dir', tmp]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /memory-mcp-mode \| ok/);
+  assert.doesNotMatch(r.stdout, /memory-mcp-mode \| fail/);
+});
+
+function writePhaseRepo(repo) {
+  const maps = path.join(repo, 'cursor-plugin', 'maps');
+  fs.mkdirSync(path.join(maps, 'phases'), { recursive: true });
+  fs.copyFileSync(
+    path.resolve(__dirname, '..', '..', 'cursor-plugin', 'maps', 'scope.json'),
+    path.join(maps, 'scope.json'),
+  );
+}
+
+t('CLI child phase inherits parent extends narrowing', () => {
+  const repo = makeRepo();
+  writePhaseRepo(repo);
+  const phases = path.join(repo, 'cursor-plugin', 'maps', 'phases');
+  fs.writeFileSync(path.join(phases, 'parent.json'), JSON.stringify({
+    id: 'parent', extends: null, scope: { allowedRoots: ['scripts/cursor-plugin/'] },
+  }));
+  fs.writeFileSync(path.join(phases, 'child.json'), JSON.stringify({
+    id: 'child', extends: 'parent', scope: {},
+  }));
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-m', 'phases']);
+  const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.mkdirSync(path.join(repo, 'docs', 'cursor-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'docs', 'cursor-plugin', 'notes.md'), 'n\n');
+  git(repo, ['add', 'docs/cursor-plugin/notes.md']);
+  git(repo, ['commit', '-m', 'docs']);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', base, '--branch', 'feat', '--tmp-dir', tmp, '--phase', 'child']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /scope \| fail/);
+});
+
+t('CLI cyclic phase extends exits 2', () => {
+  const repo = makeRepo();
+  writePhaseRepo(repo);
+  const phases = path.join(repo, 'cursor-plugin', 'maps', 'phases');
+  fs.writeFileSync(path.join(phases, 'cycle-a.json'), JSON.stringify({
+    id: 'cycle-a', extends: 'cycle-b', scope: {},
+  }));
+  fs.writeFileSync(path.join(phases, 'cycle-b.json'), JSON.stringify({
+    id: 'cycle-b', extends: 'cycle-a', scope: {},
+  }));
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-m', 'cycle']);
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp, '--phase', 'cycle-a']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /cycle/i);
+  assert.doesNotMatch(r.stderr, /at loadPhaseScope/);
+});
+
+t('CLI scope-enlarging phase exits 2', () => {
+  const repo = makeRepo();
+  writePhaseRepo(repo);
+  fs.writeFileSync(path.join(repo, 'cursor-plugin', 'maps', 'phases', 'enlarge.json'), JSON.stringify({
+    id: 'enlarge', extends: null, scope: { allowedRoots: ['skills/'] },
+  }));
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-m', 'enlarge']);
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-tmp-'));
+  temps.push(tmp);
+  const r = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp, '--phase', 'enlarge']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /enlarges/i);
+  assert.doesNotMatch(r.stderr, /at applyScopeNarrowing/);
+});
+
+t('CLI empty inline flag values exit 2', () => {
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  for (const args of [
+    ['--mode='],
+    ['--mode', 'preflight', '--expect-head='],
+    ['--mode', 'preflight', '--branch='],
+    ['--mode', 'preflight', '--repo='],
+    ['--mode', 'preflight', '--phase='],
+    ['--mode', 'postflight', '--base=', '--branch', 'feat'],
+    ['--mode', 'postflight', '--base', head, '--tmp-dir='],
+  ]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', cwd: repo });
+    assert.equal(r.status, 2, `${args.join(' ')}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /Missing value for/);
+  }
+});
+
+t('CLI repo path containing newline worktree counts as one worktree', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-wt-'));
+  temps.push(root);
+  const repo = path.join(root, 'repo\nworktree extra');
+  fs.mkdirSync(repo);
+  git(repo, ['init']);
+  git(repo, ['config', 'user.email', 't@example.com']);
+  git(repo, ['config', 'user.name', 't']);
+  git(repo, ['config', 'commit.gpgsign', 'false']);
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n');
+  fs.writeFileSync(path.join(repo, 'README.md'), 'x\n');
+  fs.mkdirSync(path.join(repo, 'node_modules'));
+  git(repo, ['add', '.gitignore', 'README.md']);
+  git(repo, ['commit', '-m', 'init']);
+  git(repo, ['checkout', '-B', 'feat']);
+  const r = runCli(repo, ['--mode', 'preflight', '--branch', 'feat']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /worktrees \| ok \| count=1/);
+});
+
 after(() => {
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   console.log(`Passed: ${passed}, Failed: ${failed}`);
