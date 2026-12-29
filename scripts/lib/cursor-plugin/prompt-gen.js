@@ -103,7 +103,7 @@ function existingInside(repoRoot, relPath) {
 
 function needsDelimitedAtRef(rel) {
   const s = String(rel || '');
-  return /[\s)`'"\],;]/.test(s) || /[.,;:!?]$/.test(s);
+  return /[\s)`'"\],;}>]/.test(s) || /[.,;:!?]$/.test(s);
 }
 
 function formatAtToken(rel) {
@@ -374,7 +374,7 @@ function isBareScopedNpmPackage(p, repoRoot) {
 }
 
 function looksLikeRepoPath(p, repoRoot) {
-  const s = String(p || '');
+  const s = toPosix(p);
   if (!s || s.includes('://')) return false;
   if (isBareScopedNpmPackage(s, repoRoot)) return false;
   if (s.includes('/')) return true;

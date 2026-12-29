@@ -1777,6 +1777,73 @@ function runTests() {
     });
   });
 
+  check('H8V5-F1 brace and angle filenames round-trip through delimited formatRef', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const files = ['docs/foo}.md', 'docs/foo>.md', 'foo}.js'];
+      for (const file of files) write(path.join(dir, file), `${file}\n`);
+      for (const file of files) {
+        const formatted = formatRef(dir, file);
+        assert.ok(
+          formatted.startsWith('`@') || formatted.startsWith('- @'),
+          `${file} => ${formatted}`
+        );
+        const gen = runCli([
+          '--role', 'review', '--repo', dir, '--branch', 'work',
+          '--base', repo.head, '--phase', 'harness', '--files', file,
+        ], { cwd: dir });
+        assert.strictEqual(gen.status, 0, gen.stderr);
+        assert.ok(
+          gen.stdout.includes(`\`@${file}\``) || gen.stdout.includes(`- @${file}`),
+          `${file} not delimited in:\n${gen.stdout}`
+        );
+        const extracted = extractAtPaths(gen.stdout, dir);
+        assert.ok(extracted.includes(file), `${file} not extracted from:\n${gen.stdout}`);
+        const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+        assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+        assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+        assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+      }
+    });
+  });
+
+  check('H8V5-F2 trailing backslash on a file fails at-paths-exist; directory backslash still passes', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+
+      const extractedFile = extractAtPaths('See @README.md\\', dir);
+      assert.ok(
+        extractedFile.includes('README.md\\') || extractedFile.includes('README.md/'),
+        `README.md\\ not extracted: ${JSON.stringify(extractedFile)}`
+      );
+
+      const fileSlash = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @README.md\\\n`,
+      });
+      assert.strictEqual(fileSlash.status, 1, fileSlash.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(fileSlash.stdout), fileSlash.stdout);
+      assert.ok(fileSlash.stdout.includes('PROMPT-CHECK: FAIL'), fileSlash.stdout);
+
+      const extractedDir = extractAtPaths('See @docs\\', dir);
+      assert.ok(
+        extractedDir.includes('docs\\') || extractedDir.includes('docs/'),
+        `docs\\ not extracted: ${JSON.stringify(extractedDir)}`
+      );
+      const dirSlash = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @docs\\\n`,
+      });
+      assert.strictEqual(dirSlash.status, 0, dirSlash.stdout);
+      assert.ok(/at-paths-exist\s+PASS/.test(dirSlash.stdout), dirSlash.stdout);
+      assert.ok(dirSlash.stdout.includes('PROMPT-CHECK: PASS'), dirSlash.stdout);
+    });
+  });
+
   check('H8V4-F3 trailing slash on a file fails at-paths-exist; directory slash still passes', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);
