@@ -35,6 +35,7 @@ const KNOWN_REPO_DIRS = new Set([
   'agents', 'commands', 'hooks',
 ]);
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
+const SPACED_PATH_STOP_RE = /[\n@;,()`"']/;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
 const PERMIT_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:may|feel\s+free|freely|you\s+can|allowed\s+to|go\s+ahead|please\s+(?:edit|modify|update|change|touch|commit|run|execute|launch|open|create))(?![\p{L}\p{N}_\p{Pd}\u2212])/iu;
@@ -412,25 +413,110 @@ function readUnquotedToken(rest) {
   return rest.slice(0, i).replace(/[.,;:!?]+$/g, '');
 }
 
+function stripTrailingSentencePunct(s) {
+  const src = String(s || '');
+  let end = src.length;
+  while (end > 0) {
+    const ch = src[end - 1];
+    if (ch === '.' || ch === ',' || ch === ';' || ch === ':' || ch === '!' || ch === '?') end -= 1;
+    else break;
+  }
+  return src.slice(0, end);
+}
+
+function isExtSegment(seg) {
+  if (!seg) return false;
+  const first = seg.charCodeAt(0);
+  const letter = (first >= 65 && first <= 90) || (first >= 97 && first <= 122);
+  if (!letter) return false;
+  for (let i = 1; i < seg.length; i += 1) {
+    const c = seg.charCodeAt(i);
+    const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+    if (!ok) return false;
+  }
+  return true;
+}
+
+function hasSafeFilenameExtension(name) {
+  const s = String(name || '');
+  if (!s) return false;
+  let baseStart = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '/' || ch === '\\' || ch === ' ' || ch === '\t') baseStart = i + 1;
+  }
+  const base = s.slice(baseStart);
+  if (!base || base[0] === '.') return false;
+  let dots = 0;
+  let segStart = 0;
+  for (let i = 0; i <= base.length; i += 1) {
+    if (i !== base.length && base[i] !== '.') continue;
+    const seg = base.slice(segStart, i);
+    if (dots === 0) {
+      if (!seg) return false;
+    } else if (!isExtSegment(seg)) {
+      return false;
+    }
+    if (i < base.length) {
+      dots += 1;
+      segStart = i + 1;
+    }
+  }
+  return dots > 0;
+}
+
+function isSpacedPathSpace(ch) {
+  return ch === ' ' || ch === '\t' || ch === '\r';
+}
+
+function readSpacedFilenamePath(line) {
+  const src = String(line || '');
+  let limit = 0;
+  while (limit < src.length && !SPACED_PATH_STOP_RE.test(src[limit])) limit += 1;
+  let sawSpace = false;
+  let i = 0;
+  while (i < limit) {
+    if (isSpacedPathSpace(src[i])) {
+      sawSpace = true;
+      i += 1;
+      continue;
+    }
+    const wordStart = i;
+    while (i < limit && !isSpacedPathSpace(src[i])) i += 1;
+    if (!sawSpace) continue;
+    const word = stripTrailingSentencePunct(src.slice(wordStart, i));
+    if (!hasSafeFilenameExtension(word)) continue;
+    return stripTrailingSentencePunct(src.slice(0, wordStart) + word).trim();
+  }
+  return '';
+}
+
+function readFollowingFilename(rest) {
+  const src = String(rest || '');
+  let i = 0;
+  while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i += 1;
+  if (i === 0 || i >= src.length || src[i] === '\n') return '';
+  const start = i;
+  while (i < src.length && src[i] !== '\n' && !AT_UNQUOTED_STOP_RE.test(src[i])) i += 1;
+  const name = stripTrailingSentencePunct(src.slice(start, i));
+  return hasSafeFilenameExtension(name) ? name : '';
+}
+
 function readUnquotedAtPath(src, start, repoRoot) {
   const rest = src.slice(start);
   const token = readUnquotedToken(rest);
   if (isBareScopedNpmPackage(token, repoRoot)) {
-    const extra = rest.slice(token.length).match(
-      /^\s+([^\s@;,()`"']+\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?]|\.(?=$|[\s)`'"\],;:!?]))/i
-    );
-    if (extra) return `${token} ${extra[1]}`;
+    const extra = readFollowingFilename(rest.slice(token.length));
+    if (extra) return `${token} ${extra}`;
     return token;
   }
   if (KNOWN_FILE_EXT_RE.test(token) || (repoRoot && existingInside(repoRoot, token))) {
     return token;
   }
-  const nl = rest.search(/\n/);
+  const nl = rest.indexOf('\n');
   const line = nl === -1 ? rest : rest.slice(0, nl);
-  const spaced = line.match(
-    /^([^\n@;,()`"']*?\s[^\n@;,()`"']*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)(?:\.[A-Za-z0-9]+)*)(?=$|[\s)`'"\],;:!?]|\.(?=$|[\s)`'"\],;:!?]))/i
-  );
-  if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
+  const spaced = readSpacedFilenamePath(line);
+  if (spaced) return spaced;
   return token;
 }
 
@@ -620,23 +706,34 @@ function isPathGlobPunctChar(ch) {
   return isPathPunctChar(ch) || ch === '-';
 }
 
-function globStarTokenHasPathPunct(s, i) {
-  let start = i;
-  let end = i + 1;
-  while (start > 0 && !/\s/.test(s[start - 1])) start -= 1;
-  while (end < s.length && !/\s/.test(s[end])) end += 1;
-  for (let j = start; j < end; j += 1) {
-    const ch = s[j];
-    if (ch === '.') {
-      if (isFilenameDot(s, j)) return true;
+function buildTokenPathPunctFlags(s) {
+  const src = String(s || '');
+  const flags = new Uint8Array(src.length);
+  let i = 0;
+  while (i < src.length) {
+    if (/\s/.test(src[i])) {
+      i += 1;
       continue;
     }
-    if (ch === '/' || ch === '\\' || ch === '-') return true;
+    const start = i;
+    let has = false;
+    while (i < src.length && !/\s/.test(src[i])) {
+      const ch = src[i];
+      if (ch === '.') {
+        if (isFilenameDot(src, i)) has = true;
+      } else if (ch === '/' || ch === '\\' || ch === '-') {
+        has = true;
+      }
+      i += 1;
+    }
+    if (has) {
+      for (let j = start; j < i; j += 1) flags[j] = 1;
+    }
   }
-  return false;
+  return flags;
 }
 
-function isGlobStarAt(s, i) {
+function isGlobStarAt(s, i, flags) {
   // Path globs keep *: adjacent to / \ . -, or inside a token that already
   // contains that punctuation (/tmp/ecc-*, rules/*, *.js, **/.gitignore,
   // ./*, /tmp/ecc-foo*, docs/git*push.md, git*push.txt). A sentence-ending
@@ -651,7 +748,7 @@ function isGlobStarAt(s, i) {
     const right = next === '*' ? (i + 2 < s.length ? s[i + 2] : '') : next;
     if (isPathGlobPunctChar(left) || isPathGlobPunctChar(right)) return true;
   }
-  return globStarTokenHasPathPunct(s, i);
+  return Boolean(flags && flags[i]);
 }
 
 function stripMarkdownEmphasis(s) {
@@ -676,7 +773,9 @@ function stripMarkdownEmphasis(s) {
 }
 
 function replaceNonGlobStars(s) {
-  return String(s || '').replace(/\*/g, (ch, offset, str) => (isGlobStarAt(str, offset) ? '*' : ' '));
+  const str = String(s || '');
+  const flags = buildTokenPathPunctFlags(str);
+  return str.replace(/\*/g, (ch, offset) => (isGlobStarAt(str, offset, flags) ? '*' : ' '));
 }
 
 function isWindowsDriveColon(line, i) {

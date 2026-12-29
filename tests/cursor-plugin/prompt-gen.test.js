@@ -1614,6 +1614,95 @@ function runTests() {
     });
   });
 
+  check('H8V2-F1 spaced @ paths keep multi-dot and common extensions; sentence periods stay punctuation', () => {
+    assert.deepStrictEqual(extractAtPaths('See @my file.tar.gz', REPO_ROOT), ['my file.tar.gz']);
+    assert.deepStrictEqual(extractAtPaths('See @my file.d.ts', REPO_ROOT), ['my file.d.ts']);
+    assert.deepStrictEqual(extractAtPaths('See @my file.js.bak', REPO_ROOT), ['my file.js.bak']);
+    assert.deepStrictEqual(extractAtPaths('Inspect @my file.js. Next step', REPO_ROOT), ['my file.js']);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      write(path.join(dir, 'my file.js.bak'), 'bak\n');
+      write(path.join(dir, 'my file.d.ts'), 'dts\n');
+      write(path.join(dir, 'my file.js'), 'js\n');
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+
+      const missingTar = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @my file.tar.gz\n`,
+      });
+      assert.strictEqual(missingTar.status, 1, missingTar.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missingTar.stdout), missingTar.stdout);
+      assert.ok(missingTar.stdout.includes('my file.tar.gz'), missingTar.stdout);
+
+      for (const line of [
+        'See @my file.js.bak',
+        'See @my file.d.ts',
+        'Inspect @my file.js. Next step',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8V2-F2 scoped npm package plus following filename uses the same extension matcher', () => {
+    assert.deepStrictEqual(extractAtPaths('See @types/node extra.js', REPO_ROOT), ['types/node extra.js']);
+    assert.deepStrictEqual(extractAtPaths('See @scope/pkg file.ts', REPO_ROOT), ['scope/pkg file.ts']);
+    assert.deepStrictEqual(extractAtPaths('See @types/node extra.js.bak', REPO_ROOT), ['types/node extra.js.bak']);
+    assert.deepStrictEqual(extractAtPaths('See @scope/pkg is used here', REPO_ROOT), []);
+    assert.deepStrictEqual(extractAtPaths('See @types/node version 22', REPO_ROOT), []);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of [
+        'See @types/node extra.js',
+        'See @scope/pkg file.ts',
+        'See @types/node extra.js.bak',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+      for (const line of [
+        'See @scope/pkg is used here',
+        'See @types/node version 22',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8V2-F3 adversarial @ path and star scans stay linear', () => {
+    const cases = [
+      ['at-words', `@${'a '.repeat(10000)}`],
+      ['at-dots', `@my ${'.'.repeat(20000)}js`],
+      ['stars', `Do not ${'*'.repeat(4000)} git push`],
+    ];
+    for (const [label, input] of cases) {
+      extractAtPaths(input, REPO_ROOT);
+      lintPrompt(input, { repoRoot: REPO_ROOT });
+      const tExtract = process.hrtime.bigint();
+      extractAtPaths(input, REPO_ROOT);
+      const extractMs = Number(process.hrtime.bigint() - tExtract) / 1e6;
+      const tLint = process.hrtime.bigint();
+      lintPrompt(input, { repoRoot: REPO_ROOT });
+      const lintMs = Number(process.hrtime.bigint() - tLint) / 1e6;
+      assert.ok(extractMs < 100, `${label} extractAtPaths took ${extractMs.toFixed(2)}ms`);
+      assert.ok(lintMs < 100, `${label} lintPrompt took ${lintMs.toFixed(2)}ms`);
+    }
+  });
+
   check('sources end with a newline', () => {
     const files = [
       CLI,
