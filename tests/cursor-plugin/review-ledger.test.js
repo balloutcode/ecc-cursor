@@ -27,6 +27,55 @@ const LEDGER_CLI = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'review-ledg
 const REPO_LEDGER = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'review-ledger.json');
 const AGENT_RULES = path.join(REPO_ROOT, 'docs', 'cursor-plugin', 'AGENT-RULES.md');
 
+function isRecord(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function repoCounters() {
+  const raw = JSON.parse(fs.readFileSync(REPO_LEDGER, 'utf8'));
+  const reviews = Array.isArray(raw.reviews) ? raw.reviews : [];
+  const entries = Array.isArray(raw.entries) ? raw.entries : [];
+  let reviewTotal = 0;
+  let clean = 0;
+  for (let i = 0; i < reviews.length; i += 1) {
+    const row = reviews[i];
+    if (!isRecord(row)) continue;
+    reviewTotal += 1;
+    if (row.verdict === 'clean') clean += 1;
+  }
+  const classNames = ['bug', 'false-positive', 'miss', 'wrong-fact', 'branch-rule'];
+  const statusNames = ['open', 'closed', 'rejected'];
+  const byClass = {};
+  const byStatus = {};
+  for (let i = 0; i < classNames.length; i += 1) byClass[classNames[i]] = 0;
+  for (let i = 0; i < statusNames.length; i += 1) byStatus[statusNames[i]] = 0;
+  const byPhase = Object.create(null);
+  const per = new Map();
+  let entryTotal = 0;
+  let closed = 0;
+  for (let i = 0; i < entries.length; i += 1) {
+    const row = entries[i];
+    if (!isRecord(row)) continue;
+    entryTotal += 1;
+    if (Object.prototype.hasOwnProperty.call(byClass, row.class)) byClass[row.class] += 1;
+    byPhase[row.phase] = (byPhase[row.phase] || 0) + 1;
+    if (Object.prototype.hasOwnProperty.call(byStatus, row.status)) byStatus[row.status] += 1;
+    if (row.status === 'closed') closed += 1;
+    const key = [row.branch, row.phase, row.stage, row.round, row.reviewer].join('\0');
+    per.set(key, (per.get(key) || 0) + 1);
+  }
+  return {
+    reviews: reviewTotal,
+    clean,
+    entries: entryTotal,
+    closed,
+    byClass,
+    byPhase,
+    byStatus,
+    findingsPerReview: Array.from(per.values()),
+  };
+}
+
 function test(name, fn) {
   try {
     fn();
@@ -649,18 +698,15 @@ function runTests() {
     const doc = loadLedger(REPO_LEDGER);
     assert.deepStrictEqual(validateLedger(doc), []);
     const s = summarize(doc);
-    assert.strictEqual(s.entryTotal, 101);
-    assert.strictEqual(s.byClass.bug, 27);
-    assert.strictEqual(s.byClass.miss, 68);
-    assert.strictEqual(s.byClass['wrong-fact'], 5);
-    assert.strictEqual(s.byClass['false-positive'], 0);
-    assert.strictEqual(s.byClass['branch-rule'], 1);
-    assert.strictEqual(s.byPhase.harness, 24);
-    assert.strictEqual(s.byPhase['phase-5-1'], 77);
-    assert.strictEqual(s.byStatus.closed, 101);
-    assert.strictEqual(s.reviewTotal, 45);
-    assert.strictEqual(s.reviewClean, 16);
-    assert.deepStrictEqual(s.findingsPerReview, [3, 2, 5, 2, 3, 2, 2, 1, 3, 1, 9, 9, 1, 4, 1, 1, 7, 7, 2, 2, 5, 6, 8, 4, 5, 2, 1, 2, 1]);
+    const raw = repoCounters();
+    assert.strictEqual(s.entryTotal, raw.entries);
+    assert.deepStrictEqual(s.byClass, raw.byClass);
+    assert.deepStrictEqual(s.byPhase, raw.byPhase);
+    assert.deepStrictEqual(s.byStatus, raw.byStatus);
+    assert.strictEqual(s.byStatus.closed, raw.closed);
+    assert.strictEqual(s.reviewTotal, raw.reviews);
+    assert.strictEqual(s.reviewClean, raw.clean);
+    assert.deepStrictEqual(s.findingsPerReview, raw.findingsPerReview);
   });
 
   check('AGENT-RULES mentions cursor-plugin/maps/review-ledger.json', () => {
@@ -742,8 +788,9 @@ function runTests() {
   check('phase check module ok on repo ledger', () => {
     const outcome = ledgerPhaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true);
-    assert.ok(outcome.details.includes('entries=101'));
-    assert.ok(outcome.details.includes('reviews=45 clean=16'));
+    const raw = repoCounters();
+    assert.ok(outcome.details.includes('entries=' + raw.entries));
+    assert.ok(outcome.details.includes('reviews=' + raw.reviews + ' clean=' + raw.clean));
   });
 
   check('runVerify harness includes review-ledger step when core skipped', () => {
@@ -757,7 +804,7 @@ function runTests() {
     const step = result.steps.find(s => s.id === 'review-ledger');
     assert.ok(step, result.steps.map(s => s.id).join(', '));
     assert.strictEqual(step.status, 'ok');
-    assert.ok(step.details.includes('entries=101'));
+    assert.ok(step.details.includes('entries=' + repoCounters().entries));
   });
 
   check('phase check returns ok false for an invalid ledger', () => {
@@ -857,8 +904,9 @@ function runTests() {
       encoding: 'utf8',
     });
     assert.strictEqual(r.status, 0, r.stderr || r.stdout);
-    assert.ok(r.stdout.includes('entries=101'));
-    assert.ok(r.stdout.includes('reviews=45 clean=16'));
+    const raw = repoCounters();
+    assert.ok(r.stdout.includes('entries=' + raw.entries));
+    assert.ok(r.stdout.includes('reviews=' + raw.reviews + ' clean=' + raw.clean));
   });
 
   check('CLI prints unknown option and exits 1', () => {
@@ -961,7 +1009,10 @@ function runTests() {
   check('formatSummaryLine is stable for repo ledger', () => {
     const doc = loadLedger(REPO_LEDGER);
     const line = formatSummaryLine(summarize(doc));
-    assert.ok(/findings-per-review=\[3,2,5,2,3,2,2,1,3,1,9,9,1,4,1,1,7,7,2,2,5,6,8,4,5,2,1,2,1\]/.test(line), line);
+    const raw = repoCounters();
+    assert.ok(line.includes('entries=' + raw.entries), line);
+    assert.ok(line.includes('reviews=' + raw.reviews + ' clean=' + raw.clean), line);
+    assert.ok(line.includes('findings-per-review=[' + raw.findingsPerReview.join(',') + ']'), line);
   });
 
   console.log(`\nPassed: ${passed}, Failed: ${failed}`);

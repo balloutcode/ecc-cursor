@@ -36,6 +36,9 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
 - A branch diff stays within ~500 lines; split it when the change is larger.
+  Phase `harness-6` (+~2100 lines: one mutation runner, library, and tests,
+  not divisible into working halves) is agreed as a single tool; ordinary
+  phases keep the ~500 line budget.
 - Never run `scripts/cursor-plugin/install-local.js` in any form.
 - Temp scripts only under `/tmp`; delete them before finishing.
 
@@ -330,3 +333,31 @@ may only **narrow** that surface (fewer roots / more denies / more guard files).
 They must never enlarge it. `verify.js --phase` loads the profile (with
 `extends` + cycle protection) and runs any extra `checks` modules under
 `scripts/lib/cursor-plugin/phase-checks/`.
+
+## Mutation runner
+
+Fixer and reviewer run one shared runner, not a private mutator under `/tmp`:
+
+```bash
+node scripts/cursor-plugin/mutate.js --base <branch base> --files <every changed .js under scripts/> --tests <files>
+```
+
+Paste the raw stdout in full. A `SURVIVED` line means the branch is not done.
+`ALLOWED` is only an id listed in `cursor-plugin/maps/equivalent-mutants.json`
+with a non-empty `proof` of strict equivalence on all inputs.
+
+## Interim report
+
+Right after push, publish a short report before any long check: commit sha,
+`review-ledger.js` stdout, the verify `## SUMMARY` block, and the mutate totals.
+
+## Agent error catalogue
+
+- False "killed" tables — paste the runner's raw stdout.
+- A private, smaller operator set — use the shared catalogue.
+- A dirty tree or `build/` — the runner restores both and exits 2 on `mutate: tree not restored`.
+- A report that never lands after push — send the interim report first.
+- Ledger totals baked into a test — count `reviews.length`, `verdict === 'clean'`, `entries.length`, and `status === 'closed'` from the raw JSON.
+- A branch over its stated budget — keep the budget in the task and stay inside it.
+- A wrong `closedBy` — set it to the commit that contains the fix.
+- SIGKILL of `mutate.js` itself leaves the mutant in the tree; restore with `git checkout -- <file>` and check `git status` before committing.

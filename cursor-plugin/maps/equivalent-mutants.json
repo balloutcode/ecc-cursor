@@ -1,0 +1,22 @@
+[
+  {
+    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:3",
+    "proof": "Replacing the child guard with true still calls walk. walk returns immediately for null, for primitives, and for any value with no type, so the set of visited nodes is unchanged for every value."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:4",
+    "proof": "Replacing v && v.type with v still skips walk when v is missing or falsy. When v is truthy but has no type, walk is entered and returns immediately, so the visited nodes stay the same."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:99:3",
+    "proof": "flipped is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:105:3",
+    "proof": "looseEq is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+  },
+  {
+    "id": "literal:scripts/lib/cursor-plugin/mutate.js:350:55",
+    "proof": "regexKeyword is used only as a truthiness test. Returning 2 instead of 1 still treats await/of as regex keywords, so relaxOptional keeps the same regex-versus-division decisions."
+  }
+]
