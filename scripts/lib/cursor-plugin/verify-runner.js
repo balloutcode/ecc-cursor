@@ -78,16 +78,24 @@ function walkCursorPluginTestFiles(dir, testsRoot, acc) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walkCursorPluginTestFiles(full, testsRoot, acc);
-    } else if (entry.isFile() && entry.name.endsWith('.test.js')) {
-      acc.push(path.relative(testsRoot, full).split(path.sep).join('/'));
+    } else if (entry.isFile()) {
+      const rel = path.relative(testsRoot, full).split(path.sep).join('/');
+      const repoRel = `tests/${rel}`;
+      const matches = typeof path.matchesGlob === 'function'
+        ? path.matchesGlob(repoRel, 'tests/**/*.test.js')
+        : /^tests\/(?:.+\/)?[^/]+\.test\.js$/.test(repoRel);
+      if (matches) acc.push(rel);
     }
   }
 }
 
 /**
- * Recursively list regular `*.test.js` files under tests/cursor-plugin/,
- * matching tests/run-all.js discovery. Directories named `*.test.js` are
- * walked, not listed. Paths are POSIX, relative to tests/, sorted.
+ * Recursively list regular *.test.js files under tests/cursor-plugin/,
+ * matching tests/run-all.js discovery (tests glob plus the fallback regex
+ * when path.matchesGlob is missing). Dotfiles, bare .test.js, and files
+ * under dot-directories are excluded the same way. Directories named
+ * *.test.js are walked, not listed. Paths are POSIX, relative to tests/,
+ * sorted.
  */
 function listCursorPluginTestFiles(repoRoot) {
   const root = repoRoot || DEFAULT_REPO_ROOT;

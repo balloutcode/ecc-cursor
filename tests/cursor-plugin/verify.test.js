@@ -36,6 +36,8 @@ const {
   formatSummaryBlock,
   resolvePhaseScope,
   runVerify,
+  verifyJsonPayload,
+  renderFullReport,
   collectChangedJsFiles,
   runChangedJsSyntaxChecks,
   runSyntaxChecks,
@@ -145,6 +147,21 @@ function runTests() {
     assert.throws(() => parseArgs(['node', 'verify.js', '--phases']), /Empty --phases/);
     assert.throws(
       () => parseArgs(['node', 'verify.js', '--phase', 'harness', '--phases', 'rules']),
+      /Cannot combine --phase and --phases/
+    );
+  });
+
+  check('parseArgs rejects --phase combined with --phases even when --phase is empty', () => {
+    assert.throws(
+      () => parseArgs(['node', 'verify.js', '--phase=', '--phases=harness']),
+      /Cannot combine --phase and --phases/
+    );
+    assert.throws(
+      () => parseArgs(['node', 'verify.js', '--phase', '', '--phases', 'harness']),
+      /Cannot combine --phase and --phases/
+    );
+    assert.throws(
+      () => parseArgs(['node', 'verify.js', '--phases', 'harness', '--phase']),
       /Cannot combine --phase and --phases/
     );
   });
@@ -1270,6 +1287,24 @@ function runTests() {
     });
   });
 
+  check('listCursorPluginTestFiles matches run-all glob: excludes dotfiles, bare .test.js, and dot-dirs', () => {
+    withTempDir(dir => {
+      const testDir = path.join(dir, 'tests', 'cursor-plugin');
+      const hiddenDir = path.join(testDir, '.hidden');
+      fs.mkdirSync(hiddenDir, { recursive: true });
+      fs.writeFileSync(path.join(testDir, 'facts.test.js'), "'use strict';\n");
+      fs.writeFileSync(path.join(testDir, '.draft.test.js'), "'use strict';\n");
+      fs.writeFileSync(path.join(testDir, '.test.js'), "'use strict';\n");
+      fs.writeFileSync(path.join(hiddenDir, 'sub.test.js'), "'use strict';\n");
+      const listed = listCursorPluginTestFiles(dir);
+      assert.deepStrictEqual(listed, ['cursor-plugin/facts.test.js']);
+      assert.ok(!listed.includes('cursor-plugin/.draft.test.js'), listed.join(','));
+      assert.ok(!listed.includes('cursor-plugin/.test.js'), listed.join(','));
+      assert.ok(!listed.includes('cursor-plugin/.hidden/sub.test.js'), listed.join(','));
+      assert.strictEqual(countCursorPluginTestFiles(dir), 1);
+    });
+  });
+
   check('directory named *.test.js is not listed; nested regular files inside it are', () => {
     withTempDir(dir => {
       const testDir = path.join(dir, 'tests', 'cursor-plugin');
@@ -1685,6 +1720,171 @@ function runTests() {
     assert.strictEqual(unknown.exitCode, 2);
     assert.strictEqual(unknown.steps.length, 0);
     assert.ok(/Unknown phase/.test(unknown.error || unknown.summary));
+  });
+
+  check('multi-phase scope-guard merges GUARD FILES CHANGED under one header', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({
+        counts: {
+          rules: 99, agents: 72, skills: 308,
+          commands: { total: 107 },
+          hooks: { events: 0, entries: 0 },
+          scripts: 41, files: 928,
+        },
+        warnings: [],
+      }));
+      const snapDir = path.join(dir, 'mock-head-snap');
+      let scopeCalls = 0;
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phases: ['harness', 'rules'],
+          skip: ['preflight', 'build', 'bundle-diff', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status', 'review-ledger', 'rules-frontmatter'],
+          allowDirty: true,
+          fast: true,
+        },
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('scope-guard.js')) {
+            scopeCalls += 1;
+            const extra = scopeCalls === 1
+              ? '  M\tcursor-plugin/maps/bundle-facts.json\n'
+              : '  M\tcursor-plugin/maps/bundle-facts.json\n  M\tcursor-plugin/maps/scope.json\n';
+            return {
+              status: 0,
+              stdout: `GUARD FILES CHANGED:\n${extra}\nsummary: allowed=0 guard=1 out_of_scope=0\n`,
+              stderr: '',
+              error: null,
+            };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
+        reportJsonPath: reportPath,
+      });
+      const text = result.guardFilesChanged || '';
+      const headers = text.match(/GUARD FILES CHANGED:/g) || [];
+      assert.strictEqual(headers.length, 1, text);
+      const lines = text.split(/\r?\n/).filter(l => l && l !== 'GUARD FILES CHANGED:');
+      assert.deepStrictEqual(lines, [
+        '  M\tcursor-plugin/maps/bundle-facts.json',
+        '  M\tcursor-plugin/maps/scope.json',
+      ]);
+      const report = renderFullReport(result);
+      assert.strictEqual((report.match(/GUARD FILES CHANGED:/g) || []).length, 1, report);
+    });
+  });
+
+  check('skipping bundle-diff[harness] attributes compute ms to bundle-diff[rules]', () => {
+    withTempDir(dir => {
+      const reportPath = path.join(dir, 'report.json');
+      fs.writeFileSync(reportPath, JSON.stringify({
+        counts: {
+          rules: 99, agents: 72, skills: 308,
+          commands: { total: 107 },
+          hooks: { events: 0, entries: 0 },
+          scripts: 41, files: 928,
+        },
+        warnings: [],
+      }));
+      const snapDir = path.join(dir, 'mock-head-snap');
+      const result = runVerify({
+        args: {
+          base: 'HEAD',
+          phases: ['harness', 'rules'],
+          skip: ['preflight', 'scope-guard', 'bundle-diff[harness]', 'facts', 'validate', 'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer', 'git-status', 'review-ledger', 'rules-frontmatter'],
+          allowDirty: true,
+          fast: true,
+        },
+        baseline: {
+          bundle: {
+            rules: 99, agents: 72, skills: 308, commands: 107,
+            hooks: { events: 0, entries: 0 }, scripts: 41, files: 928,
+          },
+          audit: {
+            repo: { score: 78, max: 80, knownFailures: [{ id: 'tool-command-parity' }] },
+            consumer: { score: 0, max: 39 },
+          },
+        },
+        reportJsonPath: reportPath,
+        snapshotHeadBundle: () => {
+          fs.mkdirSync(path.join(snapDir, 'ecc-cursor'), { recursive: true });
+          fs.writeFileSync(path.join(snapDir, 'ecc-cursor', 'stub.txt'), 'x');
+          return {
+            ok: true,
+            bundleRoot: path.join(snapDir, 'ecc-cursor'),
+            cleanup: () => fs.rmSync(snapDir, { recursive: true, force: true }),
+          };
+        },
+        spawnNode: (script) => {
+          const name = String(script).replace(/\\/g, '/');
+          if (name.endsWith('build.js')) {
+            const later = new Date(Date.now() + 2000);
+            fs.utimesSync(reportPath, later, later);
+            return { status: 0, stdout: 'warnings: 0\n', stderr: '', error: null };
+          }
+          return { status: 0, stdout: '', stderr: '', error: null };
+        },
+        runBundleDiffStep: () => {
+          const start = Date.now();
+          while (Date.now() - start < 20) { /* attribute measurable elapsed */ }
+          return {
+            ok: true,
+            details: '+0 -0 ~0 (mode report)',
+            diff: {
+              added: [],
+              removed: [],
+              changed: [],
+              counts: { added: 0, removed: 0, changed: 0 },
+              byCategory: {},
+            },
+          };
+        },
+      });
+      const bdH = result.steps.find(s => s.id === 'bundle-diff[harness]');
+      const bdR = result.steps.find(s => s.id === 'bundle-diff[rules]');
+      assert.ok(bdH && bdR);
+      assert.strictEqual(bdH.status, 'SKIPPED');
+      assert.strictEqual(bdH.ms, 0);
+      assert.strictEqual(bdR.status, 'ok', bdR.details);
+      assert.ok(bdR.ms >= 15, `expected compute ms on bundle-diff[rules], got ${bdR.ms}`);
+    });
+  });
+
+  check('runVerify dedupes array phases and keeps phaseId/phases on string load failure', () => {
+    const skip = [
+      'preflight', 'scope-guard', 'build', 'bundle-diff', 'facts', 'validate',
+      'tests', 'syntax-check', 'check-links', 'audit-repo', 'audit-consumer',
+      'git-status', 'review-ledger',
+    ];
+    const dup = runVerify({
+      args: { phases: ['harness', 'harness'], skip, fast: true, allowDirty: true, base: 'HEAD' },
+      spawnNode: () => ({ status: 0, stdout: 'summary: allowed=0 guard=0 out_of_scope=0\n', stderr: '', error: null }),
+    });
+    assert.deepStrictEqual(dup.phases, ['harness']);
+    assert.strictEqual(dup.phaseId, 'harness');
+    const ids = dup.steps.map(s => s.id);
+    assert.ok(ids.includes('scope-guard'), ids.join(','));
+    assert.ok(!ids.some(id => String(id).includes('[')), ids.join(','));
+    assert.strictEqual(ids.filter(id => id === 'scope-guard').length, 1);
+
+    const unknown = runVerify({
+      args: { phases: 'harness,nope', skip: [...CORE_STEP_IDS] },
+    });
+    assert.strictEqual(unknown.exitCode, 2);
+    assert.strictEqual(unknown.phaseId, 'harness');
+    assert.deepStrictEqual(unknown.phases, ['harness', 'nope']);
+    const payload = verifyJsonPayload(unknown, { phases: 'harness,nope' });
+    assert.strictEqual(payload.phaseId, 'harness');
+    assert.deepStrictEqual(payload.phases, ['harness', 'nope']);
   });
 
   check('CLI --phases unknown exits 2; --phase with --phases exits 1; --jobs 0 exits 1', () => {

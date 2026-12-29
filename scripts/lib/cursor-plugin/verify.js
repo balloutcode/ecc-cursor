@@ -103,6 +103,7 @@ function parseArgs(argv) {
     help: false,
   };
   const list = argv.slice(2);
+  let sawPhase = false;
   for (let i = 0; i < list.length; i += 1) {
     const a = list[i];
     if (a === '--help' || a === '-h') args.help = true;
@@ -111,9 +112,13 @@ function parseArgs(argv) {
     else if (a === '--allow-dirty') args.allowDirty = true;
     else if (a === '--base') args.base = list[++i];
     else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
-    else if (a === '--phase') args.phase = list[++i];
-    else if (a.startsWith('--phase=')) args.phase = a.slice('--phase='.length);
-    else if (a === '--phases') args.phases = parsePhasesList(list[++i]);
+    else if (a === '--phase') {
+      sawPhase = true;
+      args.phase = list[++i];
+    } else if (a.startsWith('--phase=')) {
+      sawPhase = true;
+      args.phase = a.slice('--phase='.length);
+    } else if (a === '--phases') args.phases = parsePhasesList(list[++i]);
     else if (a.startsWith('--phases=')) args.phases = parsePhasesList(a.slice('--phases='.length));
     else if (a === '--jobs') args.jobs = parseJobsValue(list[++i]);
     else if (a.startsWith('--jobs=')) args.jobs = parseJobsValue(a.slice('--jobs='.length));
@@ -128,7 +133,7 @@ function parseArgs(argv) {
       throw new Error(`Unknown argument: ${a}`);
     }
   }
-  if (args.phase && args.phases) {
+  if (sawPhase && args.phases) {
     throw new Error('Cannot combine --phase and --phases');
   }
   return args;
@@ -1187,6 +1192,29 @@ function createStepResult(id, status, details, ms, extra = {}) {
 }
 
 /**
+ * Merge per-phase GUARD FILES CHANGED blocks under one header.
+ * Guard-file lines keep first-seen order; identical lines are dropped.
+ */
+function mergeGuardFilesChanged(existing, chunk) {
+  const lines = [];
+  const seen = new Set();
+  const take = (text) => {
+    if (!text) return;
+    for (const raw of String(text).split(/\r?\n/)) {
+      const line = raw.replace(/\s+$/, '');
+      if (!line || line === 'GUARD FILES CHANGED:') continue;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      lines.push(line);
+    }
+  };
+  take(existing);
+  take(chunk);
+  if (lines.length === 0) return '';
+  return `GUARD FILES CHANGED:\n${lines.join('\n')}`;
+}
+
+/**
  * Orchestrate all verify steps. Returns a result object (does not process.exit).
  */
 function runVerify(options = {}) {
@@ -1227,7 +1255,7 @@ function runVerify(options = {}) {
     if (typeof args.phases === 'string') {
       phaseIds = parsePhasesList(args.phases);
     } else if (Array.isArray(args.phases) && args.phases.length > 0) {
-      phaseIds = [...args.phases];
+      phaseIds = parsePhasesList(args.phases.join(','));
     } else {
       phaseId = args.phase || readCurrentPhaseId(options.currentPhasePath || CURRENT_PHASE_PATH);
       phaseIds = [phaseId];
@@ -1248,8 +1276,12 @@ function runVerify(options = {}) {
       exitCode: 2,
       steps,
       summary: `## SUMMARY\nVERIFY: FAIL (phase)\n${message}`,
-      phaseId: args.phase || (Array.isArray(args.phases) && args.phases[0]) || null,
-      phases: Array.isArray(args.phases) ? [...args.phases] : (args.phase ? [args.phase] : []),
+      phaseId: phaseIds.length > 0
+        ? phaseIds[0]
+        : (args.phase || (Array.isArray(args.phases) && args.phases[0]) || null),
+      phases: phaseIds.length > 0
+        ? [...phaseIds]
+        : (Array.isArray(args.phases) ? [...args.phases] : (args.phase ? [args.phase] : [])),
       error: message,
       guardFilesChanged: '',
       totalMs: Date.now() - started,
@@ -1333,9 +1365,7 @@ function runVerify(options = {}) {
           }
         }
         if (guardChunk) {
-          guardFilesChanged = guardFilesChanged
-            ? `${guardFilesChanged}\n${guardChunk}`
-            : guardChunk;
+          guardFilesChanged = mergeGuardFilesChanged(guardFilesChanged, guardChunk);
         }
         const summaryLine = (out.match(/summary:.*$/m) || [''])[0];
         const ok = result.status === 0;
@@ -1504,17 +1534,20 @@ function runVerify(options = {}) {
           bundleDiffConfig: undefined,
         });
         const elapsed = Date.now() - t0;
+        let elapsedAssigned = false;
         for (let i = 0; i < phaseProfiles.length; i += 1) {
           const profile = phaseProfiles[i];
           const id = bundleStepIds[i];
           const skipped = maybeSkip(id, 'bundle-diff');
           if (skipped) continue;
+          const ms = elapsedAssigned ? 0 : elapsed;
+          elapsedAssigned = true;
           if (!computed || !computed.diff) {
             mark(createStepResult(
               id,
               'FAIL',
               (computed && (computed.details || computed.error)) || 'bundle-diff compute failed',
-              i === 0 ? elapsed : 0
+              ms
             ));
             continue;
           }
@@ -1524,7 +1557,7 @@ function runVerify(options = {}) {
             id,
             policy.ok ? 'ok' : 'FAIL',
             policy.details || '',
-            i === 0 ? elapsed : 0
+            ms
           ));
         }
       }
