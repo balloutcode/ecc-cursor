@@ -415,14 +415,20 @@ function readUnquotedToken(rest) {
 function readUnquotedAtPath(src, start, repoRoot) {
   const rest = src.slice(start);
   const token = readUnquotedToken(rest);
-  if (isBareScopedNpmPackage(token, repoRoot)) return token;
+  if (isBareScopedNpmPackage(token, repoRoot)) {
+    const extra = rest.slice(token.length).match(
+      /^\s+([^\s@;,()`"']+\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?]|\.(?=$|[\s)`'"\],;:!?]))/i
+    );
+    if (extra) return `${token} ${extra[1]}`;
+    return token;
+  }
   if (KNOWN_FILE_EXT_RE.test(token) || (repoRoot && existingInside(repoRoot, token))) {
     return token;
   }
   const nl = rest.search(/\n/);
   const line = nl === -1 ? rest : rest.slice(0, nl);
   const spaced = line.match(
-    /^([^\n@;,()`"']*?\s[^\n@;,()`"']*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s.)`'"\],;:!?])/i
+    /^([^\n@;,()`"']*?\s[^\n@;,()`"']*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)(?:\.[A-Za-z0-9]+)*)(?=$|[\s)`'"\],;:!?]|\.(?=$|[\s)`'"\],;:!?]))/i
   );
   if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
   return token;
@@ -467,12 +473,15 @@ function extractShaMentions(text) {
     if (i >= src.length || src[i] === '\n') continue;
     let quote = '';
     let closer = '';
+    let wrapped = false;
     if (src[i] === '(') {
+      wrapped = true;
       closer = ')';
       i += 1;
       while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i += 1;
     }
     if (src[i] === '`' || src[i] === '"' || src[i] === "'") {
+      wrapped = true;
       quote = src[i];
       i += 1;
     }
@@ -490,8 +499,16 @@ function extractShaMentions(text) {
     } else {
       while (j < src.length && !/\s/.test(src[j])) j += 1;
     }
-    const value = src.slice(i, j).replace(/[\])"'`.,;]+$/g, '');
-    if (!value) continue;
+    let value = src.slice(i, j);
+    if (wrapped) {
+      value = value.trim();
+      if (value.startsWith('(') && value.endsWith(')') && value.length >= 2) {
+        value = value.slice(1, -1).trim();
+      }
+    } else {
+      value = value.replace(/[\])"'`.,;]+$/g, '');
+    }
+    if (!value && !wrapped) continue;
     if (String(key).toLowerCase() === 'main' && sep === ':' && !SHA_HEX_OR_REF_RE.test(value)) {
       continue;
     }

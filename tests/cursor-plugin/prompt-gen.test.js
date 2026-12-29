@@ -1472,6 +1472,89 @@ function runTests() {
     });
   });
 
+  check('H8F3-1 empty wrapped SHA values fail sha-format; trailing space and quote-then-paren unwrap', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of ['HEAD=()', 'base: ()', 'HEAD=""']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/sha-format\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(/expected 40-char hex SHA/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+      for (const line of [
+        `HEAD=(${repo.head} )`,
+        `HEAD="(${repo.head})"`,
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/sha-format\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8F3-2 spaced multi-dot @ paths keep the full extension; sentence-ending missing paths still fail', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      write(path.join(dir, 'my file.js.bak'), 'bak\n');
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      assert.deepStrictEqual(extractAtPaths('See @my file.js.bak', dir), ['my file.js.bak']);
+      const present = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @my file.js.bak\n`,
+      });
+      assert.strictEqual(present.status, 0, present.stdout);
+      assert.ok(/at-paths-exist\s+PASS/.test(present.stdout), present.stdout);
+      assert.ok(!present.stdout.includes('my file.js:'), present.stdout);
+
+      const missing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @missing file.js.\n`,
+      });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes('missing file.js'), missing.stdout);
+    });
+  });
+
+  check('H8F3-3 scoped package plus immediate filename fails at-paths-exist; prose after package still passes', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      assert.deepStrictEqual(
+        extractAtPaths('See @types/node extra.js', dir),
+        ['types/node extra.js']
+      );
+      const missing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @types/node extra.js\n`,
+      });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes('types/node extra.js'), missing.stdout);
+
+      for (const line of [
+        'Use @types/node in package.json',
+        'See @scope/pkg in README.md',
+        '- @scope/pkg for docs/cursor-plugin/AGENT-RULES.md',
+        'Do not touch @types/node in `package.json`',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
   check('H8G2-4 CLI rejects empty or whitespace-only --branch --base --head', () => {
     const cases = [
       ['--role', 'review', '--branch', '   ', '--base', BASE],
