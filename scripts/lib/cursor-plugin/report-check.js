@@ -22,7 +22,7 @@ function detailsClaimClean(details) {
 
 function parseGitStatusRows(text) {
   const rows = [];
-  for (const m of String(text || '').matchAll(/\|\s*git-status\s*\|\s*([^|]*)\|\s*([^|\n]*)/gi)) {
+  for (const m of String(text || '').matchAll(/\|[ \t]*git-status[ \t]*\|[ \t]*([^|\r\n]*)\|[ \t]*([^|\r\n]*)/gi)) {
     rows.push({
       status: String(m[1] || '').trim().toLowerCase(),
       details: String(m[2] || '').trim(),
@@ -48,7 +48,7 @@ function extractReportClaims(markdown) {
     bundleDiffRows: [],
   };
 
-  for (const m of text.matchAll(/\|\s*tests\s*\|\s*([^|]+)\|\s*([^|\n]*)/gi)) {
+  for (const m of text.matchAll(/\|[ \t]*tests[ \t]*\|[ \t]*([^|\r\n]*)\|[ \t]*([^|\r\n]*)/gi)) {
     const status = String(m[1] || '').trim().toLowerCase();
     const details = String(m[2] || '');
     const nums = details.match(/files\s+(\d+|\?);\s*passed\s+(\d+|\?);\s*failed\s+(\d+)/i);
@@ -65,7 +65,7 @@ function extractReportClaims(markdown) {
     }
   }
 
-  for (const m of text.matchAll(/\|\s*bundle-diff\s*\|\s*([^|]+)\|\s*([^|\n]*)/gi)) {
+  for (const m of text.matchAll(/\|[ \t]*bundle-diff[ \t]*\|[ \t]*([^|\r\n]*)\|[ \t]*([^|\r\n]*)/gi)) {
     const status = String(m[1] || '').trim().toLowerCase();
     const details = String(m[2] || '');
     const counts = details.match(/\+(\d+)\s+-(\d+)\s+~(\d+)/);

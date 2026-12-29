@@ -382,6 +382,57 @@ t('extractReportClaims parses failed N when files is ?', () => {
   assert.ok(r.mismatches.some(m => m.field === 'verify'));
 });
 
+t('extractReportClaims captures zero-space blank SUMMARY cells and does not bleed git-status across a newline', () => {
+  const testsBlank = extractReportClaims('| tests || exit 0; files 1; passed 1; failed 1 | 1s |\nVERIFY: PASS');
+  assert.equal(testsBlank.verifySummaries.testsRows.length, 1);
+  assert.equal(testsBlank.verifySummaries.testsRows[0].status, '');
+  assert.equal(testsBlank.verifySummaries.testsRows[0].failed, 1);
+  const testsResult = verifyReportClaims(testsBlank, actualOk());
+  assert.equal(testsResult.ok, false);
+
+  const bundleBlank = extractReportClaims('| bundle-diff || +1 -0 ~0 (mode none) | 1s |\nVERIFY: PASS');
+  assert.equal(bundleBlank.verifySummaries.bundleDiffRows.length, 1);
+  assert.equal(bundleBlank.verifySummaries.bundleDiffRows[0].status, '');
+  assert.equal(bundleBlank.verifySummaries.bundleDiffRows[0].added, 1);
+  const bundleResult = verifyReportClaims(bundleBlank, actualOk());
+  assert.equal(bundleResult.ok, false);
+
+  const gitBlank = extractReportClaims('| git-status || clean |');
+  assert.equal(gitBlank.gitStatusRows.length, 1);
+  assert.equal(gitBlank.gitStatusRows[0].status, '');
+  assert.equal(gitBlank.gitStatusRows[0].details, 'clean');
+  assert.equal(gitBlank.claimsCleanStatus, false);
+  const gitResult = verifyReportClaims(gitBlank, actualOk());
+  assert.equal(gitResult.ok, false);
+
+  const bleed = extractReportClaims('| git-status |\n| tests | ok | exit 0; files 1; passed 1; failed 0 |');
+  assert.equal(bleed.gitStatusRows.length, 0);
+  assert.equal(bleed.verifySummaries.testsRows.length, 1);
+  assert.equal(bleed.verifySummaries.testsRows[0].status, 'ok');
+  assert.equal(bleed.verifySummaries.testsRows[0].failed, 0);
+});
+
+t('CLI unreadable --report exits 2', () => {
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) return;
+  const { dir, base, head } = makeRepo();
+  const reportPath = path.join(dir, 'unreadable-report.md');
+  fs.writeFileSync(reportPath, honestReport(head));
+  try {
+    fs.chmodSync(reportPath, 0o000);
+    let readable = true;
+    try { fs.readFileSync(reportPath, 'utf8'); } catch (err) {
+      readable = err.code !== 'EACCES' && err.code !== 'EPERM';
+    }
+    if (readable) return;
+    const r = runCli(dir, ['--report', reportPath, '--base', base]);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stderr, /at Object\.readFileSync/);
+    assert.doesNotMatch(r.stderr, /Node\.js v/);
+  } finally {
+    try { fs.chmodSync(reportPath, 0o600); } catch (_) { /* restore before cleanup */ }
+  }
+});
+
 t('CLI empty inline flag values exit 2', () => {
   const { dir, base, head } = makeRepo();
   for (const args of [

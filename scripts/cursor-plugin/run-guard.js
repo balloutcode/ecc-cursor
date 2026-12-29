@@ -79,6 +79,8 @@ function assertTmpDir(tmpDir) {
   try { st = fs.statSync(tmpDir); }
   catch (_) { usage(`--tmp-dir is not a directory: ${tmpDir}`); }
   if (!st.isDirectory()) usage(`--tmp-dir is not a directory: ${tmpDir}`);
+  try { fs.accessSync(tmpDir, fs.constants.R_OK); }
+  catch (_) { usage(`--tmp-dir is not readable: ${tmpDir}`); }
 }
 
 function collectChanges(repo, base) {
@@ -147,7 +149,11 @@ function modeOnlyMemoryMcp(repo, base) {
 }
 
 function leftovers(tmpDir) {
-  return fs.readdirSync(tmpDir).filter(n => /^ecc-(mutate|tmp|guard)-/.test(n));
+  try {
+    return fs.readdirSync(tmpDir).filter(n => /^ecc-(mutate|tmp|guard)-/.test(n));
+  } catch (_) {
+    usage(`--tmp-dir is not readable: ${tmpDir}`);
+  }
 }
 
 function loadPhaseScope(repo, phase) {

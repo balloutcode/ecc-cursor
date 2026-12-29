@@ -366,6 +366,33 @@ t('CLI preflight --tmp-dir missing or regular file exits 2', () => {
   assert.match(asFile.stderr, /tmp-dir/i);
 });
 
+t('CLI unreadable --tmp-dir exits 2', () => {
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) return;
+  const repo = makeRepo();
+  const head = git(repo, ['rev-parse', 'HEAD']).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rg7-noread-'));
+  temps.push(tmp);
+  try {
+    fs.chmodSync(tmp, 0o000);
+    let readable = true;
+    try { fs.readdirSync(tmp); } catch (err) {
+      readable = err.code !== 'EACCES' && err.code !== 'EPERM';
+    }
+    if (readable) return;
+    const post = runCli(repo, ['--mode', 'postflight', '--base', head, '--branch', 'feat', '--tmp-dir', tmp]);
+    assert.equal(post.status, 2, post.stdout + post.stderr);
+    assert.match(post.stderr, /tmp-dir/i);
+    assert.doesNotMatch(post.stderr, /at leftovers/);
+    assert.doesNotMatch(post.stderr, /Node\.js v/);
+    const pre = runCli(repo, ['--mode', 'preflight', '--branch', 'feat', '--tmp-dir', tmp]);
+    assert.equal(pre.status, 2, pre.stdout + pre.stderr);
+    assert.match(pre.stderr, /tmp-dir/i);
+    assert.doesNotMatch(pre.stderr, /Node\.js v/);
+  } finally {
+    try { fs.chmodSync(tmp, 0o700); } catch (_) { /* restore before cleanup */ }
+  }
+});
+
 t('CLI quote filename is not C-quoted and fails git-status', () => {
   const repo = makeRepo();
   const name = 'quote"file.txt';

@@ -73,11 +73,15 @@ function main() {
   if (!fs.existsSync(repo) || !fs.statSync(repo).isDirectory()) usage(`--repo does not exist: ${args.repo}`);
 
   let markdown;
-  if (args.report === '-') markdown = fs.readFileSync(0, 'utf8');
-  else {
-    const reportPath = path.resolve(args.report);
-    if (!fs.existsSync(reportPath) || !fs.statSync(reportPath).isFile()) usage(`Report file not found: ${args.report}`);
-    markdown = fs.readFileSync(reportPath, 'utf8');
+  try {
+    if (args.report === '-') markdown = fs.readFileSync(0, 'utf8');
+    else {
+      const reportPath = path.resolve(args.report);
+      if (!fs.existsSync(reportPath) || !fs.statSync(reportPath).isFile()) usage(`Report file not found: ${args.report}`);
+      markdown = fs.readFileSync(reportPath, 'utf8');
+    }
+  } catch (_) {
+    usage(`Cannot read report: ${args.report}`);
   }
 
   const claims = extractReportClaims(markdown);
