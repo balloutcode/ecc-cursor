@@ -22,17 +22,75 @@ const fs = require('fs');
 const path = require('path');
 const T = require('../lib/cursor-plugin/transforms');
 const R = require('../lib/cursor-plugin/rules');
+const S = require('../lib/cursor-plugin/skills');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+let PLUGIN_ROOT = DEFAULT_PLUGIN_ROOT;
 
-const SKILL_FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
+const SKILL_FRONTMATTER_ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
+const BUILTIN_SLASH_COMMANDS = S.BUILTIN_SLASH_COMMANDS;
 const AUTHOR_KEYS = new Set(['name', 'email']);
 const HOOK_ENTRY_KEYS = new Set(['command', 'type', 'timeout', 'loop_limit', 'failClosed', 'matcher']);
 
 const failures = [];
 const warnings = [];
 const fail = msg => failures.push(msg);
+
+function toPosixRel(root, full) {
+  return path.relative(root, full).split(path.sep).join('/');
+}
+
+/**
+ * Recursive bundle walk using lstat so symlink directories are not followed.
+ * Returns posix relative paths of every symlink under pluginRoot.
+ */
+function findBundleSymlinks(pluginRoot) {
+  const found = [];
+  if (!pluginRoot || !fs.existsSync(pluginRoot)) return found;
+  let rootStat;
+  try {
+    rootStat = fs.lstatSync(pluginRoot);
+  } catch {
+    return found;
+  }
+  if (rootStat.isSymbolicLink()) {
+    found.push('.');
+    return found;
+  }
+  const walk = dir => {
+    let names;
+    try {
+      names = fs.readdirSync(dir).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(dir, name);
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) {
+        found.push(toPosixRel(pluginRoot, full));
+        continue;
+      }
+      if (st.isDirectory()) walk(full);
+    }
+  };
+  walk(pluginRoot);
+  return found;
+}
+
+function validateSymlinks(pluginRoot = PLUGIN_ROOT, failFn = fail) {
+  const hits = findBundleSymlinks(pluginRoot);
+  for (const rel of hits) {
+    failFn(`symlink in plugin bundle: ${rel}`);
+  }
+  return hits;
+}
 
 function listMd(dir, ext) {
   if (!fs.existsSync(dir)) return [];
@@ -161,34 +219,43 @@ function validateCommands() {
   return count;
 }
 
-function validateSkills() {
+function skillNameFromFrontmatter(fm) {
+  const raw = T.getFrontmatterField(fm, 'name');
+  if (raw == null) return null;
+  return S.unquoteSkillYamlScalar(raw);
+}
+
+function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
-  const skillsRoot = path.join(PLUGIN_ROOT, 'skills');
+  const skillsRoot = path.join(pluginRoot, 'skills');
   if (!fs.existsSync(skillsRoot)) return 0;
   for (const e of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!e.isDirectory()) continue;
     count += 1;
     const skillFile = path.join(skillsRoot, e.name, 'SKILL.md');
     if (!fs.existsSync(skillFile)) {
-      fail(`skill without SKILL.md: skills/${e.name}`);
+      failFn(`skill without SKILL.md: skills/${e.name}`);
       continue;
     }
     const fm = T.splitFrontmatter(fs.readFileSync(skillFile, 'utf8')).frontmatter;
-    const name = T.getFrontmatterField(fm, 'name');
+    const name = skillNameFromFrontmatter(fm);
     if (!name) {
-      fail(`skill without name in frontmatter: skills/${e.name}`);
+      failFn(`skill without name in frontmatter: skills/${e.name}`);
     } else if (name !== e.name) {
-      fail(`skill name '${name}' != folder '${e.name}'`);
+      failFn(`skill name '${name}' != folder '${e.name}'`);
     }
-    if (!T.getFrontmatterField(fm, 'description')) fail(`skill without description: skills/${e.name}`);
-    // Cursor skill frontmatter allowlist (cursor.com/docs/context/skills;
-    // phase 4 transform): name, description, paths, disable-model-invocation,
-    // metadata
+    if (BUILTIN_SLASH_COMMANDS.has(e.name) || (name && BUILTIN_SLASH_COMMANDS.has(name))) {
+      failFn(`skill collides with built-in slash command: skills/${e.name}`);
+    }
+    const description = T.getFrontmatterField(fm, 'description');
+    if (!description) failFn(`skill without description: skills/${e.name}`);
+    // Grok Build skill frontmatter allowlist (docs.grok.com/build skills):
+    // name, description, paths, disable-model-invocation, argument-hint, metadata
     if (fm) {
       for (const line of fm.split(/\r?\n/)) {
         const m = line.match(/^([A-Za-z][\w-]*):/);
         if (m && !SKILL_FRONTMATTER_ALLOWLIST.has(m[1])) {
-          fail(`skill with unsupported frontmatter key '${m[1]}': skills/${e.name}`);
+          failFn(`skill with unsupported frontmatter key '${m[1]}': skills/${e.name}`);
         }
       }
     }
@@ -306,7 +373,25 @@ function validateMcp(manifest) {
   }
 }
 
+function pluginRootFromArgv(argv) {
+  const list = argv || [];
+  for (let i = 0; i < list.length; i += 1) {
+    const a = list[i];
+    if (a === '--root') {
+      const value = list[i + 1];
+      if (!value) throw new Error('Missing --root value');
+      return path.resolve(value);
+    }
+    if (typeof a === 'string' && a.startsWith('--root=')) {
+      return path.resolve(a.slice('--root='.length));
+    }
+  }
+  return DEFAULT_PLUGIN_ROOT;
+}
+
 if (require.main === module) {
+  PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
+  validateSymlinks(PLUGIN_ROOT);
   const manifest = validateManifest();
   if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
   if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
@@ -332,10 +417,16 @@ if (require.main === module) {
 module.exports = {
   validateManifest,
   validateRules,
+  validateSkills,
+  validateSymlinks,
+  findBundleSymlinks,
   validateMcp,
   undeclaredMcpVariables,
   authorKeyErrors,
   hookEntryKeyErrors,
+  pluginRootFromArgv,
   AUTHOR_KEYS,
   HOOK_ENTRY_KEYS,
+  SKILL_FRONTMATTER_ALLOWLIST,
+  BUILTIN_SLASH_COMMANDS,
 };

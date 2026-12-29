@@ -12,10 +12,11 @@
  *
  * The transform (SKILL.md and every nested .md):
  *   1. frontmatter: allowlist name/description/paths/disable-model-invocation/
- *      metadata; `allowed-tools` is restated in the body as a recommendation
- *      paragraph; `paths:` is injected for language/framework skills from the
- *      globs of the corresponding rules (PLAN.md section 2 mitigation for
- *      ~325 skills in context).
+ *      argument-hint/metadata; `allowed-tools` is restated in the body as a
+ *      recommendation paragraph; `paths:` is injected for language/framework
+ *      skills from the globs of the corresponding rules (PLAN.md section 2
+ *      mitigation for ~325 skills in context). `argument-hint` is kept and
+ *      re-emitted as a double-quoted YAML scalar.
  *   2. body: per-skill literal overrides -> ordered path rules from
  *      cursor-plugin/maps/path-map.json (line-wise, skipping lines covered by
  *      the map's claudeAllowlist) -> rules/<ns>/<f>.md link flattening
@@ -28,12 +29,110 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const T = require('./transforms');
 const R = require('./rules');
 const { neutralizeMcpRefs, rewriteBashToolLine } = require('./tool-map');
 
-const FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
+const FRONTMATTER_ALLOWLIST = new Set([
+  'name',
+  'description',
+  'paths',
+  'disable-model-invocation',
+  'argument-hint',
+  'metadata',
+]);
 const ARGUMENTS_REPLACEMENT = 'the text after the skill name';
+
+/**
+ * Grok Build built-in slash-command / built-in skill names that a plugin
+ * skill must not reuse (docs.grok.com/build: skills + modes-and-commands).
+ */
+const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
+  'review',
+  'review-bugbot',
+  'review-security',
+  'loop',
+  'subscribe',
+  'autopilot',
+  'migrate-to-skills',
+  'multitask',
+  'goal',
+  'help',
+  'clear',
+  'compact',
+  'model',
+  'plan',
+  'agents',
+  'skills',
+  'rules',
+  'hooks',
+  'mcp',
+  'settings',
+]);
+const BUILTIN_SLASH_COMMANDS = new Set(BUILTIN_SLASH_COMMAND_NAMES);
+
+/** YAML double-quoted scalar for skill frontmatter values. */
+function quoteSkillYamlScalar(value) {
+  return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
+    if (ch === '\\') return '\\\\';
+    if (ch === '"') return '\\"';
+    if (ch === '\n') return '\\n';
+    if (ch === '\r') return '\\r';
+    if (ch === '\t') return '\\t';
+    return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  })}"`;
+}
+
+/** True when `key: raw` parses as the same YAML string as the unquoted value. */
+function skillScalarYamlSafe(key, raw, unquoted) {
+  try {
+    const doc = yaml.load(`${key}: ${raw}`, { schema: yaml.JSON_SCHEMA });
+    return Boolean(doc) && doc[key] === unquoted;
+  } catch {
+    return false;
+  }
+}
+
+/** Quote name/description/argument-hint when the emitted scalar is not valid YAML. */
+function ensureQuotedSkillScalars(frontmatter) {
+  const lines = String(frontmatter).split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/^(name|description|argument-hint):[ \t]*(.*)$/);
+    if (!m) continue;
+    const next = lines[i + 1];
+    if (next && /^\s/.test(next)) continue;
+    const key = m[1];
+    const raw = m[2];
+    if (/^[>|]/.test(String(raw).trim())) continue;
+    const unquoted = unquoteSkillYamlScalar(raw);
+    if (key === 'argument-hint') {
+      lines[i] = `argument-hint: ${quoteSkillYamlScalar(unquoted)}`;
+      continue;
+    }
+    if (!skillScalarYamlSafe(key, raw, unquoted)) {
+      lines[i] = `${key}: ${quoteSkillYamlScalar(unquoted)}`;
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Strip one layer of YAML quotes from a single-line scalar. */
+function unquoteSkillYamlScalar(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    return raw.slice(1, -1).replace(/\\(["\\nrt])/g, (_, ch) => {
+      if (ch === 'n') return '\n';
+      if (ch === 'r') return '\r';
+      if (ch === 't') return '\t';
+      return ch;
+    });
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  return raw;
+}
 
 /**
  * Language/framework skill -> rule namespace mapping for `paths:` injection
@@ -145,7 +244,11 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
     } else if (keepModelAsInherit && key === 'model') {
       kept.push('model: inherit');
     } else if (FRONTMATTER_ALLOWLIST.has(key)) {
-      kept.push(...lines.slice(i, j));
+      if (key === 'argument-hint' && j === i + 1) {
+        kept.push(`argument-hint: ${quoteSkillYamlScalar(unquoteSkillYamlScalar(m[2]))}`);
+      } else {
+        kept.push(...lines.slice(i, j));
+      }
       if (key === 'description' && paths && paths.length > 0 && !pathsInjected && !hasExistingPaths) {
         kept.push('paths:');
         for (const g of paths) kept.push(`  - "${String(g).replace(/"/g, '\\"')}"`);
@@ -414,7 +517,7 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
         meta.pathRewrites += rewritten.replacements;
         fmLines[i] = rewritten.out;
       }
-      frontmatter = fmLines.join('\n');
+      frontmatter = ensureQuotedSkillScalars(fmLines.join('\n'));
     }
 
     // 3. ordered path rules + tool tokens, line-wise with allowlist skips.
@@ -465,6 +568,12 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
 
 module.exports = {
   FRONTMATTER_ALLOWLIST,
+  BUILTIN_SLASH_COMMAND_NAMES,
+  BUILTIN_SLASH_COMMANDS,
+  quoteSkillYamlScalar,
+  unquoteSkillYamlScalar,
+  skillScalarYamlSafe,
+  ensureQuotedSkillScalars,
   ARGUMENTS_REPLACEMENT,
   SKILL_PATH_DENYLIST,
   SKILL_PATH_EXACT,

@@ -2,9 +2,10 @@
  * Phase-4 tests for the ecc-cursor build: skills transform.
  *
  * Covers: Cursor frontmatter allowlist (name == folder, description present,
- * no allowed-tools/tools/argument-hint), path-map rewrites (one fixture per
- * rule), per-skill overrides, .claude/ allowlist, $ARGUMENTS /
- * ${CLAUDE_PLUGIN_ROOT} elimination, paths: injection for language skills,
+ * no allowed-tools/tools; argument-hint kept and YAML-quoted), path-map
+ * rewrites (one fixture per rule), per-skill overrides, .claude/ allowlist,
+ * $ARGUMENTS / ${CLAUDE_PLUGIN_ROOT} elimination, paths: injection for
+ * language skills, symlink rejection, built-in slash-command collisions,
  * link integrity (skill->skill/agent/script), false-positive safety and
  * idempotency of the transform.
  *
@@ -160,7 +161,7 @@ function runTests() {
   });
 
   // 3. forbidden tokens
-  t('0 allowed-tools / tools / argument-hint keys, 0 $ARGUMENTS, 0 ${CLAUDE_PLUGIN_ROOT} in built skills', () => {
+  t('0 allowed-tools / tools keys, 0 $ARGUMENTS, 0 ${CLAUDE_PLUGIN_ROOT} in built skills', () => {
     for (const file of walkMd(builtSkillsRoot)) {
       const content = fs.readFileSync(file, 'utf8');
       const rel = path.relative(OUT_ROOT, file);
@@ -170,9 +171,65 @@ function runTests() {
       const fm = T.splitFrontmatter(content).frontmatter;
       if (fm) {
         assert.ok(!/^tools:/m.test(fm), `tools: key in ${rel}`);
-        assert.ok(!/^argument-hint:/m.test(fm), `argument-hint: key in ${rel}`);
+        assert.ok(!/^user-invocable:/m.test(fm), `user-invocable: key in ${rel}`);
       }
     }
+  });
+
+  t('argument-hint is preserved and emitted as a quoted YAML string', () => {
+    const yaml = require('js-yaml');
+    const gained = [];
+    for (const name of builtSkillDirs) {
+      const fm = T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, name, 'SKILL.md'), 'utf8')).frontmatter;
+      if (!/^argument-hint:/m.test(fm)) continue;
+      gained.push(name);
+      const line = fm.split(/\r?\n/).find(l => l.startsWith('argument-hint:'));
+      assert.ok(/^argument-hint: "/.test(line), `${name} argument-hint is not double-quoted: ${line}`);
+      const doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
+      assert.strictEqual(typeof doc['argument-hint'], 'string', `${name} argument-hint is not a string`);
+    }
+    gained.sort();
+    assert.deepStrictEqual(gained, ['ecc-recipes', 'tdd-workflow', 'videodb']);
+    const videodb = T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, 'videodb', 'SKILL.md'), 'utf8')).frontmatter;
+    assert.ok(videodb.includes('argument-hint: "[task description]"'), videodb);
+    const recipes = yaml.load(
+      T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, 'ecc-recipes', 'SKILL.md'), 'utf8')).frontmatter,
+      { schema: yaml.JSON_SCHEMA }
+    );
+    assert.strictEqual(recipes['argument-hint'], '<workflow description | empty=list all>');
+  });
+
+  t('sanitizeFrontmatter quotes argument-hint values with YAML special characters', () => {
+    const cases = [
+      ['argument-hint: [task description]', 'argument-hint: "[task description]"'],
+      ['argument-hint: <workflow description | empty=list all>', 'argument-hint: "<workflow description | empty=list all>"'],
+      ['argument-hint: use #tag', 'argument-hint: "use #tag"'],
+      ['argument-hint: "already: quoted"', 'argument-hint: "already: quoted"'],
+      ['argument-hint: path:to', 'argument-hint: "path:to"'],
+    ];
+    for (const [input, expected] of cases) {
+      const clean = S.sanitizeFrontmatter(`name: demo\ndescription: d\n${input}\n`, {});
+      assert.ok(clean.frontmatter.includes(expected), `${input} -> ${clean.frontmatter}`);
+      assert.ok(!clean.dropped.includes('argument-hint'), 'argument-hint dropped');
+    }
+    const tr = makeTransform();
+    const src = '---\nname: my-skill\ndescription: d\nargument-hint: [foo #bar]\n---\n\n# Body\n';
+    const once = tr(src, { skillName: 'my-skill', isSkillMd: true });
+    assert.ok(once.content.includes('argument-hint: "[foo #bar]"'), once.content);
+    const twice = tr(once.content, { skillName: 'my-skill', isSkillMd: true });
+    assert.strictEqual(twice.content, once.content);
+    const colon = S.ensureQuotedSkillScalars('name: demo\ndescription: wait until phase 7: then go\n');
+    assert.ok(colon.includes('description: "wait until phase 7: then go"'), colon);
+  });
+
+  t('built continuous-learning-v2 description stays valid YAML after the phase-7 rewrite', () => {
+    const yaml = require('js-yaml');
+    const fm = T.splitFrontmatter(
+      fs.readFileSync(path.join(builtSkillsRoot, 'continuous-learning-v2', 'SKILL.md'), 'utf8')
+    ).frontmatter;
+    const doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
+    assert.strictEqual(typeof doc.description, 'string');
+    assert.ok(doc.description.includes('phase 7:'), doc.description);
   });
 
   // 4. .claude/ only on allowlisted lines
@@ -519,10 +576,60 @@ function runTests() {
     }
   });
 
+  t('built skills do not collide with Grok Build built-in slash commands', () => {
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('review'));
+    assert.ok(S.BUILTIN_SLASH_COMMAND_NAMES.includes('migrate-to-skills'));
+    for (const name of builtSkillDirs) {
+      assert.ok(!S.BUILTIN_SLASH_COMMANDS.has(name), `built-in collision: ${name}`);
+    }
+    assert.strictEqual(builtSkillDirs.length, 308);
+  });
+
+  t('language skill paths stay present after argument-hint restore', () => {
+    for (const name of report.skills.langSkillNames) {
+      const fm = T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, name, 'SKILL.md'), 'utf8')).frontmatter;
+      assert.ok(/^paths:/m.test(fm), `${name} lost paths:`);
+    }
+  });
+
   // 13. validate
   t('validate.js exits 0', () => {
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
     assert.strictEqual(r.status, 0, `validate failed:\n${r.stderr}\n${r.stdout}`);
+  });
+
+  t('validate.js rejects a symlink inside a temp bundle copy', () => {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-symlink-'));
+    try {
+      fs.cpSync(OUT_ROOT, tmp, { recursive: true });
+      const linkPath = path.join(tmp, 'skills', 'tdd-workflow', 'alias.md');
+      fs.symlinkSync('SKILL.md', linkPath);
+      const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', tmp]);
+      assert.notStrictEqual(r.status, 0, `validate should fail on symlink:\n${r.stdout}\n${r.stderr}`);
+      const out = `${r.stdout}\n${r.stderr}`;
+      assert.ok(out.includes('symlink in plugin bundle: skills/tdd-workflow/alias.md'), out);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  t('validate.js rejects a skill that collides with a built-in slash command', () => {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-collision-'));
+    try {
+      fs.cpSync(OUT_ROOT, tmp, { recursive: true });
+      const skillDir = path.join(tmp, 'skills', 'review');
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, 'SKILL.md'),
+        '---\nname: review\ndescription: "collision fixture"\n---\n\n# Review\n'
+      );
+      const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', tmp]);
+      assert.notStrictEqual(r.status, 0, `validate should fail on collision:\n${r.stdout}\n${r.stderr}`);
+      const out = `${r.stdout}\n${r.stderr}`;
+      assert.ok(out.includes('skill collides with built-in slash command: skills/review'), out);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
