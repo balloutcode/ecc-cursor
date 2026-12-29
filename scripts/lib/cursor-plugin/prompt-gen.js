@@ -420,6 +420,9 @@ function looksLikeRepoPath(p, repoRoot) {
 function isBareEmailAddress(p) {
   const s = String(p || '');
   if (!s || s.includes('/') || s.includes('\\')) return false;
+  // Dotfiles such as `.hidden@file.ts` are repo paths. Valid email local-parts
+  // cannot start with `.`.
+  if (s[0] === '.') return false;
   if (KNOWN_FILE_EXT_RE.test(s)) return false;
   if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s)) {
     return false;
