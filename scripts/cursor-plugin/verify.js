@@ -5,6 +5,7 @@
  * Unified cursor-plugin verify entrypoint.
  *
  *   node scripts/cursor-plugin/verify.js [--base <ref>] [--phase <id>]
+ *     [--phases <id1,id2,...>] [--jobs <N|auto>]
  *     [--json] [--report <file>] [--skip <id,...>] [--fast] [--allow-dirty]
  *
  * Exit 0 only when every step is ok.
@@ -18,6 +19,7 @@ const {
   parseArgs,
   runVerify,
   renderFullReport,
+  verifyJsonPayload,
 } = require('../lib/cursor-plugin/verify');
 
 function usage(exitCode = 1) {
@@ -26,6 +28,8 @@ function usage(exitCode = 1) {
 Options:
   --base <ref>       Diff / scope base (default: merge-base with origin/main, else main)
   --phase <id>       Phase profile id (default: cursor-plugin/maps/phases/current.json)
+  --phases <ids>     Comma-separated phase ids; shared steps run once
+  --jobs <N|auto>    Test workers (default auto: min(4, cpus); 1 = sequential)
   --json             Machine-readable JSON on stdout (summary still in .summary)
   --report <file>    Write markdown report to <file>
   --skip <id,...>    Skip steps; SUMMARY shows SKIPPED and exit is 1
@@ -60,25 +64,7 @@ function main() {
     }
 
     if (args.json) {
-      console.log(JSON.stringify({
-        ok: result.ok,
-        exitCode: result.exitCode,
-        phaseId: result.phaseId,
-        base: result.base,
-        totalMs: result.totalMs,
-        steps: result.steps.map(s => ({
-          id: s.id,
-          status: s.status,
-          details: s.details,
-          ms: s.ms,
-          countsAsFail: s.countsAsFail,
-        })),
-        summary: result.summary,
-        guardFilesChanged: result.guardFilesChanged || '',
-        factsReport: result.factsReportSection || '',
-        factsHits: result.factsHits || [],
-        error: result.error || null,
-      }, null, 2));
+      console.log(JSON.stringify(verifyJsonPayload(result, args), null, 2));
     } else {
       console.log(reportText);
     }
