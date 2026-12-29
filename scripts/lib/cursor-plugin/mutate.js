@@ -40,10 +40,63 @@ function slice(src, node) {
   return src.slice(node.start, node.end);
 }
 
+function skipComment(src, i, stop) {
+  if (same(src[i], '/') && same(src[i + 1], '/')) {
+    i = i + 2;
+    while (i < stop && !same(src[i], '\n')) i = i + 1;
+    return i;
+  }
+  if (same(src[i], '/') && same(src[i + 1], '*')) {
+    i = i + 2;
+    while (i + 1 < stop && !(same(src[i], '*') && same(src[i + 1], '/'))) i = i + 1;
+    if (i + 1 < stop) return i + 2;
+    return stop;
+  }
+  return i;
+}
+
+function trivia(c) {
+  return same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r');
+}
+
+function skipTriviaBack(src, i) {
+  for (;;) {
+    while (i >= 0 && trivia(src[i])) i = i - 1;
+    if (i >= 1 && same(src[i], '/') && same(src[i - 1], '*')) {
+      i = i - 2;
+      while (i >= 1 && !(same(src[i - 1], '/') && same(src[i], '*'))) i = i - 1;
+      i = i - 2;
+      continue;
+    }
+    if (i >= 0) {
+      let line = i;
+      while (line >= 0 && !same(src[line], '\n')) line = line - 1;
+      let slash = -1;
+      for (let k = line + 1; k + 1 <= i; k = k + 1) {
+        if (same(src[k], '/') && same(src[k + 1], '/')) {
+          slash = k;
+          break;
+        }
+      }
+      if (slash >= 0) {
+        i = slash - 1;
+        continue;
+      }
+    }
+    return i;
+  }
+}
+
 function opAt(src, node) {
   const op = node.operator;
   let i = node.left.end;
   for (; i < node.right.start; i = i + 1) {
+    if (trivia(src[i])) continue;
+    const next = skipComment(src, i, node.right.start);
+    if (!same(next, i)) {
+      i = next - 1;
+      continue;
+    }
     if (same(src.slice(i, i + op.length), op)) return [i, i + op.length];
   }
   return [node.left.end, node.left.end];
@@ -103,7 +156,6 @@ function atomEnd(body, k, stop) {
 function classEnd(body, j) {
   let k = j + 1;
   if (same(body[k], '^')) k = k + 1;
-  if (same(body[k], ']')) k = k + 1;
   for (; k < body.length; k = k + 1) {
     if (same(body[k], '\\')) {
       k = k + 1;
@@ -118,24 +170,17 @@ function regexEdits(src, start, end, edits) {
   const raw = src.slice(start, end);
   let slash = -1;
   let cls = 0;
-  let first = 0;
   for (let j = 1; j < raw.length; j = j + 1) {
     const c = raw[j];
     if (same(c, '\\')) {
       j = j + 1;
-      first = 0;
       continue;
     }
     if (same(c, '[') && !cls) {
       cls = 1;
-      first = 1;
       continue;
     }
     if (same(c, ']') && cls) {
-      if (first) {
-        first = 0;
-        continue;
-      }
       cls = 0;
       continue;
     }
@@ -143,7 +188,6 @@ function regexEdits(src, start, end, edits) {
       slash = j;
       break;
     }
-    first = 0;
   }
   if (slash < 0) return;
   const body = raw.slice(1, slash);
@@ -166,7 +210,6 @@ function regexEdits(src, start, end, edits) {
         add(body.slice(0, content) + body.slice(content + 1), flags);
         content = content + 1;
       }
-      if (same(body[content], ']')) content = content + 1;
       const els = [];
       for (let k = content; k < stop;) {
         const a = atomEnd(body, k, stop);
@@ -222,7 +265,12 @@ function dropCall(src, node, edits, op, names) {
   let hit = 0;
   for (let i = 0; i < names.length; i = i + 1) if (same(names[i], name)) hit = 1;
   if (!hit) return;
-  push(edits, op, node.callee.object.end, node.end, '');
+  let i = skipTriviaBack(src, node.callee.property.start - 1);
+  if (i < 0 || !same(src[i], '.')) return;
+  let start = i;
+  const before = skipTriviaBack(src, i - 1);
+  if (before >= 0 && same(src[before], '?')) start = before;
+  push(edits, op, start, node.end, '');
 }
 
 function isWrapName(name) {
@@ -321,6 +369,23 @@ function identValue(name, member, ofSep) {
   return regexKeyword(name) ? 0 : 1;
 }
 
+function ctrlKeyword(name) {
+  if (same(name, 'if') || same(name, 'while') || same(name, 'for') || same(name, 'with')) return 1;
+  return 0;
+}
+
+function objectBrace(lastTok, lastWord) {
+  if (lastWord) {
+    if (same(lastWord, 'else') || same(lastWord, 'do') || same(lastWord, 'try') || same(lastWord, 'finally')) return 0;
+    if (regexKeyword(lastWord)) return 1;
+    return 0;
+  }
+  if (!lastTok) return 0;
+  if (same(lastTok, '=') || same(lastTok, '(') || same(lastTok, ',') || same(lastTok, ':')) return 1;
+  if (same(lastTok, '[') || same(lastTok, '?') || same(lastTok, '!') || same(lastTok, '&') || same(lastTok, '|')) return 1;
+  return 0;
+}
+
 function skipRegex(src, i) {
   let cls = 0;
   while (i < src.length) {
@@ -347,173 +412,6 @@ function skipRegex(src, i) {
   }
   while (i < src.length && ((src[i] >= 'a' && src[i] <= 'z') || (src[i] >= 'A' && src[i] <= 'Z'))) i = i + 1;
   return i;
-}
-
-function substEnd(src, dollar) {
-  if (!same(src[dollar], '$') || !same(src[dollar + 1], '{')) return -1;
-  let i = dollar + 2;
-  let depth = 1;
-  let value = 0;
-  let ident = '';
-  let member = 0;
-  let pendingFor = 0;
-  let forHead = 0;
-  let forSemi = 0;
-  let decl = 0;
-  while (i < src.length && depth > 0) {
-    const c = src[i];
-    if (same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r')) {
-      if (ident) {
-        const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
-        value = identValue(ident, member, ofSep);
-        decl = (!member && declKeyword(ident)) ? 1 : 0;
-        if (!member && same(ident, 'for')) pendingFor = 1;
-        else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
-        member = 0;
-        ident = '';
-      }
-      i = i + 1;
-      continue;
-    }
-    if (ident && !identChar(c)) {
-      const ofSep = ofSeparator(ident, member, forHead, forSemi, value, decl);
-      value = identValue(ident, member, ofSep);
-      decl = (!member && declKeyword(ident)) ? 1 : 0;
-      if (!member && same(ident, 'for')) pendingFor = 1;
-      else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
-      member = 0;
-      ident = '';
-    }
-    if (same(c, '/') && same(src[i + 1], '/')) {
-      i = i + 2;
-      while (i < src.length && !same(src[i], '\n')) i = i + 1;
-      continue;
-    }
-    if (same(c, '/') && same(src[i + 1], '*')) {
-      i = i + 2;
-      while (i + 1 < src.length && !(same(src[i], '*') && same(src[i + 1], '/'))) i = i + 1;
-      if (i + 1 < src.length) i = i + 2;
-      else i = src.length;
-      continue;
-    }
-    if (same(c, '\\')) {
-      i = i + 2;
-      decl = 0;
-      value = 0;
-      continue;
-    }
-    if (same(c, "'") || same(c, '"')) {
-      const q = c;
-      i = i + 1;
-      while (i < src.length && !same(src[i], q)) {
-        if (same(src[i], '\\')) i = i + 2;
-        else i = i + 1;
-      }
-      i = i + 1;
-      decl = 0;
-      value = 1;
-      continue;
-    }
-    if (same(c, '`')) {
-      i = i + 1;
-      while (i < src.length && !same(src[i], '`')) {
-        if (same(src[i], '\\')) {
-          i = i + 2;
-          continue;
-        }
-        if (same(src[i], '$') && same(src[i + 1], '{')) {
-          const end = substEnd(src, i);
-          if (end < 0) return -1;
-          i = end;
-          continue;
-        }
-        i = i + 1;
-      }
-      i = i + 1;
-      decl = 0;
-      value = 1;
-      continue;
-    }
-    if (same(c, '/') && !value) {
-      i = skipRegex(src, i + 1);
-      decl = 0;
-      value = 1;
-      continue;
-    }
-    if (identChar(c) && !(c >= '0' && c <= '9' && !ident)) {
-      ident = ident + c;
-      i = i + 1;
-      continue;
-    }
-    if (c >= '0' && c <= '9') {
-      value = 1;
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      i = i + 1;
-      continue;
-    }
-    if (same(c, '.') || same(c, '#')) {
-      member = 1;
-      pendingFor = 0;
-      decl = 0;
-      value = 0;
-    } else if (same(c, '(')) {
-      if (pendingFor) {
-        forHead = forHead + 1;
-        if (same(forHead, 1)) forSemi = 0;
-      } else if (forHead) forHead = forHead + 1;
-      pendingFor = 0;
-      member = 0;
-      decl = 0;
-      value = 0;
-    } else if (same(c, '{')) {
-      depth = depth + 1;
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 0;
-    } else if (same(c, '}')) {
-      depth = depth - 1;
-      if (same(depth, 0)) return i + 1;
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 1;
-    } else if (same(c, ')')) {
-      if (forHead) {
-        forHead = forHead - 1;
-        if (!forHead) forSemi = 0;
-      }
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 1;
-    } else if (same(c, ']')) {
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 1;
-    } else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      i = i + 1;
-    } else if (same(c, ';')) {
-      if (forHead) forSemi = 1;
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 0;
-    } else {
-      member = 0;
-      pendingFor = 0;
-      decl = 0;
-      value = 0;
-    }
-    i = i + 1;
-  }
-  return -1;
 }
 
 function keyName(node) {
@@ -671,14 +569,14 @@ function collect(src, ast, edits) {
     }
     if (same(node.type, 'AssignmentPattern') && inParam(spans, node)) {
       const rawVal = slice(src, node.right);
-      push(edits, 'default', node.left.end, node.right.end, '');
+      push(edits, 'default', node.left.end, node.end, '');
       if (!same(rawVal, 'null')) push(edits, 'default', node.right.start, node.right.end, 'null');
       if (!same(rawVal, '() => {}')) push(edits, 'default', node.right.start, node.right.end, '() => {}');
     }
     if (same(node.type, 'ContinueStatement')) push(edits, 'stmt', node.start, node.end, '');
     if (same(node.type, 'ThrowStatement')) push(edits, 'stmt', node.start, node.end, '');
     if (same(node.type, 'ReturnStatement') && node.argument) {
-      push(edits, 'stmt', node.start, node.argument.end, 'return');
+      push(edits, 'stmt', node.start, node.end, same(src[node.end - 1], ';') ? 'return;' : 'return');
     }
     if (same(node.type, 'UpdateExpression') && same(node.operator, '++')) {
       const n = node.operator.length;
@@ -691,8 +589,7 @@ function collect(src, ast, edits) {
     if (same(node.type, 'TemplateLiteral')) {
       for (let i = 0; i < node.expressions.length; i = i + 1) {
         const dollar = node.quasis[i].end;
-        const subEnd = substEnd(src, dollar);
-        if (subEnd < 0) continue;
+        const subEnd = node.quasis[i + 1].start;
         const left = src[dollar - 1];
         const right = src[subEnd];
         if (isSep(left)) push(edits, 'subst', dollar - 1, subEnd, '');
@@ -743,10 +640,15 @@ function relaxOptional(src) {
   let pendingFor = 0;
   let forHead = 0;
   let forSemi = 0;
+  let pendingCtrl = 0;
+  let ctrlHead = 0;
   let decl = 0;
+  let lastTok = '';
+  let lastWord = '';
   let inTemplate = false;
   let braceDepth = 0;
   const exprBraces = [];
+  const braceKind = [];
   while (i < src.length) {
     if (inTemplate) {
       if (same(src[i], '\\')) {
@@ -757,6 +659,8 @@ function relaxOptional(src) {
         inTemplate = false;
         i = i + 1;
         value = 1;
+        lastTok = '`';
+        lastWord = '';
         continue;
       }
       if (same(src[i], '$') && same(src[i + 1], '{')) {
@@ -765,6 +669,8 @@ function relaxOptional(src) {
         i = i + 2;
         value = 0;
         ident = '';
+        lastTok = '{';
+        lastWord = '';
         continue;
       }
       i = i + 1;
@@ -778,6 +684,10 @@ function relaxOptional(src) {
         decl = (!member && declKeyword(ident)) ? 1 : 0;
         if (!member && same(ident, 'for')) pendingFor = 1;
         else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+        if (!member && ctrlKeyword(ident)) pendingCtrl = 1;
+        else if (!(pendingFor && same(ident, 'await'))) pendingCtrl = 0;
+        lastWord = member ? '' : ident;
+        lastTok = '';
         member = 0;
         ident = '';
       }
@@ -790,6 +700,10 @@ function relaxOptional(src) {
       decl = (!member && declKeyword(ident)) ? 1 : 0;
       if (!member && same(ident, 'for')) pendingFor = 1;
       else if (!(pendingFor && same(ident, 'await'))) pendingFor = 0;
+      if (!member && ctrlKeyword(ident)) pendingCtrl = 1;
+      else if (!(pendingFor && same(ident, 'await'))) pendingCtrl = 0;
+      lastWord = member ? '' : ident;
+      lastTok = '';
       member = 0;
       ident = '';
     }
@@ -821,6 +735,8 @@ function relaxOptional(src) {
       i = i + 1;
       decl = 0;
       value = 1;
+      lastTok = q;
+      lastWord = '';
       continue;
     }
     if (same(c, '`')) {
@@ -832,6 +748,8 @@ function relaxOptional(src) {
       i = skipRegex(src, i + 1);
       decl = 0;
       value = 1;
+      lastTok = '/';
+      lastWord = '';
       continue;
     }
     if (identChar(c) && !(c >= '0' && c <= '9' && !ident)) {
@@ -843,7 +761,10 @@ function relaxOptional(src) {
       value = 1;
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
+      lastTok = c;
+      lastWord = '';
       i = i + 1;
       continue;
     }
@@ -851,64 +772,101 @@ function relaxOptional(src) {
     if (same(c, '.') || same(c, '#')) {
       member = 1;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
       value = 0;
+      lastTok = c;
+      lastWord = '';
     } else if (same(c, '(')) {
       if (pendingFor) {
         forHead = forHead + 1;
         if (same(forHead, 1)) forSemi = 0;
       } else if (forHead) forHead = forHead + 1;
+      if (pendingCtrl) ctrlHead = ctrlHead + 1;
+      else if (ctrlHead) ctrlHead = ctrlHead + 1;
       pendingFor = 0;
+      pendingCtrl = 0;
       member = 0;
       decl = 0;
       value = 0;
+      lastTok = '(';
+      lastWord = '';
     } else if (same(c, '{')) {
       braceDepth = braceDepth + 1;
+      braceKind.push(objectBrace(lastTok, lastWord) ? 0 : 1);
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
       value = 0;
+      lastTok = '{';
+      lastWord = '';
     } else if (same(c, '}')) {
+      let block = 0;
       if (exprBraces.length > 0 && same(braceDepth, exprBraces[exprBraces.length - 1])) {
         exprBraces.pop();
         inTemplate = true;
       } else {
         braceDepth = braceDepth - 1;
+        if (braceKind.length) block = braceKind.pop();
       }
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
-      value = 1;
+      value = block ? 0 : 1;
+      lastTok = '}';
+      lastWord = '';
     } else if (same(c, ')')) {
+      let header = 0;
       if (forHead) {
         forHead = forHead - 1;
         if (!forHead) forSemi = 0;
       }
+      if (ctrlHead) {
+        ctrlHead = ctrlHead - 1;
+        if (!ctrlHead) header = 1;
+      }
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
-      value = 1;
+      value = header ? 0 : 1;
+      lastTok = ')';
+      lastWord = '';
     } else if (same(c, ']')) {
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
       value = 1;
+      lastTok = ']';
+      lastWord = '';
     } else if ((same(c, '+') || same(c, '-')) && same(src[i + 1], c)) {
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
+      lastTok = c;
+      lastWord = '';
       i = i + 1;
     } else if (same(c, ';')) {
       if (forHead) forSemi = 1;
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
       value = 0;
+      lastTok = ';';
+      lastWord = '';
     } else {
       member = 0;
       pendingFor = 0;
+      pendingCtrl = 0;
       decl = 0;
       value = 0;
+      lastTok = c;
+      lastWord = '';
     }
     i = i + 1;
   }

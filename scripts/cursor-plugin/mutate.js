@@ -109,6 +109,7 @@ function parseArgs(argv) {
   if (!out.base || !out.files.length) die('mutate: --base and --files are required');
   if (!out.list && !out.tests) die('mutate: --tests required');
   if (out.only) {
+    if (!out.only.length) die('mutate: --only requires at least one operator');
     for (let i = 0; i < out.only.length; i = i + 1) {
       if (OPS.indexOf(out.only[i]) < 0) die('mutate: unknown operator: ' + out.only[i]);
     }
@@ -343,7 +344,7 @@ function runNode(args, opts) {
     encoding: 'utf8',
     timeout: opts.timeout,
     killSignal: 'SIGTERM',
-    stdin: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
   };
   if (canSetsid()) {
     const killer = treeKill + "process.on('SIGTERM',()=>{const l=[];tree(process.pid,l);for(let i=l.length-1;i>=0;i--){try{process.kill(Number(l[i]),'SIGKILL')}catch(e){}}try{process.kill(-process.pid,'SIGKILL')}catch(e){}process.exit(124)});";
@@ -418,6 +419,7 @@ function main() {
   let baselineBad = 0;
   try {
     const baseRun = runNode(['--test'].concat(tests), { cwd, timeout: TIMEOUT_MS });
+    restoreBuild(info);
     const baseOut = classifyRun(baseRun);
     if (!same(baseOut.status, 'SURVIVED') || !same(baseOut.code, 0)) baselineBad = 1;
     else if (baselineRanNone(cwd, baseRun, tests)) baselineBad = 2;
@@ -439,7 +441,6 @@ function main() {
         try {
           fs.writeFileSync(item.abs, m.mutatedSource);
           const check = spawnSync(process.execPath, ['--check', item.abs], { cwd, encoding: 'utf8' });
-          restoreBuild(info);
           if (!same(check.status, 0)) {
             status = 'SYNTAX';
             code = syntaxCode(check.status);
@@ -461,6 +462,7 @@ function main() {
       if (!same(diff.status, 0) || !buildSame(info)) treeOk = 0;
     }
   } finally {
+    restoreBuild(info);
     fs.rmSync(info.snap, { recursive: true, force: true });
     reapMutateTemps();
   }

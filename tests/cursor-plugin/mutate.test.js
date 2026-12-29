@@ -345,6 +345,57 @@ test('tree not restored and build snapshot is put back', () => {
   });
 });
 
+test('baseline restores build after 0-mutant, all-allowed, and failing runs', () => {
+  const touch = "const fs = require('fs');\nconst test = require('node:test');\ntest('b', () => { fs.mkdirSync('build', { recursive: true }); fs.writeFileSync('build/a.txt', 'dirty'); });\n";
+  const failTouch = "const fs = require('fs');\nconst test = require('node:test');\nconst assert = require('assert');\ntest('b', () => { fs.mkdirSync('build', { recursive: true }); fs.writeFileSync('build/a.txt', 'dirty'); assert.fail('baseline'); });\n";
+  withRepo(dir => {
+    const base = commitPair(dir, {
+      'a.js': 'exports.ok = true;\n',
+      'a.test.js': touch,
+    }, { 'a.js': 'exports.ok = true;\n// added comment\n' });
+    fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'build', 'a.txt'), 'clean');
+    fs.writeFileSync(path.join(dir, 'allow.json'), '[]\n');
+    const r = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'a.test.js', '--allow', 'allow.json']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.indexOf('mutants=0') >= 0, r.stdout);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'build', 'a.txt'), 'utf8'), 'clean', r.stdout + r.stderr);
+  });
+  withRepo(dir => {
+    const base = commitPair(dir, {
+      'a.js': NUM_BASE,
+      'a.test.js': touch,
+    }, { 'a.js': NUM_HEAD });
+    const listed = runCli(dir, ['--base', base, '--files', 'a.js', '--list']);
+    const ids = [];
+    const listedLines = listed.stdout.split('\n');
+    for (let i = 0; i < listedLines.length; i += 1) {
+      if (listedLines[i].indexOf('LIST | ') === 0) ids.push(listedLines[i].split(' | ')[1]);
+    }
+    assert.ok(ids.length > 0, listed.stdout);
+    fs.writeFileSync(path.join(dir, 'allow.json'), JSON.stringify(ids.map(id => ({ id, proof: 'allowlisted so the runner skips the mutant loop body' }))) + '\n');
+    fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'build', 'a.txt'), 'clean');
+    const r = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'a.test.js', '--allow', 'allow.json']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.indexOf('ALLOWED | ') >= 0, r.stdout);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'build', 'a.txt'), 'utf8'), 'clean', r.stdout + r.stderr);
+  });
+  withRepo(dir => {
+    const base = commitPair(dir, {
+      'a.js': NUM_BASE,
+      'a.test.js': failTouch,
+    }, { 'a.js': NUM_HEAD });
+    fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'build', 'a.txt'), 'clean');
+    fs.writeFileSync(path.join(dir, 'allow.json'), '[]\n');
+    const r = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'a.test.js', '--allow', 'allow.json']);
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    assert.ok((r.stderr || '').indexOf('mutate: baseline tests failed') >= 0, r.stderr);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'build', 'a.txt'), 'utf8'), 'clean', r.stdout + r.stderr);
+  });
+});
+
 test('missing file exits 2', () => {
   const r = spawnSync(process.execPath, [CLI, '--base', 'HEAD', '--files', 'no-such-mutate-file.js', '--list'], {
     cwd: REPO,
@@ -371,6 +422,18 @@ test('unknown operator exits 2', () => {
     const r = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', 'nope']);
     assert.strictEqual(r.status, 2, r.stdout + r.stderr);
     assert.ok((r.stderr || '').indexOf('mutate: unknown operator: nope') >= 0, r.stderr);
+  });
+});
+
+test('empty --only exits 2', () => {
+  withRepo(dir => {
+    const base = commitPair(dir, { 'a.js': NUM_BASE }, { 'a.js': NUM_HEAD });
+    const empty = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', '']);
+    assert.strictEqual(empty.status, 2, empty.stdout + empty.stderr);
+    assert.ok((empty.stderr || '').indexOf('mutate: --only requires at least one operator') >= 0, empty.stderr);
+    const comma = runCli(dir, ['--base', base, '--files', 'a.js', '--list', '--only', ',']);
+    assert.strictEqual(comma.status, 2, comma.stdout + comma.stderr);
+    assert.ok((comma.stderr || '').indexOf('mutate: --only requires at least one operator') >= 0, comma.stderr);
   });
 });
 

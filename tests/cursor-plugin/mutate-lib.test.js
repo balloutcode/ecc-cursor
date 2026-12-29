@@ -74,7 +74,7 @@ const CASES = [
   ['opt', 'parse(x, { schema: 1, strict: true });\n', [1],
     ['{ schema: 1 }', '{ strict: true }']],
   ['stmt', 'function f(){\nwhile (a) continue;\nreturn a + b;\nthrow e;\ni++;\nn += 1;\n}\n', [2, 3, 4, 5, 6],
-    ['2', 'DEL "++"', 'DEL "continue;"', 'DEL "throw e;"', 'return']],
+    ['2', 'DEL "++"', 'DEL "continue;"', 'DEL "throw e;"', 'return;']],
   ['subst', 'const s = `a-${b}-c|${d}e${f}`;\n', [1],
     ['DEL "${f}"', 'DEL "-${b}"', 'DEL "|${d}"']],
   ['subst', 'const s = `a-${ b }`;\n', [1],
@@ -422,7 +422,7 @@ test('hex digits, atoms, and operator spans', () => {
   assert.strictEqual(atomEnd('\\n', 0, 2), 2);
   assert.strictEqual(classEnd('[abc]', 0), 4);
   assert.strictEqual(classEnd('[^a]', 0), 3);
-  assert.strictEqual(classEnd('[]]', 0), 2);
+  assert.strictEqual(classEnd('[]]', 0), 1);
   assert.strictEqual(classEnd('[a\\]b]', 0), 5);
   assert.strictEqual(classEnd('[abc', 0), -1);
   const src = 'const x = a === b;\n';
@@ -435,6 +435,90 @@ test('hex digits, atoms, and operator spans', () => {
   assert.deepStrictEqual(opAt(src, node), [node.left.end + 1, node.left.end + 4]);
   const missing = { operator: '===', left: { end: 0 }, right: { start: 1 } };
   assert.deepStrictEqual(opAt('x', missing), [0, 0]);
+  assert.deepStrictEqual(opAt('x===', { operator: '===', left: { end: 0 }, right: { start: 1 } }), [0, 0]);
+});
+
+function parses(src) {
+  require('acorn').parse(src, { ecmaVersion: 'latest' });
+}
+
+function assertMutantsParse(src, lines) {
+  const ms = mutants(src, lines);
+  assert.ok(ms.length > 0, src);
+  for (let i = 0; i < ms.length; i += 1) parses(ms[i].mutatedSource);
+  return ms;
+}
+
+test('parenthesized call, return, and default drop keep valid JS', () => {
+  const drops = [
+    ['call-drop', 'const x = (a || "").trim();\n', '(a || "")'],
+    ['call-drop', 'const x = (a + b).replace(/a/, "b");\n', '(a + b)'],
+    ['order', 'const x = (arr || []).sort();\n', '(arr || [])'],
+    ['coerce', 'const x = (n + "").padStart(2, "0");\n', '(n + "")'],
+    ['call-drop', 'const x = (a)?.trim();\n', '(a)'],
+  ];
+  for (let i = 0; i < drops.length; i += 1) {
+    const row = drops[i];
+    const ms = assertMutantsParse(row[1], [1]).filter(m => m.op === row[0]);
+    assert.ok(ms.length > 0, row[1]);
+    assert.strictEqual(ms[0].mutatedSource, 'const x = ' + row[2] + ';\n');
+  }
+  const ret = assertMutantsParse('function f(){ return (a + b); }\n', [1]).filter(m => m.op === 'stmt' && m.replacement.indexOf('return') === 0);
+  assert.ok(ret.length > 0);
+  assert.strictEqual(ret[0].mutatedSource, 'function f(){ return; }\n');
+  const bare = mutants('function f(){ return (a + b) }\n', [1]).filter(m => m.op === 'stmt' && m.replacement === 'return');
+  assert.ok(bare.length > 0);
+  parses(bare[0].mutatedSource);
+  assert.strictEqual(bare[0].mutatedSource, 'function f(){ return }\n');
+  const defs = assertMutantsParse('function f(p = (1 + 2)) {}\n', [1]).filter(m => m.op === 'default' && m.original.indexOf('=') >= 0);
+  assert.ok(defs.length > 0);
+  assert.strictEqual(defs[0].mutatedSource, 'function f(p) {}\n');
+});
+
+test('ECMAScript empty classes close on the first unescaped bracket', () => {
+  assert.strictEqual(classEnd('[]', 0), 1);
+  assert.strictEqual(classEnd('[^]', 0), 2);
+  assert.strictEqual(classEnd('[]]', 0), 1);
+  assert.strictEqual(classEnd('[^]]', 0), 2);
+  const plus = shown(mutants('const r = /[^]+/g;\n', [1]), 'regex');
+  assert.ok(plus.length > 0, JSON.stringify(plus));
+  assert.ok(plus.indexOf('/[]+/g') >= 0, JSON.stringify(plus));
+  assert.ok(plus.indexOf('/[^]*/g') >= 0, JSON.stringify(plus));
+  assertMutantsParse('const r = /[^]+/g;\n', [1]);
+  const nested = shown(mutants('const r = /[^]foo[a-z]/g;\n', [1]), 'regex');
+  assert.ok(nested.indexOf('/[]foo[a-z]/g') >= 0, JSON.stringify(nested));
+  assert.ok(nested.indexOf('/[^]foo[]/g') >= 0, JSON.stringify(nested));
+  assert.ok(nested.indexOf('/[^]foo[a-z]/') >= 0, JSON.stringify(nested));
+  assertMutantsParse('const r = /[^]foo[a-z]/g;\n', [1]);
+  const empty = shown(mutants('const r = /[]+/g;\n', [1]), 'regex');
+  assert.ok(empty.indexOf('/[]*/g') >= 0, JSON.stringify(empty));
+  assertMutantsParse('const r = /[]+/g;\n', [1]);
+});
+
+test('template substitutions keep regex after control headers and blocks', () => {
+  const ifSrc = 'const s = `${(() => { if (a) /}/.test(x); return 1; })()}`;\n';
+  assert.deepStrictEqual(shown(mutants(ifSrc, [1]), 'subst'),
+    ['DEL "${(() => { if (a) /}/.test(x); return 1; })()}"']);
+  const blockSrc = 'const s = `${(() => { { } /}/.test(x); return 1; })()}`;\n';
+  assert.deepStrictEqual(shown(mutants(blockSrc, [1]), 'subst'),
+    ['DEL "${(() => { { } /}/.test(x); return 1; })()}"']);
+  const quoteSrc = 'if (a) /"/; const t = `${y?.of / 2}`;\n';
+  assert.deepStrictEqual(shown(mutants(quoteSrc, [1]), 'subst'),
+    ['DEL "${y?.of / 2}"']);
+});
+
+test('operator scan skips comments that contain the operator text', () => {
+  const block = 'const x = a /* === */ === b;\n';
+  const blockEq = mutants(block, [1]).filter(m => m.op === 'eq');
+  assert.strictEqual(blockEq.length, 1);
+  assert.strictEqual(blockEq[0].mutatedSource, 'const x = a /* === */ == b;\n');
+  const blockCond = mutants(block, [1]).filter(m => m.op === 'cond' && m.replacement === '!==');
+  assert.strictEqual(blockCond.length, 1);
+  assert.strictEqual(blockCond[0].mutatedSource, 'const x = a /* === */ !== b;\n');
+  const line = 'const x = a // ===\n=== b;\n';
+  const lineEq = mutants(line, [1, 2]).filter(m => m.op === 'eq');
+  assert.strictEqual(lineEq.length, 1);
+  assert.strictEqual(lineEq[0].mutatedSource, 'const x = a // ===\n== b;\n');
 });
 
 console.log('\nPassed: ' + passed + ', Failed: ' + failed);
