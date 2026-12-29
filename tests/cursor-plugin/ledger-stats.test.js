@@ -23,6 +23,8 @@ const { loadLedger } = require('../../scripts/lib/cursor-plugin/review-ledger');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const CLI = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'ledger-stats.js');
 const REPO_LEDGER = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'review-ledger.json');
+const LIVE_LEDGER_MIN_ENTRIES = 101;
+const LIVE_LEDGER_MIN_REVIEWS = 45;
 
 function test(name, fn) {
   try {
@@ -99,6 +101,93 @@ function writeJson(file, doc) {
   fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
 }
 
+function parseLedgerFile(filePath) {
+  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
+
+function expectedFromLiveLedger(liveLedger) {
+  const entries = Array.isArray(liveLedger.entries) ? liveLedger.entries : [];
+  const reviews = Array.isArray(liveLedger.reviews) ? liveLedger.reviews : [];
+  const byClass = Object.create(null);
+  const byPhase = Object.create(null);
+  let closed = 0;
+  let open = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (entry.status === 'closed') closed += 1;
+    else if (entry.status === 'open') open += 1;
+    const cls = typeof entry.class === 'string' && entry.class ? entry.class : '(unknown)';
+    byClass[cls] = (byClass[cls] || 0) + 1;
+    const phase = typeof entry.phase === 'string' && entry.phase ? entry.phase : '(unknown)';
+    if (!byPhase[phase]) {
+      byPhase[phase] = { entries: 0, closed: 0, open: 0, byClass: Object.create(null) };
+    }
+    byPhase[phase].entries += 1;
+    if (entry.status === 'closed') byPhase[phase].closed += 1;
+    else if (entry.status === 'open') byPhase[phase].open += 1;
+    byPhase[phase].byClass[cls] = (byPhase[phase].byClass[cls] || 0) + 1;
+  }
+  const cleanReviews = reviews.filter(review => review && review.verdict === 'clean').length;
+  return {
+    entries: entries.length,
+    reviews: reviews.length,
+    closed,
+    open,
+    cleanReviews,
+    notClean: reviews.length - cleanReviews,
+    byClass,
+    byPhase,
+  };
+}
+
+function assertStatsMatchLiveLedger(stats, liveLedger) {
+  const expected = expectedFromLiveLedger(liveLedger);
+  assert.strictEqual(stats.totals.entries, liveLedger.entries.length);
+  assert.strictEqual(stats.totals.reviews, liveLedger.reviews.length);
+  assert.ok(stats.totals.entries >= LIVE_LEDGER_MIN_ENTRIES, `entries=${stats.totals.entries}`);
+  assert.ok(stats.totals.reviews >= LIVE_LEDGER_MIN_REVIEWS, `reviews=${stats.totals.reviews}`);
+  assert.strictEqual(stats.totals.closed, expected.closed);
+  assert.strictEqual(stats.totals.open, expected.open);
+  assert.strictEqual(stats.totals.clean, expected.cleanReviews);
+  assert.strictEqual(stats.totals.notClean, expected.notClean);
+  assert.ok(Array.isArray(stats.totals.findingsPerReview));
+  assert.strictEqual(stats.totals.findingsPerReview.length, liveLedger.reviews.length);
+  assert.ok(!Number.isNaN(stats.totals.avgFindingsPerReview));
+  if (expected.cleanReviews > 0) assert.ok(stats.totals.cleanRate > 0);
+  else assert.strictEqual(stats.totals.cleanRate, 0);
+
+  for (const [cls, count] of Object.entries(expected.byClass)) {
+    assert.ok(stats.byClass[cls], `missing byClass ${cls}`);
+    assert.strictEqual(stats.byClass[cls].count, count, `byClass.${cls}`);
+  }
+  for (const [cls, row] of Object.entries(stats.byClass)) {
+    assert.strictEqual(row.count, expected.byClass[cls] || 0, `byClass.${cls}`);
+  }
+
+  assert.deepStrictEqual(
+    Object.keys(stats.byPhase).sort(),
+    Object.keys(expected.byPhase).sort(),
+  );
+  for (const [phase, row] of Object.entries(expected.byPhase)) {
+    assert.strictEqual(stats.byPhase[phase].entries, row.entries, `byPhase.${phase}.entries`);
+    assert.strictEqual(stats.byPhase[phase].closed, row.closed, `byPhase.${phase}.closed`);
+    assert.strictEqual(stats.byPhase[phase].open, row.open, `byPhase.${phase}.open`);
+    assert.deepStrictEqual(
+      Object.keys(stats.byPhase[phase].byClass).sort(),
+      Object.keys(row.byClass).sort(),
+      `byPhase.${phase}.byClass keys`,
+    );
+    for (const [cls, count] of Object.entries(row.byClass)) {
+      assert.strictEqual(stats.byPhase[phase].byClass[cls], count, `byPhase.${phase}.${cls}`);
+    }
+  }
+}
+
+function liveSummaryLine(liveLedger) {
+  const expected = expectedFromLiveLedger(liveLedger);
+  return `entries=${expected.entries} reviews=${expected.reviews} clean=${expected.cleanReviews}`;
+}
+
 function runTests() {
   console.log('\n=== Testing ledger-stats ===\n');
   let passed = 0;
@@ -108,17 +197,10 @@ function runTests() {
     else failed += 1;
   };
 
-  check('computeLedgerStats on repo ledger matches known counters', () => {
+  check('computeLedgerStats on repo ledger matches live counters', () => {
+    const liveLedger = parseLedgerFile(REPO_LEDGER);
     const stats = computeLedgerStats(loadLedger(REPO_LEDGER));
-    assert.strictEqual(stats.totals.entries, 101);
-    assert.strictEqual(stats.totals.reviews, 45);
-    assert.strictEqual(stats.totals.clean, 16);
-    assert.strictEqual(stats.totals.closed, 101);
-    assert.strictEqual(stats.totals.open, 0);
-    assert.ok(stats.totals.cleanRate > 0);
-    assert.ok(Array.isArray(stats.totals.findingsPerReview));
-    assert.strictEqual(stats.totals.findingsPerReview.length, 45);
-    assert.ok(!Number.isNaN(stats.totals.avgFindingsPerReview));
+    assertStatsMatchLiveLedger(stats, liveLedger);
   });
 
   check('empty ledger has zeros and no NaN', () => {
@@ -162,29 +244,28 @@ function runTests() {
   });
 
   check('formatMarkdown and formatJson are deterministic', () => {
+    const liveLedger = parseLedgerFile(REPO_LEDGER);
     const stats = computeLedgerStats(loadLedger(REPO_LEDGER));
     const md = formatMarkdown(stats);
     const js = formatJson(stats);
-    assert.ok(md.includes('entries=101 reviews=45 clean=16'));
+    assert.ok(md.includes(liveSummaryLine(liveLedger)));
     const parsed = JSON.parse(js);
-    assert.strictEqual(parsed.totals.entries, 101);
-    assert.strictEqual(parsed.totals.reviews, 45);
-    assert.strictEqual(parsed.totals.clean, 16);
+    assertStatsMatchLiveLedger(parsed, liveLedger);
     assert.strictEqual(js, `${JSON.stringify(parsed, null, 2)}\n`);
   });
 
   check('CLI --format md and json on repo ledger exit 0', () => {
+    const liveLedger = parseLedgerFile(REPO_LEDGER);
+    const expected = expectedFromLiveLedger(liveLedger);
     const md = runCli(['--format', 'md']);
     assert.strictEqual(md.status, 0, md.stderr);
-    assert.ok(md.stdout.includes('entries=101'));
-    assert.ok(md.stdout.includes('reviews=45'));
-    assert.ok(md.stdout.includes('clean=16'));
+    assert.ok(md.stdout.includes(`entries=${expected.entries}`));
+    assert.ok(md.stdout.includes(`reviews=${expected.reviews}`));
+    assert.ok(md.stdout.includes(`clean=${expected.cleanReviews}`));
     const js = runCli(['--format', 'json']);
     assert.strictEqual(js.status, 0, js.stderr);
     const parsed = JSON.parse(js.stdout);
-    assert.strictEqual(parsed.totals.entries, 101);
-    assert.strictEqual(parsed.totals.reviews, 45);
-    assert.strictEqual(parsed.totals.clean, 16);
+    assertStatsMatchLiveLedger(parsed, liveLedger);
   });
 
   check('CLI --phase unknown prints empty zeros', () => {
