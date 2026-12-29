@@ -1744,6 +1744,66 @@ function runTests() {
     });
   });
 
+  check('H8V4-F1 brace and angle @ paths stop before } and >', () => {
+    assert.deepStrictEqual(extractAtPaths('See @missing.js}', REPO_ROOT), ['missing.js']);
+    assert.deepStrictEqual(extractAtPaths('See @missing file.js}', REPO_ROOT), ['missing file.js']);
+    assert.deepStrictEqual(extractAtPaths('See @missing.js>', REPO_ROOT), ['missing.js']);
+    assert.deepStrictEqual(
+      extractAtPaths('See @docs/cursor-plugin/AGENT-RULES.md}', REPO_ROOT),
+      ['docs/cursor-plugin/AGENT-RULES.md']
+    );
+    assert.deepStrictEqual(extractAtPaths('{@missing.js}', REPO_ROOT), ['missing.js']);
+    assert.deepStrictEqual(extractAtPaths('<@missing.js>', REPO_ROOT), ['missing.js']);
+    assert.deepStrictEqual(extractAtPaths('mail <user@example.com> and {dev@example.com}', REPO_ROOT), []);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of ['See @missing.js}', 'See @missing file.js}']) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+      }
+      const existing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @docs/cursor-plugin/AGENT-RULES.md}\n`,
+      });
+      assert.strictEqual(existing.status, 0, existing.stdout);
+      assert.ok(/at-paths-exist\s+PASS/.test(existing.stdout), existing.stdout);
+    });
+  });
+
+  check('H8V4-F3 trailing slash on a file fails at-paths-exist; directory slash still passes', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+
+      const fileSlash = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @README.md/\n`,
+      });
+      assert.strictEqual(fileSlash.status, 1, fileSlash.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(fileSlash.stdout), fileSlash.stdout);
+      assert.ok(fileSlash.stdout.includes('README.md/'), fileSlash.stdout);
+      assert.ok(fileSlash.stdout.includes('PROMPT-CHECK: FAIL'), fileSlash.stdout);
+
+      const dirSlash = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @docs/\n`,
+      });
+      assert.strictEqual(dirSlash.status, 0, dirSlash.stdout);
+      assert.ok(/at-paths-exist\s+PASS/.test(dirSlash.stdout), dirSlash.stdout);
+      assert.ok(dirSlash.stdout.includes('PROMPT-CHECK: PASS'), dirSlash.stdout);
+    });
+  });
+
   check('H8V2-F3 adversarial @ path and star scans stay linear', () => {
     const cases = [
       ['at-words', `@${'a '.repeat(10000)}`],
