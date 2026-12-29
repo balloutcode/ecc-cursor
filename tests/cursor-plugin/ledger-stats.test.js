@@ -286,6 +286,16 @@ function runTests() {
     }
   });
 
+  check('H8V7-F3 --help describes --fail-on-open as status === \'open\'', () => {
+    const r = runCli(['--help']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes("status === 'open'"), r.stdout);
+    assert.ok(!r.stdout.includes('status !== closed'), r.stdout);
+    const src = fs.readFileSync(CLI, 'utf8');
+    assert.ok(src.includes("status === 'open'"), 'header/help must mention status === \'open\'');
+    assert.ok(!src.includes('status !== closed'), 'header/help must not mention status !== closed');
+  });
+
   check('H8V6-F4 rejected entries are not counted as open', () => {
     const stats = computeLedgerStats({
       version: 1,

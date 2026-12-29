@@ -4,8 +4,8 @@
  * Deterministic cloud-agent prompt generator and linter for the cursor-plugin harness.
  *
  * formatRef(repoRoot, p): if p exists inside repoRoot and is not a glob, return `@p`
- * (or a delimited `@` form when p contains spaces or quotes); otherwise return the
- * plain path. `--new-files` always emit a plain path.
+ * (or a delimited `@` form when p contains spaces, quotes, or backticks); otherwise
+ * return the plain path. `--new-files` always emit a plain path.
  * `--check` fails any `@<missing>` or `@<glob>`.
  */
 
@@ -106,16 +106,43 @@ function needsDelimitedAtRef(rel) {
   return /[\s)`'"\],;}>]/.test(s) || /[.,;:!?]$/.test(s);
 }
 
+function longestBacktickRun(s) {
+  let max = 0;
+  let cur = 0;
+  const src = String(s || '');
+  for (let i = 0; i < src.length; i += 1) {
+    if (src[i] === '`') {
+      cur += 1;
+      if (cur > max) max = cur;
+    } else {
+      cur = 0;
+    }
+  }
+  return max;
+}
+
 function formatAtToken(rel) {
-  if (!needsDelimitedAtRef(rel)) return `@${rel}`;
-  if (!String(rel).includes('`')) return `\`@${rel}\``;
-  return `- @${rel}`;
+  const s = String(rel || '');
+  if (!needsDelimitedAtRef(s)) return `@${s}`;
+  if (!s.includes('`')) return `\`@${s}\``;
+  const fence = '`'.repeat(Math.max(2, longestBacktickRun(s) + 1));
+  return `${fence}@${s}${fence}`;
+}
+
+function isFormattedAtRef(formatted) {
+  const s = String(formatted || '');
+  return s.startsWith('@')
+    || /^`+@/.test(s)
+    || s.startsWith('"@')
+    || s.startsWith("'@")
+    || s.startsWith('- @');
 }
 
 /**
  * If the path exists inside repoRoot and is not a glob mask, return `@path`
- * (delimited when the path has spaces or quotes so extractAtPaths can round-trip).
- * Otherwise return the plain path (generation never emits `@` for missing/glob).
+ * (delimited when the path has spaces, quotes, or backticks so extractAtPaths
+ * can round-trip). Otherwise return the plain path (generation never emits `@`
+ * for missing/glob).
  */
 function formatRef(repoRoot, p) {
   const rel = toPosix(p).replace(/^\.\//, '');
@@ -321,7 +348,7 @@ function generatePrompt(opts) {
   const refs = [];
   for (const conv of CONVENTION_FILES) {
     const formatted = formatRef(repoRoot, conv);
-    if (formatted.startsWith('@') || formatted.startsWith('`@') || formatted.startsWith('- @')) {
+    if (isFormattedAtRef(formatted)) {
       refs.push(formatted);
     }
   }
@@ -394,7 +421,15 @@ function isBareEmailAddress(p) {
   const s = String(p || '');
   if (!s || s.includes('/') || s.includes('\\')) return false;
   if (KNOWN_FILE_EXT_RE.test(s)) return false;
-  return /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s);
+  if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s)) {
+    return false;
+  }
+  // `@foo@bar.ts`, `@missing@file.py`, `@missing@file.md.bak` are repo paths.
+  // Mailbox TLDs such as .com / .org stay emails (`user@example.com`).
+  if (hasSafeFilenameExtension(s) && !/\.(?:com|org|net|edu|gov|mil|int)$/i.test(s)) {
+    return false;
+  }
+  return true;
 }
 
 function isAtPrefix(src, index) {
@@ -414,13 +449,48 @@ function readQuotedAtPath(src, start, quote) {
   return src.slice(start, end);
 }
 
+function backtickFenceBefore(src, atIndex) {
+  let n = 0;
+  for (let i = atIndex - 1; i >= 0 && src[i] === '`'; i -= 1) n += 1;
+  return n;
+}
+
+function readBacktickDelimitedAtPath(src, start, fence) {
+  let i = start;
+  while (i < src.length && src[i] !== '\n') {
+    if (src[i] !== '`') {
+      i += 1;
+      continue;
+    }
+    let run = 0;
+    while (i + run < src.length && src[i + run] === '`') run += 1;
+    if (run === fence) return src.slice(start, i);
+    i += run;
+  }
+  return '';
+}
+
+function isFullFilenameRemainder(raw, repoRoot) {
+  const s = String(raw || '');
+  if (!s || /^\s/.test(s)) return false;
+  const classified = s.replace(/[ \t]+$/g, '');
+  if (!classified || /[ \t]/.test(classified)) return false;
+  if (stripTrailingSentencePunct(classified) !== classified) return false;
+  return hasSafeFilenameExtension(classified)
+    || looksLikeRepoPath(classified, repoRoot)
+    || Boolean(repoRoot && existingInside(repoRoot, s));
+}
+
 function readBulletAtPath(src, atIndex, repoRoot) {
   const { start, end } = lineBounds(src, atIndex);
   const before = src.slice(start, atIndex);
   if (!/^\s*[-*]\s+$/.test(before)) return null;
-  const remainder = src.slice(atIndex + 1, end).trim();
-  if (remainder && repoRoot && existingInside(repoRoot, remainder)) {
-    return remainder;
+  let remainder = src.slice(atIndex + 1, end);
+  if (remainder.endsWith('\r')) remainder = remainder.slice(0, -1);
+  if (isFullFilenameRemainder(remainder, repoRoot)) return remainder;
+  const trimmed = remainder.trim();
+  if (trimmed && repoRoot && existingInside(repoRoot, trimmed)) {
+    return trimmed;
   }
   return null;
 }
@@ -543,7 +613,16 @@ function readUnquotedAtPath(src, start, repoRoot) {
 function readAtPath(src, atIndex, repoRoot) {
   const prev = atIndex > 0 ? src[atIndex - 1] : '';
   const start = atIndex + 1;
-  if (prev === '`' || prev === '"' || prev === "'") {
+  if (prev === '`') {
+    const fence = backtickFenceBefore(src, atIndex);
+    if (fence >= 2) {
+      const multi = readBacktickDelimitedAtPath(src, start, fence);
+      if (multi) return multi;
+    } else {
+      const quoted = readQuotedAtPath(src, start, '`');
+      if (quoted) return quoted;
+    }
+  } else if (prev === '"' || prev === "'") {
     const quoted = readQuotedAtPath(src, start, prev);
     if (quoted) return quoted;
   }
@@ -560,9 +639,20 @@ function extractAtPaths(text, repoRoot) {
     const prev = i > 0 ? src[i - 1] : '';
     const delimited = prev === '`' || prev === '"' || prev === "'";
     let p = String(readAtPath(src, i, repoRoot) || '');
-    if (!delimited) p = p.trim();
+    if (!delimited) {
+      const raw = p;
+      const trimmed = raw.trim();
+      p = (raw !== trimmed && !/^\s/.test(raw) && isFullFilenameRemainder(raw, repoRoot))
+        ? raw
+        : trimmed;
+    }
     if (!p) continue;
-    if (isBareEmailAddress(p) && !(repoRoot && existingInside(repoRoot, p))) continue;
+    const exists = Boolean(repoRoot && existingInside(repoRoot, p));
+    if (!exists && isBareEmailAddress(p)) {
+      const delimitedFilename = delimited
+        && (hasSafeFilenameExtension(p) || looksLikeRepoPath(p, repoRoot));
+      if (!delimitedFilename) continue;
+    }
     if (!looksLikeRepoPath(p, repoRoot) && !isGlob(p)) continue;
     out.push(p);
   }

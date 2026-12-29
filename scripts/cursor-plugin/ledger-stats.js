@@ -7,7 +7,7 @@
  *   node scripts/cursor-plugin/ledger-stats.js [--ledger <path>] [--repo <path>]
  *     [--phase <name>] [--format md|json] [--top <N>] [--fail-on-open]
  *
- * Exit 0 on success, 1 with --fail-on-open when any selected entry is not closed,
+ * Exit 0 on success, 1 with --fail-on-open when any selected entry has status === 'open',
  * 2 on usage / ledger errors.
  */
 
@@ -114,7 +114,7 @@ Read-only analytics over review-ledger.json.
   --phase <name>    Filter to one phase (unknown phase → empty zero report; empty → exit 2)
   --format md|json  Output format (default: md)
   --top <N>         Hotspot limit, integer >= 1 (default: 10)
-  --fail-on-open    Exit 1 if any selected entry has status !== closed
+  --fail-on-open    Exit 1 if any selected entry has status === 'open'
   -h, --help        Show this help
 `);
 }

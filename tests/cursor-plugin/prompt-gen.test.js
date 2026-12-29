@@ -1996,6 +1996,130 @@ function runTests() {
     });
   });
 
+  check('H8V7-F1 @ filenames with non-known extensions are kept; emails stay ignored', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const existing = 'foo@bar.ts';
+      write(path.join(dir, existing), 'at-ts\n');
+      assert.strictEqual(formatRef(dir, existing), `@${existing}`);
+      const gen = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness', '--files', existing,
+      ], { cwd: dir });
+      assert.strictEqual(gen.status, 0, gen.stderr);
+      assert.ok(gen.stdout.includes(`@${existing}`), gen.stdout);
+      const extracted = extractAtPaths(gen.stdout, dir);
+      assert.ok(extracted.includes(existing), `${existing} not extracted from:\n${gen.stdout}`);
+      const pass = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(pass.status, 0, pass.stdout + pass.stderr);
+      assert.ok(/at-paths-exist\s+PASS/.test(pass.stdout), pass.stdout);
+      assert.ok(pass.stdout.includes('PROMPT-CHECK: PASS'), pass.stdout);
+
+      fs.unlinkSync(path.join(dir, existing));
+      const missing = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes(existing), missing.stdout);
+      assert.ok(missing.stdout.includes('PROMPT-CHECK: FAIL'), missing.stdout);
+
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      const missingLines = [
+        'See @missing@file.ts',
+        '`@missing@file.ts`',
+        'See @missing@file.py',
+        'See @missing@file.md.bak',
+      ];
+      assert.deepStrictEqual(extractAtPaths('See @missing@file.ts', dir), ['missing@file.ts']);
+      assert.deepStrictEqual(extractAtPaths('`@missing@file.ts`', dir), ['missing@file.ts']);
+      assert.deepStrictEqual(extractAtPaths('See @missing@file.py', dir), ['missing@file.py']);
+      assert.deepStrictEqual(extractAtPaths('See @missing@file.md.bak', dir), ['missing@file.md.bak']);
+      for (const line of missingLines) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: FAIL'), `${line}: ${r.stdout}`);
+      }
+
+      assert.deepStrictEqual(
+        extractAtPaths('mail user@example.com and <user@example.com> plus a.b+c@sub.domain.org', dir),
+        []
+      );
+      for (const line of [
+        'mail user@example.com',
+        'mail <user@example.com>',
+        'mail a.b+c@sub.domain.org',
+        'user@example.com',
+        '<user@example.com>',
+        'a.b+c@sub.domain.org',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8V7-F2 backtick filenames round-trip and fail --check after deletion', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const cases = [
+        { file: 'tick`.md' },
+        { file: 'docs/a`b.md', sibling: 'docs/a' },
+        { file: 'tick`.md ' },
+      ];
+      for (const item of cases) {
+        write(path.join(dir, item.file), `${JSON.stringify(item.file)}\n`);
+        if (item.sibling) write(path.join(dir, item.sibling), 'sibling\n');
+        const formatted = formatRef(dir, item.file);
+        assert.ok(
+          formatted.includes(`@${item.file}`),
+          `${JSON.stringify(item.file)} => ${JSON.stringify(formatted)}`
+        );
+        assert.ok(
+          !formatted.startsWith('- @'),
+          `${JSON.stringify(item.file)} still emitted as a bullet: ${JSON.stringify(formatted)}`
+        );
+        const gen = runCli([
+          '--role', 'review', '--repo', dir, '--branch', 'work',
+          '--base', repo.head, '--phase', 'harness', '--files', item.file,
+        ], { cwd: dir });
+        assert.strictEqual(gen.status, 0, gen.stderr);
+        const extracted = extractAtPaths(gen.stdout, dir);
+        assert.ok(
+          extracted.includes(item.file),
+          `${JSON.stringify(item.file)} not extracted from:\n${gen.stdout}`
+        );
+        const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+        assert.strictEqual(chk.status, 0, `${JSON.stringify(item.file)}: ${chk.stdout}${chk.stderr}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+        assert.ok(chk.stdout.includes('PROMPT-CHECK: PASS'), chk.stdout);
+        const counted = chk.stdout.match(/at-paths-exist\s+PASS\s+(\d+) @ path/);
+        assert.ok(counted && Number(counted[1]) >= 3, `${JSON.stringify(item.file)} ref not counted: ${chk.stdout}`);
+
+        fs.unlinkSync(path.join(dir, item.file));
+        const after = extractAtPaths(gen.stdout, dir);
+        assert.ok(
+          after.includes(item.file),
+          `${JSON.stringify(item.file)} dropped after deletion; extracted=${JSON.stringify(after)}`
+        );
+        if (item.sibling) {
+          assert.ok(
+            !after.includes(item.sibling) || after.includes(item.file),
+            `deleted ${JSON.stringify(item.file)} silently matched sibling ${item.sibling}`
+          );
+        }
+        const missing = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: gen.stdout });
+        assert.strictEqual(missing.status, 1, `${JSON.stringify(item.file)}: ${missing.stdout}`);
+        assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+        assert.ok(missing.stdout.includes('PROMPT-CHECK: FAIL'), missing.stdout);
+      }
+    });
+  });
+
   check('sources end with a newline', () => {
     const files = [
       CLI,
