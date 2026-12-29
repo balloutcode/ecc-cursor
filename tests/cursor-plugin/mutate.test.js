@@ -601,6 +601,41 @@ test('nested CLI with its own TMPDIR leaves parent ecc-mutate pid dirs', () => {
   });
 });
 
+test('cli --list spawnSync keeps the mutants summary past 64 KB', () => {
+  withRepo(dir => {
+    let head = '';
+    for (let i = 0; i < 2000; i += 1) head += 'const n' + i + ' = 1;\n';
+    const base = commitPair(dir, { 'a.js': 'const n0 = 0;\n' }, { 'a.js': head });
+    const r = spawnSync(process.execPath, [CLI, '--base', base, '--files', 'a.js', '--list'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: Object.assign({}, process.env),
+      maxBuffer: 20 * 1024 * 1024,
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok((r.stdout || '').length > 65536, String((r.stdout || '').length));
+    const lines = String(r.stdout || '').split('\n').filter(line => line.length > 0);
+    assert.ok(lines.length > 0, r.stdout);
+    const last = lines[lines.length - 1];
+    assert.ok(last.indexOf('mutants=') === 0, last);
+    const listed = lines.filter(line => line.indexOf('LIST | ') === 0);
+    const match = /^mutants=(\d+) /.exec(last);
+    assert.ok(match, last);
+    assert.strictEqual(listed.length, Number(match[1]), last + ' listed=' + listed.length);
+  });
+});
+
+test('runNode stdin is a character device', () => {
+  if (process.platform === 'win32') return;
+  withRepo(dir => {
+    const body = "const fs = require('fs');\nconst test = require('node:test');\nconst assert = require('assert');\ntest('t', () => {\n  if (process.platform !== 'win32') {\n    let chr = fs.fstatSync(0).isCharacterDevice();\n    if (!chr) {\n      const parent = '/proc/' + process.ppid + '/fd/0';\n      chr = fs.statSync(parent).isCharacterDevice();\n      assert.strictEqual(fs.readlinkSync(parent), '/dev/null');\n    }\n    assert.strictEqual(chr, true);\n  }\n  assert.strictEqual(require('./a').n, 2);\n});\n";
+    const base = commitPair(dir, { 'a.js': NUM_BASE, 'a.test.js': body }, { 'a.js': NUM_HEAD });
+    const r = runCli(dir, ['--base', base, '--files', 'a.js', '--tests', 'a.test.js']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.indexOf('KILLED | ') >= 0, r.stdout);
+  });
+});
+
 test('agent rules name the mutation sections', () => {
   const text = fs.readFileSync(path.join(REPO, 'docs', 'cursor-plugin', 'AGENT-RULES.md'), 'utf8');
   assert.ok(text.indexOf('## Mutation runner') >= 0);

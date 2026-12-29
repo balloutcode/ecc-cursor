@@ -12,10 +12,12 @@ function tmpRoot() {
 }
 
 const TIMEOUT_MS = Number(process.env.ECC_MUTATE_TIMEOUT_MS) || 20000;
+const DIE = { mutateDie: 1 };
 
 function die(msg) {
   process.stderr.write(msg + '\n');
-  process.exit(2);
+  process.exitCode = 2;
+  throw DIE;
 }
 
 function globMeta(p) {
@@ -355,6 +357,15 @@ function runNode(args, opts) {
 }
 
 function main() {
+  try {
+    runMain();
+  } catch (err) {
+    if (err === DIE) return;
+    throw err;
+  }
+}
+
+function runMain() {
   const args = parseArgs(process.argv.slice(2));
   const cwd = process.cwd();
   reapMutateTemps();
@@ -403,7 +414,8 @@ function main() {
     }
     process.stdout.write('mutants=' + mutants.length + ' collapsed=' + collapsed + '\n');
     reapMutateTemps();
-    process.exit(0);
+    process.exitCode = 0;
+    return;
   }
   const tests = splitComma(args.tests);
   requireTestFiles(cwd, tests);
@@ -484,9 +496,10 @@ function main() {
   }
   if (!treeOk) {
     process.stderr.write('mutate: tree not restored\n');
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
-  process.exit(tally.survived ? 1 : 0);
+  process.exitCode = tally.survived ? 1 : 0;
 }
 
 if (same(require.main, module)) main();

@@ -507,6 +507,47 @@ test('template substitutions keep regex after control headers and blocks', () =>
     ['DEL "${y?.of / 2}"']);
 });
 
+test('dropCall finds the member dot after strings, regex, and comments', () => {
+  const cases = [
+    ['const a = "https://example.com".trim();\n', 'const a = "https://example.com";\n'],
+    ['const b = s.replace(/https?:\\/\\//, "").trim();\n', 'const b = s.replace(/https?:\\/\\//, "");\n'],
+    ['const c = "a.//b".trim();\n', 'const c = "a.//b";\n'],
+    ['const e = a /* // */ .trim();\n', 'const e = a /* // */ ;\n'],
+  ];
+  for (let i = 0; i < cases.length; i += 1) {
+    const src = cases[i][0];
+    const want = cases[i][1];
+    const ms = assertMutantsParse(src, [1]).filter(m => m.op === 'call-drop' && m.original.indexOf('trim') >= 0);
+    assert.ok(ms.length > 0, src);
+    assert.strictEqual(ms[0].mutatedSource, want, src + ' -> ' + JSON.stringify(ms[0].mutatedSource));
+  }
+});
+
+test('parenthesized callee drop keeps valid JS', () => {
+  const src = 'const d = (a.trim)();\n';
+  const ms = mutants(src, [1]).filter(m => m.op === 'call-drop');
+  for (let i = 0; i < ms.length; i += 1) parses(ms[i].mutatedSource);
+  if (ms.length) {
+    assert.strictEqual(ms[0].mutatedSource.indexOf('(a;'), -1, ms[0].mutatedSource);
+    parses(ms[0].mutatedSource);
+  }
+});
+
+test('template object literal keeps division after the closing brace', () => {
+  const src = 'const s = `${{ a: 1 } / 2}`; const t = y?.of / 2;\n';
+  const subst = shown(mutants(src, [1]), 'subst');
+  assert.ok(subst.indexOf('DEL "${{ a: 1 } / 2}"') >= 0, JSON.stringify(subst));
+});
+
+test('relaxOptional treats block braces and object braces before slash', () => {
+  const blockSrc = '{ } /"/; const t = `${y?.of / 2}`;\n';
+  assert.deepStrictEqual(shown(mutants(blockSrc, [1]), 'subst'),
+    ['DEL "${y?.of / 2}"']);
+  const objectSrc = 'const o = { a: 1 } / 2; const t = `${y?.of / 2}`;\n';
+  assert.deepStrictEqual(shown(mutants(objectSrc, [1]), 'subst'),
+    ['DEL "${y?.of / 2}"']);
+});
+
 test('operator scan skips comments that contain the operator text', () => {
   const block = 'const x = a /* === */ === b;\n';
   const blockEq = mutants(block, [1]).filter(m => m.op === 'eq');

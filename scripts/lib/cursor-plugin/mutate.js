@@ -59,29 +59,14 @@ function trivia(c) {
   return same(c, ' ') || same(c, '\t') || same(c, '\n') || same(c, '\r');
 }
 
-function skipTriviaBack(src, i) {
+function skipGap(src, i, stop) {
   for (;;) {
-    while (i >= 0 && trivia(src[i])) i = i - 1;
-    if (i >= 1 && same(src[i], '/') && same(src[i - 1], '*')) {
-      i = i - 2;
-      while (i >= 1 && !(same(src[i - 1], '/') && same(src[i], '*'))) i = i - 1;
-      i = i - 2;
+    while (i < stop && trivia(src[i])) i = i + 1;
+    if (i >= stop) return i;
+    const next = skipComment(src, i, stop);
+    if (!same(next, i)) {
+      i = next;
       continue;
-    }
-    if (i >= 0) {
-      let line = i;
-      while (line >= 0 && !same(src[line], '\n')) line = line - 1;
-      let slash = -1;
-      for (let k = line + 1; k + 1 <= i; k = k + 1) {
-        if (same(src[k], '/') && same(src[k + 1], '/')) {
-          slash = k;
-          break;
-        }
-      }
-      if (slash >= 0) {
-        i = slash - 1;
-        continue;
-      }
     }
     return i;
   }
@@ -265,11 +250,32 @@ function dropCall(src, node, edits, op, names) {
   let hit = 0;
   for (let i = 0; i < names.length; i = i + 1) if (same(names[i], name)) hit = 1;
   if (!hit) return;
-  let i = skipTriviaBack(src, node.callee.property.start - 1);
-  if (i < 0 || !same(src[i], '.')) return;
-  let start = i;
-  const before = skipTriviaBack(src, i - 1);
-  if (before >= 0 && same(src[before], '?')) start = before;
+  let i = node.callee.object.end;
+  const stop = node.callee.property.start;
+  let start = -1;
+  while (i < stop) {
+    i = skipGap(src, i, stop);
+    if (i >= stop) break;
+    if (same(src[i], ')')) {
+      i = i + 1;
+      continue;
+    }
+    if (same(src[i], '?') && same(src[i + 1], '.')) {
+      start = i;
+      break;
+    }
+    if (same(src[i], '.')) {
+      start = i;
+      break;
+    }
+    return;
+  }
+  if (start < 0) return;
+  const after = skipGap(src, node.callee.property.end, src.length);
+  if (after < src.length && same(src[after], ')')) {
+    push(edits, op, node.start, node.end, src.slice(node.callee.object.start, node.callee.object.end));
+    return;
+  }
   push(edits, op, start, node.end, '');
 }
 
@@ -669,7 +675,7 @@ function relaxOptional(src) {
         i = i + 2;
         value = 0;
         ident = '';
-        lastTok = '{';
+        lastTok = '(';
         lastWord = '';
         continue;
       }
