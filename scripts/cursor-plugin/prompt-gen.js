@@ -59,6 +59,9 @@ function fail(err) {
 
 function runCheck(args) {
   const repoRoot = path.resolve(args.repo);
+  if (!fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {
+    throw new CliError(`repo not found: ${args.repo}`);
+  }
   let text;
   if (args.check === '-') {
     text = readStdin();

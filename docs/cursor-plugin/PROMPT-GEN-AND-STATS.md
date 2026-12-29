@@ -30,9 +30,9 @@ node scripts/cursor-plugin/prompt-gen.js --role review --phase harness | node sc
 | `--ledger <path>` | Ledger path (explicit missing/invalid → exit 2) |
 | `--out <path>` | Write prompt to a file |
 
-`formatRef(repoRoot, p)` prefixes `@` only when `p` exists inside the repo and is not a glob (`* ? [`). If `p` contains spaces or quotes, the generator emits a delimited form that `--check` reads whole: `` `@<path>` ``, or `- @<path>` when the path itself contains a backtick. Missing or glob paths stay plain. `--check` still fails any `@<missing>` or `@<glob>`.
+`formatRef(repoRoot, p)` prefixes `@` only when `p` exists inside the repo and is not a glob (`* ? [`). If `p` contains spaces, quotes, or unquoted stop characters (`)`, `,`, `;`, `]`), the generator emits a delimited form that `--check` reads whole: `` `@<path>` ``, or `- @<path>` when the path itself contains a backtick. Missing or glob paths stay plain. `--check` still fails any `@<missing>` or `@<glob>`.
 
-`extractAtPaths` treats `@` as a repo ref when it follows start-of-line, whitespace, `"`, `'`, `[`, `(`, `` ` ``, or `-`. Quoted and backticked spans are read through the closing delimiter. A markdown bullet `- @...` is read to the end of the line. An unquoted name with a space is kept when it ends in a known file extension (`.js`, `.md`, `.json`, `.txt`, and the same family). Emails (`user@example.com`) and URL userinfo (`https://user@host/path`) are ignored.
+`extractAtPaths` treats `@` as a repo ref when it follows start-of-line, whitespace, `"`, `'`, `[`, `(`, `` ` ``, or `-`. Quoted and backticked spans are read through the closing delimiter. A markdown bullet `- @...` keeps the rest of the line only when that remainder has no further `@` and exists on disk; otherwise the unquoted token is read. An unquoted token that already ends in a known file extension or exists on disk is kept as-is; a spaced name is kept only when it ends in a known file extension (`.js`, `.md`, `.json`, `.txt`, and the same family) and does not cross `;`, `,`, `(`, or `)`. Emails (`user@example.com`) and URL userinfo (`https://user@host/path`) are ignored.
 
 A bare scoped npm package (`@scope/pkg`, `@types/node`: exactly one `/`, no file extension, not `../` / `./` / `.cursor/`, not a known repo directory such as `scripts/`, `docs/`, `tests/`, `cursor-plugin/`, `rules/`, `skills/`, `agents/`, `commands/`, `hooks/`, and not present on disk) is **not** a repo path. `@missing/file.js` (has an extension), `@scripts/nonexistent` (known repo directory), `@../outside`, and `@scripts/cursor-plugin/*.js` (glob) **are** repo paths and fail `at-paths-exist`.
 
@@ -45,7 +45,7 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 | Check | Fails when |
 | --- | --- |
 | `at-paths-exist` | `@path` is a glob, missing, or escapes the repo. Emails such as `dev@example.com` and bare scoped npm packages such as `@scope/pkg` are ignored |
-| `sha-format` | `HEAD=` / `base=` / `main=` / `starting_ref` is not a 40-char hex commit in `--repo` |
+| `sha-format` | `HEAD=` / `base=` / `main=` / `starting_ref` is not a 40-char hex commit in `--repo`. Backticked, quoted, and parenthesized values are unwrapped first. `main:` counts only when the token is hex or ref-like, so prose such as `Merge into main: use --no-ff` is ignored |
 | `hard-constraints` | `yarn.lock` / `install-local.js` / PR lack a prohibition in the same local clause (`do not`, `don't`, `never`, `не трогай`, `без PR`, `нельзя открыть PR`, `no PR`, …); `read-only`, a bare `не <noun>`, or a prohibition in another clause do not count. Review/final may use `read-only` instead of a PR ban. Also fails on a permitting inversion in the local clause (`You MAY edit yarn.lock freely.`, `Do not forget to open a PR when done.`, `можно править yarn.lock`, `открой PR`) |
 | `ledger-counters` | Any `entries=` / `reviews=` / `clean=` disagrees with the ledger |
 | `role-consistency` | A read-only / review / final prompt also says to commit and push (`commit and push`, `commit + push`, `закоммить и запушь`), or issues `git commit` / `git push` without a preceding negation (`do not`, `never`, `no`, `не`, `без`, `нельзя`), including through markdown or punctuation. A comma or semicolon ends that negation when the text before it already names commit/push, or when the text after it starts a new turn (`but`, `но`, `а`, `later`, `then`); parentheticals such as `Do not, under any circumstances, git push` stay negated. Fake prohibitions (`do not` / `cannot` / `must not` / `will not` / `should not` / `never` + `forget` / `worry` / `fail` / `hesitate`, `never mind`, Russian `не забудь` / `не забывай` / `не стесняйся`) do not count. Declared `# Prompt: cursor-plugin fix\|merge` or header `Role: fix\|merge` (before `## Goal` / `## Findings`) keeps the prompt non-review even if goal/findings quote `read-only` or `Role: review` |
@@ -56,7 +56,7 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 | --- | --- |
 | 0 | Prompt written, or `PROMPT-CHECK: PASS` |
 | 1 | `PROMPT-CHECK: FAIL` |
-| 2 | Usage error, unresolved ref, bad `--phase`, missing findings/ledger/out target |
+| 2 | Usage error, unresolved ref, bad `--phase`, missing findings/ledger/out target, empty `--out` / `--findings-file` / `--ledger` / `--repo`, or `--check --repo` that is missing or not a directory |
 
 Round-trip: generate → `--check` → hand the prompt to a cloud agent.
 
@@ -88,4 +88,4 @@ node scripts/cursor-plugin/ledger-stats.js --format json --phase harness --top 5
 | --- | --- |
 | 0 | Report printed |
 | 1 | `--fail-on-open` and at least one selected entry is not `closed` |
-| 2 | Missing/invalid ledger, bad `--format` / `--top` / empty `--phase`, unknown flag |
+| 2 | Missing/invalid ledger, bad `--format` / `--top` / empty `--phase` / empty `--ledger` / empty `--repo`, unknown flag |

@@ -29,7 +29,9 @@ function fail(msg, code = 2) {
 function parseArgs(argv) {
   const args = {
     ledger: null,
+    ledgerSet: false,
     repo: process.cwd(),
+    repoSet: false,
     phase: null,
     format: 'md',
     top: DEFAULT_TOP,
@@ -68,8 +70,13 @@ function parseArgs(argv) {
       value = argv[++i];
       if (value == null || value.startsWith('-')) fail(`missing value for ${flag}`);
     }
-    if (flag === '--ledger') args.ledger = value;
-    else if (flag === '--repo') args.repo = value;
+    if (flag === '--ledger') {
+      args.ledger = value;
+      args.ledgerSet = true;
+    } else if (flag === '--repo') {
+      args.repo = value;
+      args.repoSet = true;
+    }
     else if (flag === '--phase') args.phase = value;
     else if (flag === '--format') args.format = value;
     else if (flag === '--top') args.top = value;
@@ -81,6 +88,12 @@ function parseArgs(argv) {
     fail(`invalid --top: ${args.top} (expected integer >= 1)`);
   }
   args.top = Number(args.top);
+  if (args.ledgerSet && !String(args.ledger || '').trim()) {
+    fail('missing value for --ledger');
+  }
+  if (args.repoSet && !String(args.repo || '').trim()) {
+    fail('missing value for --repo');
+  }
   args.repo = path.resolve(args.repo);
   if (args.phase !== null && !String(args.phase).trim()) {
     fail(`invalid --phase: ${args.phase}`);

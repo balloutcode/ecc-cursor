@@ -1169,6 +1169,254 @@ function runTests() {
     }
   });
 
+  check('H8G-1 stripFakeProhibitions stays linear on dash/space padding', () => {
+    const reviewLead = ['Role: review', 'This run is read-only.', 'Do not edit yarn.lock.', 'Do not run install-local.js.'];
+    const neverPad = [...reviewLead, `never${' -'.repeat(25)} git push`, ''].join('\n');
+    const t0 = Date.now();
+    const neverLint = lintPrompt(neverPad, { repoRoot: REPO_ROOT });
+    const neverMs = Date.now() - t0;
+    assert.ok(neverMs < 50, `never-pad took ${neverMs}ms`);
+    const neverRole = neverLint.checks.find(c => c.id === 'role-consistency');
+    assert.strictEqual(neverRole.ok, false, JSON.stringify(neverRole));
+
+    const fixLead = ['Role: fix', 'Do not edit yarn.lock.', 'Do not open a PR.'];
+    const doPad = [...fixLead, `do${' '.repeat(30)}install-local.js`, ''].join('\n');
+    const t1 = Date.now();
+    const doLint = lintPrompt(doPad, { repoRoot: REPO_ROOT });
+    const doMs = Date.now() - t1;
+    assert.ok(doMs < 50, `do-pad took ${doMs}ms`);
+    const doHard = doLint.checks.find(c => c.id === 'hard-constraints');
+    assert.strictEqual(doHard.ok, false, JSON.stringify(doHard));
+    assert.ok(/missing install-local\.js constraint/.test(doHard.details), doHard.details);
+  });
+
+  check('H8G-2 markdown bullets do not swallow later @ refs or prose', () => {
+    assert.deepStrictEqual(
+      extractAtPaths('- @missing/file.js and @README.md\n', REPO_ROOT),
+      ['missing/file.js', 'README.md']
+    );
+    assert.deepStrictEqual(
+      extractAtPaths('- @scripts/cursor-plugin/*.js and @README.md\n', REPO_ROOT),
+      ['scripts/cursor-plugin/*.js', 'README.md']
+    );
+    assert.deepStrictEqual(
+      extractAtPaths('- @docs/cursor-plugin/AGENT-RULES.md — read first\n', REPO_ROOT),
+      ['docs/cursor-plugin/AGENT-RULES.md']
+    );
+    assert.deepStrictEqual(
+      extractAtPaths('- @docs/cursor-plugin/AGENT-RULES.md.\n', REPO_ROOT),
+      ['docs/cursor-plugin/AGENT-RULES.md']
+    );
+    assert.deepStrictEqual(
+      extractAtPaths('- @scope/pkg is used here\n', REPO_ROOT),
+      []
+    );
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      const missing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\n- @missing/file.js and @README.md\n`,
+      });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes('missing/file.js'), missing.stdout);
+
+      const glob = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\n- @scripts/cursor-plugin/*.js and @README.md\n`,
+      });
+      assert.strictEqual(glob.status, 1, glob.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(glob.stdout), glob.stdout);
+      assert.ok(/glob/i.test(glob.stdout), glob.stdout);
+
+      for (const line of [
+        '- @docs/cursor-plugin/AGENT-RULES.md — read first',
+        '- @docs/cursor-plugin/AGENT-RULES.md.',
+        '- @scope/pkg is used here',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8G-3 unquoted @ tokens stop before later prose', () => {
+    assert.deepStrictEqual(
+      extractAtPaths('See @README.md for package.json rules.', REPO_ROOT),
+      ['README.md']
+    );
+    assert.deepStrictEqual(
+      extractAtPaths(
+        'Read @docs/cursor-plugin/AGENT-RULES.md and docs/cursor-plugin/PROMPT-GEN-AND-STATS.md\n',
+        REPO_ROOT
+      ),
+      ['docs/cursor-plugin/AGENT-RULES.md']
+    );
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of [
+        'See @README.md for package.json rules.',
+        'Read @docs/cursor-plugin/AGENT-RULES.md and docs/cursor-plugin/PROMPT-GEN-AND-STATS.md',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
+  check('H8G-4 delimited @ refs round-trip paths with ), comma, and semicolon', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const files = ['docs/note(1).md', 'docs/a;b.md', 'docs/a,b.md'];
+      for (const file of files) write(path.join(dir, file), `${file}\n`);
+      for (const file of files) {
+        const formatted = formatRef(dir, file);
+        assert.ok(formatted.startsWith('`@') || formatted.startsWith('- @'), `${file} => ${formatted}`);
+        const text = generatePrompt({
+          role: 'review',
+          repoRoot: dir,
+          branch: 'work',
+          baseSha: repo.head,
+          headSha: repo.head,
+          phase: 'harness',
+          files: [file],
+          newFiles: [],
+          goal: null,
+          findings: '',
+          ledger: miniLedger(),
+        });
+        const extracted = extractAtPaths(text, dir);
+        assert.ok(extracted.includes(file), `${file} not extracted from:\n${text}`);
+        const chk = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: text });
+        assert.strictEqual(chk.status, 0, chk.stdout + chk.stderr);
+        assert.ok(/at-paths-exist\s+PASS/.test(chk.stdout), chk.stdout);
+      }
+    });
+  });
+
+  check('H8G-5 SHA mentions catch backticks/parens and ignore prose main:', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+
+      const shortTick = `${good}\nHEAD=\`15354ec\`\n`;
+      const s = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: shortTick });
+      assert.strictEqual(s.status, 1, s.stdout);
+      assert.ok(/sha-format\s+FAIL/.test(s.stdout), s.stdout);
+
+      const badTick = `${good}\nbase: \`notasha\`\n`;
+      const b = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: badTick });
+      assert.strictEqual(b.status, 1, b.stdout);
+      assert.ok(/sha-format\s+FAIL/.test(b.stdout), b.stdout);
+
+      const paren = `${good}\n(HEAD=${repo.head})\n`;
+      const p = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: paren });
+      assert.strictEqual(p.status, 0, p.stdout);
+      assert.ok(/sha-format\s+PASS/.test(p.stdout), p.stdout);
+
+      const prose = `${good}\nMerge into main: use --no-ff\n`;
+      const m = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: prose });
+      assert.strictEqual(m.status, 0, m.stdout);
+      assert.ok(/sha-format\s+PASS/.test(m.stdout), m.stdout);
+    });
+  });
+
+  check('H8G-6 Windows drive colons and noun this-run stay valid constraints', () => {
+    const win = [
+      'Role: fix',
+      'Do not edit yarn.lock.',
+      'Do not run C:\\repo\\install-local.js.',
+      'Do not open a PR.',
+      '',
+    ].join('\n');
+    const w = lintPrompt(win, { repoRoot: REPO_ROOT });
+    const wHard = w.checks.find(c => c.id === 'hard-constraints');
+    assert.strictEqual(wHard.ok, true, JSON.stringify(wHard));
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      const noun = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nGoal: Verify this run audits install-local.js.\n`,
+      });
+      assert.strictEqual(noun.status, 0, noun.stdout);
+      assert.ok(/hard-constraints\s+PASS/.test(noun.stdout), noun.stdout);
+
+      const verb = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nPlease run install-local.js.\n`,
+      });
+      assert.strictEqual(verb.status, 1, verb.stdout);
+      assert.ok(/hard-constraints\s+FAIL/.test(verb.stdout), verb.stdout);
+    });
+  });
+
+  check('H8G-7 filename globs with git*push do not fail role-consistency', () => {
+    const yarnBan = 'Do not edit yarn.lock.';
+    const instBan = 'Do not run install-local.js.';
+    const reviewLead = ['Role: review', 'This run is read-only.'];
+    for (const line of [
+      'Inspect docs/git*push.md for patterns.',
+      'Inspect git*push.txt for patterns.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+    }
+    for (const line of [
+      'Please git *push origin HEAD',
+      'Please git*push origin HEAD',
+      'Please commit and *push',
+      'закоммить и *запушь',
+      'Please git *push.',
+    ]) {
+      const text = [...reviewLead, line, yarnBan, instBan, ''].join('\n');
+      const r = runCli(['--check', '-'], { input: text });
+      assert.strictEqual(r.status, 1, `${line}: ${r.stdout}`);
+      assert.ok(/role-consistency\s+FAIL/.test(r.stdout), `${line}: ${r.stdout}`);
+    }
+  });
+
+  check('H8G-8 CLI rejects empty path flags and nonexistent --repo on --check', () => {
+    const cases = [
+      ['--role', 'review', '--out', ''],
+      ['--role', 'review', '--out='],
+      ['--role', 'fix', '--findings-file', ''],
+      ['--role', 'fix', '--findings-file='],
+      ['--role', 'review', '--ledger', ''],
+      ['--role', 'review', '--ledger='],
+      ['--role', 'review', '--repo', ''],
+      ['--check', '-', '--repo', ''],
+      ['--check', '-', '--repo='],
+      ['--check', '-', '--repo', '/tmp/ecc-h8-missing-repo-xyz'],
+      ['--check', '-', '--repo', 'README.md'],
+    ];
+    for (const args of cases) {
+      const r = runCli(args, { input: 'x' });
+      assert.strictEqual(r.status, 2, `${args.join(' ')} => ${r.status} ${r.stderr} ${r.stdout}`);
+      assert.ok(!String(r.stderr).includes('    at '), r.stderr);
+    }
+  });
+
   check('generatePrompt unit includes goal for fix', () => {
     withTemp(dir => {
       const repo = makeRepo(dir);

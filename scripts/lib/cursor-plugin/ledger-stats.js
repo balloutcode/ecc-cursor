@@ -117,8 +117,8 @@ function computeLedgerStats(ledger, opts = {}) {
       maxFindingsPerReview: 0,
       findingsPerReview: [],
     },
-    byPhase: {},
-    byClass: {},
+    byPhase: Object.create(null),
+    byClass: Object.create(null),
     hotspots: { classes: [], areas: [] },
     convergence: {
       recent: [],
@@ -165,7 +165,7 @@ function computeLedgerStats(ledger, opts = {}) {
     const cls = typeof e.class === 'string' && e.class ? e.class : '(unknown)';
     classCounts[cls] = (classCounts[cls] || 0) + 1;
   }
-  const byClass = {};
+  const byClass = Object.create(null);
   for (const [name, count] of Object.entries(classCounts)) {
     if (count === 0 && CLASSES.has(name)) {
       byClass[name] = { count: 0, share: 0 };
@@ -361,7 +361,7 @@ function readValidatedLedger(filePath) {
 }
 
 function resolveLedgerPath(repoRoot, ledgerFlag) {
-  if (ledgerFlag) return path.resolve(ledgerFlag);
+  if (ledgerFlag != null && String(ledgerFlag).trim()) return path.resolve(ledgerFlag);
   return defaultLedgerPath(repoRoot);
 }
 

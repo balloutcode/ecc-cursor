@@ -249,6 +249,36 @@ function runTests() {
     });
   });
 
+  check('computeLedgerStats byClass is prototype-safe', () => {
+    const stats = computeLedgerStats({
+      version: 1,
+      comment: 'proto',
+      reviews: [],
+      entries: [{
+        id: 'E1', branch: 'b', phase: 'harness', stage: 'review', round: 1, reviewer: 'g',
+        class: 'constructor', severity: 'low', status: 'open', closedBy: null, text: 'proto',
+      }],
+    });
+    assert.strictEqual(Object.getPrototypeOf(stats.byClass), null);
+    assert.strictEqual(stats.byClass.constructor.count, 1);
+    assert.strictEqual(Object.hasOwn(stats.byClass, 'constructor'), true);
+  });
+
+  check('H8G-8 CLI rejects empty --ledger and --repo', () => {
+    for (const args of [
+      ['--ledger', ''],
+      ['--ledger='],
+      ['--repo', ''],
+      ['--repo='],
+      ['--ledger', '   '],
+      ['--repo', '   '],
+    ]) {
+      const r = runCli(args);
+      assert.strictEqual(r.status, 2, `${args.join(' ')} => ${r.status} ${r.stderr}`);
+      assert.ok(!String(r.stderr).includes('    at '), r.stderr);
+    }
+  });
+
   check('sources end with a newline', () => {
     const files = [
       CLI,

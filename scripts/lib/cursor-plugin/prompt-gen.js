@@ -37,8 +37,22 @@ const KNOWN_REPO_DIRS = new Set([
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
-const PROHIBIT_RE = /(?:(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|forbid(?:den)?|must\s+not|cannot|can't|no\s+pr|read-only)(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])не(?![\p{L}\p{N}_\p{Pd}\u2212])\s+\S+|(?<![\p{L}\p{N}_\p{Pd}\u2212])откати(?![\p{L}\p{N}_\p{Pd}\u2212])|(?<![\p{L}\p{N}_\p{Pd}\u2212])без(?![\p{L}\p{N}_\p{Pd}\u2212]))/iu;
 const PERMIT_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:may|feel\s+free|freely|you\s+can|allowed\s+to|go\s+ahead|please\s+(?:edit|modify|update|change|touch|commit|run|execute|launch|open|create))(?![\p{L}\p{N}_\p{Pd}\u2212])/iu;
+const FAKE_SEP = '[\\s,;:\\p{Pd}\\u2212*_`~()[\\]{}"\'«»]+';
+const FAKE_NEG = `(?:do${FAKE_SEP}not|cannot|can${FAKE_SEP}not|must${FAKE_SEP}not|will${FAKE_SEP}not|should${FAKE_SEP}not|never)`;
+const FAKE_BOUND_L = '(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])';
+const FAKE_BOUND_R = '(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])';
+const FAKE_FORGET_RE = new RegExp(`${FAKE_BOUND_L}${FAKE_NEG}${FAKE_SEP}forget(?:${FAKE_SEP}to)?${FAKE_BOUND_R}`, 'giu');
+const FAKE_WORRY_RE = new RegExp(`${FAKE_BOUND_L}${FAKE_NEG}${FAKE_SEP}worry${FAKE_BOUND_R}`, 'giu');
+const FAKE_FAIL_RE = new RegExp(`${FAKE_BOUND_L}${FAKE_NEG}${FAKE_SEP}fail(?:${FAKE_SEP}to)?${FAKE_BOUND_R}`, 'giu');
+const FAKE_HESITATE_RE = new RegExp(`${FAKE_BOUND_L}${FAKE_NEG}${FAKE_SEP}hesitate(?:${FAKE_SEP}to)?${FAKE_BOUND_R}`, 'giu');
+const FAKE_NEVER_MIND_RE = new RegExp(`${FAKE_BOUND_L}never${FAKE_SEP}mind${FAKE_BOUND_R}`, 'giu');
+const FAKE_RU_RE = new RegExp(`${FAKE_BOUND_L}(?:никогда${FAKE_SEP})?не${FAKE_SEP}(?:забудь(?:те)?|забывай(?:те)?|стесняй(?:ся|тесь))${FAKE_BOUND_R}`, 'giu');
+const READ_ONLY_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])read-only(?![\p{L}\p{N}_\p{Pd}\u2212])/giu;
+const SHA_KEY_RE = /\b(HEAD|base|main|starting_ref)\s*([=:])/gi;
+const SHA_HEX_OR_REF_RE = /^(?:[0-9a-f]{4,40}|HEAD|ORIG_HEAD|FETCH_HEAD|(?:refs|origin)\/[A-Za-z0-9._/-]+)$/i;
+const RUN_VERB_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])run(?![\p{L}\p{N}_\p{Pd}\u2212])/giu;
+const RUN_NOUN_BEFORE_RE = /(?:^|[^\p{L}\p{N}_])(?:this|the|a|an|each|every)\s+$/iu;
 const VALUE_FLAGS = new Set([
   '--role', '--repo', '--branch', '--base', '--head', '--phase',
   '--files', '--new-files', '--goal', '--findings-file', '--ledger',
@@ -84,7 +98,8 @@ function existingInside(repoRoot, relPath) {
 }
 
 function needsDelimitedAtRef(rel) {
-  return /[\s"'`]/.test(String(rel || ''));
+  const s = String(rel || '');
+  return /[\s)`'"\],;]/.test(s) || /[.,;:!?]$/.test(s);
 }
 
 function formatAtToken(rel) {
@@ -310,12 +325,7 @@ function generatePrompt(opts) {
     for (const f of newFiles) lines.push(toPosix(f).replace(/^\.\//, ''));
   }
   lines.push('');
-  if (goal && (role === 'fix' || role === 'merge')) {
-    lines.push('## Goal');
-    lines.push('');
-    lines.push(goal);
-    lines.push('');
-  } else if (goal) {
+  if (goal) {
     lines.push('## Goal');
     lines.push('');
     lines.push(goal);
@@ -385,36 +395,48 @@ function readQuotedAtPath(src, start, quote) {
   return src.slice(start, end);
 }
 
-function readBulletAtPath(src, atIndex) {
+function readBulletAtPath(src, atIndex, repoRoot) {
   const { start, end } = lineBounds(src, atIndex);
   const before = src.slice(start, atIndex);
   if (!/^\s*[-*]\s+$/.test(before)) return null;
-  return src.slice(atIndex + 1, end).trim();
+  const remainder = src.slice(atIndex + 1, end).trim();
+  if (remainder && !remainder.includes('@') && repoRoot && existingInside(repoRoot, remainder)) {
+    return remainder;
+  }
+  return null;
 }
 
-function readUnquotedAtPath(src, start) {
-  const rest = src.slice(start);
-  const nl = rest.search(/\n/);
-  const line = nl === -1 ? rest : rest.slice(0, nl);
-  const spaced = line.match(
-    /^([^\n@]*?\s[^\n@]*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?])/i
-  );
-  if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
+function readUnquotedToken(rest) {
   let i = 0;
   while (i < rest.length && rest[i] !== '\n' && !AT_UNQUOTED_STOP_RE.test(rest[i])) i += 1;
   return rest.slice(0, i).replace(/[.,;:!?]+$/g, '');
 }
 
-function readAtPath(src, atIndex) {
+function readUnquotedAtPath(src, start, repoRoot) {
+  const rest = src.slice(start);
+  const token = readUnquotedToken(rest);
+  if (KNOWN_FILE_EXT_RE.test(token) || (repoRoot && existingInside(repoRoot, token))) {
+    return token;
+  }
+  const nl = rest.search(/\n/);
+  const line = nl === -1 ? rest : rest.slice(0, nl);
+  const spaced = line.match(
+    /^([^\n@;,()]*?\s[^\n@;,()]*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?])/i
+  );
+  if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
+  return token;
+}
+
+function readAtPath(src, atIndex, repoRoot) {
   const prev = atIndex > 0 ? src[atIndex - 1] : '';
   const start = atIndex + 1;
   if (prev === '`' || prev === '"' || prev === "'") {
     const quoted = readQuotedAtPath(src, start, prev);
     if (quoted) return quoted;
   }
-  const bullet = readBulletAtPath(src, atIndex);
+  const bullet = readBulletAtPath(src, atIndex, repoRoot);
   if (bullet) return bullet;
-  return readUnquotedAtPath(src, start);
+  return readUnquotedAtPath(src, start, repoRoot);
 }
 
 function extractAtPaths(text, repoRoot) {
@@ -422,7 +444,7 @@ function extractAtPaths(text, repoRoot) {
   const out = [];
   for (let i = 0; i < src.length; i += 1) {
     if (src[i] !== '@' || !isAtPrefix(src, i)) continue;
-    let p = String(readAtPath(src, i) || '').trim();
+    let p = String(readAtPath(src, i, repoRoot) || '').trim();
     if (!p) continue;
     if (p.includes('@')) continue;
     if (!looksLikeRepoPath(p, repoRoot) && !isGlob(p)) continue;
@@ -433,11 +455,35 @@ function extractAtPaths(text, repoRoot) {
 
 function extractShaMentions(text) {
   const src = String(text || '');
-  const re = /\b(HEAD|base|main|starting_ref)\s*[=:]\s*([^\s`]+)/gi;
   const out = [];
+  SHA_KEY_RE.lastIndex = 0;
   let m;
-  while ((m = re.exec(src))) {
-    out.push({ key: m[1], value: m[2].replace(/[.,;]+$/g, '') });
+  while ((m = SHA_KEY_RE.exec(src))) {
+    const key = m[1];
+    const sep = m[2];
+    let i = SHA_KEY_RE.lastIndex;
+    while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i += 1;
+    if (i >= src.length || src[i] === '\n') continue;
+    let quote = '';
+    if (src[i] === '`' || src[i] === '"' || src[i] === "'") {
+      quote = src[i];
+      i += 1;
+    }
+    let j = i;
+    if (quote) {
+      const close = src.indexOf(quote, i);
+      const nl = src.indexOf('\n', i);
+      j = close === -1 ? src.length : close;
+      if (nl !== -1 && nl < j) j = nl;
+    } else {
+      while (j < src.length && !/\s/.test(src[j])) j += 1;
+    }
+    const value = src.slice(i, j).replace(/[\])"'`.,;]+$/g, '');
+    if (!value) continue;
+    if (String(key).toLowerCase() === 'main' && sep === ':' && !SHA_HEX_OR_REF_RE.test(value)) {
+      continue;
+    }
+    out.push({ key, value });
   }
   return out;
 }
@@ -551,7 +597,12 @@ function globStarTokenHasPathPunct(s, i) {
   while (start > 0 && !/\s/.test(s[start - 1])) start -= 1;
   while (end < s.length && !/\s/.test(s[end])) end += 1;
   for (let j = start; j < end; j += 1) {
-    if (isPathGlobPunctChar(s[j])) return true;
+    const ch = s[j];
+    if (ch === '.') {
+      if (isFilenameDot(s, j)) return true;
+      continue;
+    }
+    if (ch === '/' || ch === '\\' || ch === '-') return true;
   }
   return false;
 }
@@ -559,7 +610,9 @@ function globStarTokenHasPathPunct(s, i) {
 function isGlobStarAt(s, i) {
   // Path globs keep *: adjacent to / \ . -, or inside a token that already
   // contains that punctuation (/tmp/ecc-*, rules/*, *.js, **/.gitignore,
-  // ./*, /tmp/ecc-foo*). Bare *, **push**, git*push, and " *push" are not globs.
+  // ./*, /tmp/ecc-foo*, docs/git*push.md, git*push.txt). A sentence-ending
+  // period is not path punctuation. Bare *, **push**, git*push, and " *push"
+  // are not globs.
   if (!s || s[i] !== '*') return false;
   const prev = i > 0 ? s[i - 1] : '';
   const next = i + 1 < s.length ? s[i + 1] : '';
@@ -597,15 +650,18 @@ function replaceNonGlobStars(s) {
   return String(s || '').replace(/\*/g, (ch, offset, str) => (isGlobStarAt(str, offset) ? '*' : ' '));
 }
 
+function isWindowsDriveColon(line, i) {
+  if (!line || line[i] !== ':') return false;
+  const prev = i > 0 ? line[i - 1] : '';
+  const prev2 = i > 1 ? line[i - 2] : '';
+  const next = line[i + 1] || '';
+  return /[A-Za-z]/.test(prev) && !/[A-Za-z0-9_]/.test(prev2) && (next === '/' || next === '\\');
+}
+
 function replaceNegationColons(s) {
   return String(s || '').replace(/[:：]+/g, (m, offset, whole) => {
     if (m !== ':') return ' ';
-    const prev = offset > 0 ? whole[offset - 1] : '';
-    const prev2 = offset > 1 ? whole[offset - 2] : '';
-    const next = whole[offset + 1] || '';
-    if (/[A-Za-z]/.test(prev) && !/[A-Za-z0-9_]/.test(prev2) && (next === '/' || next === '\\')) {
-      return ':';
-    }
+    if (isWindowsDriveColon(whole, offset)) return ':';
     return ' ';
   });
 }
@@ -657,7 +713,8 @@ function hasUnnegatedMatch(src, re, negSrc) {
 
 function starToSpaceView(s) {
   // 1:1 so match.index on the write-command view indexes the glob-preserving string.
-  return String(s || '').replace(/\*/g, ' ');
+  // Keep path/filename glob stars so docs/git*push.md is not rewritten as git push.
+  return String(s || '').replace(/\*/g, (ch, offset, str) => (isGlobStarAt(str, offset) ? '*' : ' '));
 }
 
 function stripMarkdownMarkers(src) {
@@ -734,7 +791,7 @@ function localConstraintClause(line, index) {
   let start = 0;
   for (let i = index - 1; i >= 0; i -= 1) {
     const ch = line[i];
-    if (isClauseEndPunct(line, i) || ch === ':') {
+    if (isClauseEndPunct(line, i) || (ch === ':' && !isWindowsDriveColon(line, i))) {
       start = i + 1;
       break;
     }
@@ -756,16 +813,21 @@ function localConstraintClause(line, index) {
 function stripFakeProhibitions(clause) {
   // Whitespace, or punctuation / dashes / markdown / brackets / quotes between tokens.
   // Word-boundary checks still treat `never-ending` as one token.
-  const sep = '(?:\\s*[,;:\\p{Pd}\\u2212*_`~()[\\]{}"\'«»]\\s*|\\s+)+';
-  const fakeNeg = `(?:do${sep}not|cannot|can${sep}not|must${sep}not|will${sep}not|should${sep}not|never)`;
+  FAKE_FORGET_RE.lastIndex = 0;
+  FAKE_WORRY_RE.lastIndex = 0;
+  FAKE_FAIL_RE.lastIndex = 0;
+  FAKE_HESITATE_RE.lastIndex = 0;
+  FAKE_NEVER_MIND_RE.lastIndex = 0;
+  FAKE_RU_RE.lastIndex = 0;
+  READ_ONLY_RE.lastIndex = 0;
   return expandNegationContractions(clause)
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}forget(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}worry(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}fail(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])${fakeNeg}${sep}hesitate(?:${sep}to)?(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])never${sep}mind(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}_\\p{Pd}\\u2212])(?:никогда${sep})?не${sep}(?:забудь(?:те)?|забывай(?:те)?|стесняй(?:ся|тесь))(?![\\p{L}\\p{N}_\\p{Pd}\\u2212])`, 'giu'), ' ')
-    .replace(/(?<![\p{L}\p{N}_\p{Pd}\u2212])read-only(?![\p{L}\p{N}_\p{Pd}\u2212])/giu, ' ');
+    .replace(FAKE_FORGET_RE, ' ')
+    .replace(FAKE_WORRY_RE, ' ')
+    .replace(FAKE_FAIL_RE, ' ')
+    .replace(FAKE_HESITATE_RE, ' ')
+    .replace(FAKE_NEVER_MIND_RE, ' ')
+    .replace(FAKE_RU_RE, ' ')
+    .replace(READ_ONLY_RE, ' ');
 }
 
 function clauseHasNegationToken(clause) {
@@ -816,6 +878,16 @@ function findRussianPrOpens(line) {
   return out;
 }
 
+function hasAffirmedRunVerb(clause) {
+  RUN_VERB_RE.lastIndex = 0;
+  let m;
+  while ((m = RUN_VERB_RE.exec(clause))) {
+    if (RUN_NOUN_BEFORE_RE.test(clause.slice(0, m.index))) continue;
+    return true;
+  }
+  return false;
+}
+
 function findConstraintInversions(src) {
   const fails = [];
   const lines = String(src || '').split('\n');
@@ -834,7 +906,7 @@ function findConstraintInversions(src) {
     while ((m = instRe.exec(line))) {
       const clause = localConstraintClause(line, m.index);
       if (clauseProhibitsYarnOrInstall(clause)) continue;
-      if (PERMIT_RE.test(clause) || /(?<![\p{L}\p{N}_\p{Pd}\u2212])run(?![\p{L}\p{N}_\p{Pd}\u2212])/iu.test(clause) || hasAffirmedRussianPermit(clause)
+      if (PERMIT_RE.test(clause) || hasAffirmedRunVerb(clause) || hasAffirmedRussianPermit(clause)
         || /запуст/i.test(clause)) {
         fails.push('permitting inversion near install-local.js');
         break;
@@ -1004,6 +1076,7 @@ function parsePromptGenArgs(argv) {
   const args = {
     role: null,
     repo: process.cwd(),
+    repoSet: false,
     branch: null,
     base: null,
     head: 'HEAD',
@@ -1014,9 +1087,11 @@ function parsePromptGenArgs(argv) {
     newFiles: [],
     goal: null,
     findingsFile: null,
+    findingsFileSet: false,
     ledger: null,
     ledgerSet: false,
     out: null,
+    outSet: false,
     check: null,
     json: false,
     help: false,
@@ -1056,7 +1131,10 @@ function parsePromptGenArgs(argv) {
       }
     }
     if (flag === '--role') args.role = value;
-    else if (flag === '--repo') args.repo = value;
+    else if (flag === '--repo') {
+      args.repo = value;
+      args.repoSet = true;
+    }
     else if (flag === '--branch') args.branch = value;
     else if (flag === '--base') args.base = value;
     else if (flag === '--head') args.head = value;
@@ -1070,11 +1148,17 @@ function parsePromptGenArgs(argv) {
     } else if (flag === '--new-files') {
       args.newFiles.push(...splitList(value));
     } else if (flag === '--goal') args.goal = value;
-    else if (flag === '--findings-file') args.findingsFile = value;
+    else if (flag === '--findings-file') {
+      args.findingsFile = value;
+      args.findingsFileSet = true;
+    }
     else if (flag === '--ledger') {
       args.ledger = value;
       args.ledgerSet = true;
-    } else if (flag === '--out') args.out = value;
+    } else if (flag === '--out') {
+      args.out = value;
+      args.outSet = true;
+    }
     else if (flag === '--check') args.check = value;
   }
   if (args.help) return args;
@@ -1093,6 +1177,18 @@ function parsePromptGenArgs(argv) {
   if (args.check === '') throw new CliError('missing value for --check');
   if (args.phaseSet && !String(args.phase || '').trim()) {
     throw new CliError(`invalid --phase: ${args.phase}`);
+  }
+  if (args.repoSet && !String(args.repo || '').trim()) {
+    throw new CliError('missing value for --repo');
+  }
+  if (args.outSet && !String(args.out || '').trim()) {
+    throw new CliError('missing value for --out');
+  }
+  if (args.findingsFileSet && !String(args.findingsFile || '').trim()) {
+    throw new CliError('missing value for --findings-file');
+  }
+  if (args.ledgerSet && !String(args.ledger || '').trim()) {
+    throw new CliError('missing value for --ledger');
   }
   return args;
 }
