@@ -1683,6 +1683,67 @@ function runTests() {
     });
   });
 
+  check('H8V3-F1 bracketed and markdown-link spaced @ paths stop before ]', () => {
+    assert.deepStrictEqual(extractAtPaths('[@missing file.js]', REPO_ROOT), ['missing file.js']);
+    assert.deepStrictEqual(
+      extractAtPaths('[@missing file.js](https://example.com)', REPO_ROOT),
+      ['missing file.js']
+    );
+    assert.deepStrictEqual(extractAtPaths('[see @missing file.js]', REPO_ROOT), ['missing file.js']);
+    assert.deepStrictEqual(extractAtPaths('[@docs/my file.js]', REPO_ROOT), ['docs/my file.js']);
+    assert.deepStrictEqual(extractAtPaths('See @file with spaces.js]', REPO_ROOT), ['file with spaces.js']);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      const missing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\n[@missing file.js]\n`,
+      });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes('missing file.js'), missing.stdout);
+      assert.ok(missing.stdout.includes('PROMPT-CHECK: FAIL'), missing.stdout);
+    });
+  });
+
+  check('H8V3-F2 dotted English abbreviations are not spaced @ filenames', () => {
+    const lines = [
+      'See @types/node e.g. in package.json',
+      'See @scope/pkg i.e. the helper',
+      'See @types/node U.S. docs',
+      'See @my e.g.',
+      'See @the i.e. case',
+      'Inspect @our U.S. office',
+    ];
+    for (const line of lines) {
+      assert.deepStrictEqual(extractAtPaths(line, REPO_ROOT), [], line);
+    }
+    assert.deepStrictEqual(extractAtPaths('See @my file.tar.gz', REPO_ROOT), ['my file.tar.gz']);
+    assert.deepStrictEqual(extractAtPaths('See @my file.d.ts', REPO_ROOT), ['my file.d.ts']);
+    assert.deepStrictEqual(extractAtPaths('See @my file.js.bak', REPO_ROOT), ['my file.js.bak']);
+    assert.deepStrictEqual(extractAtPaths('See @types/node extra.js', REPO_ROOT), ['types/node extra.js']);
+    assert.deepStrictEqual(extractAtPaths('See @scope/pkg file.ts', REPO_ROOT), ['scope/pkg file.ts']);
+    assert.deepStrictEqual(extractAtPaths('See @types/node extra.js.bak', REPO_ROOT), ['types/node extra.js.bak']);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of lines) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('PROMPT-CHECK: PASS'), `${line}: ${r.stdout}`);
+      }
+    });
+  });
+
   check('H8V2-F3 adversarial @ path and star scans stay linear', () => {
     const cases = [
       ['at-words', `@${'a '.repeat(10000)}`],

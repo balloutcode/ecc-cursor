@@ -35,7 +35,7 @@ const KNOWN_REPO_DIRS = new Set([
   'agents', 'commands', 'hooks',
 ]);
 const KNOWN_FILE_EXT_RE = /\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml)$/i;
-const SPACED_PATH_STOP_RE = /[\n@;,()`"']/;
+const SPACED_PATH_STOP_RE = /[\n@;,()`"'\]]/;
 const AT_PREFIX_RE = /[\s"'`\[(\-]/;
 const AT_UNQUOTED_STOP_RE = /[\s)`'"\],;]/;
 const PERMIT_RE = /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:may|feel\s+free|freely|you\s+can|allowed\s+to|go\s+ahead|please\s+(?:edit|modify|update|change|touch|commit|run|execute|launch|open|create))(?![\p{L}\p{N}_\p{Pd}\u2212])/iu;
@@ -462,7 +462,9 @@ function hasSafeFilenameExtension(name) {
       segStart = i + 1;
     }
   }
-  return dots > 0;
+  if (dots === 0) return false;
+  const lastDot = base.lastIndexOf('.');
+  return lastDot !== -1 && (base.length - lastDot - 1) >= 2;
 }
 
 function isSpacedPathSpace(ch) {
