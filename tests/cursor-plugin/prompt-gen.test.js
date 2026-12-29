@@ -1396,6 +1396,99 @@ function runTests() {
     }
   });
 
+  check('H8G2-1 isNegatedBefore stays linear on ./a padding', () => {
+    const reviewLead = ['Role: review', 'This run is read-only.', 'Do not edit yarn.lock.', 'Do not run install-local.js.'];
+    const pad = [...reviewLead, `Do not${' ./a'.repeat(25)} / git push`, ''].join('\n');
+    const t0 = Date.now();
+    const lint = lintPrompt(pad, { repoRoot: REPO_ROOT });
+    const ms = Date.now() - t0;
+    assert.ok(ms < 50, `./a-pad took ${ms}ms`);
+    const role = lint.checks.find(c => c.id === 'role-consistency');
+    assert.strictEqual(role.ok, false, JSON.stringify(role));
+  });
+
+  check('H8G2-2 bare scoped npm packages with following prose pass; sentence-ending spaced missing paths fail', () => {
+    for (const line of [
+      'Use @types/node in package.json',
+      'See @scope/pkg in README.md',
+      '- @scope/pkg for docs/cursor-plugin/AGENT-RULES.md',
+      'Do not touch @types/node in `package.json`',
+    ]) {
+      assert.deepStrictEqual(extractAtPaths(line, REPO_ROOT), [], line);
+    }
+    assert.deepStrictEqual(extractAtPaths('See @missing file.js.', REPO_ROOT), ['missing file.js']);
+    assert.deepStrictEqual(extractAtPaths('See @missing file.js', REPO_ROOT), ['missing file.js']);
+
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of [
+        'Use @types/node in package.json',
+        'See @scope/pkg in README.md',
+        '- @scope/pkg for docs/cursor-plugin/AGENT-RULES.md',
+        'Do not touch @types/node in `package.json`',
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/at-paths-exist\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+      const missing = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nSee @missing file.js.\n`,
+      });
+      assert.strictEqual(missing.status, 1, missing.stdout);
+      assert.ok(/at-paths-exist\s+FAIL/.test(missing.stdout), missing.stdout);
+      assert.ok(missing.stdout.includes('missing file.js'), missing.stdout);
+    });
+  });
+
+  check('H8G2-3 parenthesized SHA values unwrap; short parenthesized SHA fails', () => {
+    withTemp(dir => {
+      const repo = makeRepo(dir);
+      const good = runCli([
+        '--role', 'review', '--repo', dir, '--branch', 'work',
+        '--base', repo.head, '--phase', 'harness',
+      ], { cwd: dir }).stdout;
+      for (const line of [
+        `HEAD=(${repo.head})`,
+        `HEAD: (${repo.head})`,
+        `base: (${repo.head})`,
+        `HEAD=(\`${repo.head}\`)`,
+        `HEAD=("${repo.head}")`,
+      ]) {
+        const r = runCli(['--check', '-', '--repo', dir], { cwd: dir, input: `${good}\n${line}\n` });
+        assert.strictEqual(r.status, 0, `${line}: ${r.stdout}`);
+        assert.ok(/sha-format\s+PASS/.test(r.stdout), `${line}: ${r.stdout}`);
+      }
+      const short = runCli(['--check', '-', '--repo', dir], {
+        cwd: dir,
+        input: `${good}\nHEAD=(short)\n`,
+      });
+      assert.strictEqual(short.status, 1, short.stdout);
+      assert.ok(/sha-format\s+FAIL/.test(short.stdout), short.stdout);
+    });
+  });
+
+  check('H8G2-4 CLI rejects empty or whitespace-only --branch --base --head', () => {
+    const cases = [
+      ['--role', 'review', '--branch', '   ', '--base', BASE],
+      ['--role', 'review', '--branch', '', '--base', BASE],
+      ['--role', 'review', '--base', ''],
+      ['--role', 'review', '--base', '   '],
+      ['--role', 'review', '--head', ''],
+      ['--role', 'review', '--head', '   '],
+      ['--role', 'review', '--base=', '--head', BASE],
+    ];
+    for (const args of cases) {
+      const r = runCli(args);
+      assert.strictEqual(r.status, 2, `${args.join(' ')} => ${r.status} ${r.stderr} ${r.stdout}`);
+      assert.ok(!String(r.stderr).includes('    at '), r.stderr);
+    }
+  });
+
   check('H8G-8 CLI rejects empty path flags and nonexistent --repo on --check', () => {
     const cases = [
       ['--role', 'review', '--out', ''],

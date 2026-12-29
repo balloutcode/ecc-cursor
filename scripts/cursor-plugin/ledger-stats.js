@@ -88,6 +88,9 @@ function parseArgs(argv) {
     fail(`invalid --top: ${args.top} (expected integer >= 1)`);
   }
   args.top = Number(args.top);
+  if (!Number.isSafeInteger(args.top) || args.top < 1) {
+    fail(`invalid --top: ${args.top} (expected integer >= 1)`);
+  }
   if (args.ledgerSet && !String(args.ledger || '').trim()) {
     fail('missing value for --ledger');
   }

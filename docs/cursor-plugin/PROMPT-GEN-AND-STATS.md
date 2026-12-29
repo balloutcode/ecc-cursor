@@ -34,7 +34,7 @@ node scripts/cursor-plugin/prompt-gen.js --role review --phase harness | node sc
 
 `extractAtPaths` treats `@` as a repo ref when it follows start-of-line, whitespace, `"`, `'`, `[`, `(`, `` ` ``, or `-`. Quoted and backticked spans are read through the closing delimiter. A markdown bullet `- @...` keeps the rest of the line only when that remainder has no further `@` and exists on disk; otherwise the unquoted token is read. An unquoted token that already ends in a known file extension or exists on disk is kept as-is; a spaced name is kept only when it ends in a known file extension (`.js`, `.md`, `.json`, `.txt`, and the same family) and does not cross `;`, `,`, `(`, or `)`. Emails (`user@example.com`) and URL userinfo (`https://user@host/path`) are ignored.
 
-A bare scoped npm package (`@scope/pkg`, `@types/node`: exactly one `/`, no file extension, not `../` / `./` / `.cursor/`, not a known repo directory such as `scripts/`, `docs/`, `tests/`, `cursor-plugin/`, `rules/`, `skills/`, `agents/`, `commands/`, `hooks/`, and not present on disk) is **not** a repo path. `@missing/file.js` (has an extension), `@scripts/nonexistent` (known repo directory), `@../outside`, and `@scripts/cursor-plugin/*.js` (glob) **are** repo paths and fail `at-paths-exist`.
+A bare scoped npm package (`@scope/pkg`, `@types/node`: exactly one `/`, no file extension, not `../` / `./` / `.cursor/`, not a known repo directory such as `scripts/`, `docs/`, `tests/`, `cursor-plugin/`, `rules/`, `skills/`, `agents/`, `commands/`, `hooks/`, and not present on disk) is **not** a repo path, including when later prose names a file (`Use @types/node in package.json`). `@missing/file.js` (has an extension), `@scripts/nonexistent` (known repo directory), `@../outside`, `@scripts/cursor-plugin/*.js` (glob), and a sentence-ending spaced missing path such as `@missing file.js.` **are** repo paths and fail `at-paths-exist`.
 
 Generated prompts include 40-char `HEAD=` / `base=` SHAs, the start command `git fetch origin && git checkout -B <branch> <head>`, existing `@` refs (including `@docs/cursor-plugin/AGENT-RULES.md` and `@.cursor/environment.json` when those files exist), ledger counters, hard constraints, and `node scripts/cursor-plugin/verify.js --phase <phase>`.
 
@@ -56,7 +56,7 @@ Lints a file or stdin (`-`). Prints a table and `PROMPT-CHECK: PASS` or `PROMPT-
 | --- | --- |
 | 0 | Prompt written, or `PROMPT-CHECK: PASS` |
 | 1 | `PROMPT-CHECK: FAIL` |
-| 2 | Usage error, unresolved ref, bad `--phase`, missing findings/ledger/out target, empty `--out` / `--findings-file` / `--ledger` / `--repo`, or `--check --repo` that is missing or not a directory |
+| 2 | Usage error, unresolved ref, bad `--phase`, missing findings/ledger/out target, empty `--out` / `--findings-file` / `--ledger` / `--repo` / `--branch` / `--base` / `--head`, or `--check --repo` that is missing or not a directory |
 
 Round-trip: generate → `--check` → hand the prompt to a cloud agent.
 
@@ -75,7 +75,7 @@ node scripts/cursor-plugin/ledger-stats.js --format json --phase harness --top 5
 | `--repo <path>` | Repo root (default: cwd) |
 | `--phase <name>` | Filter; unknown phase → empty zero report. Explicit `--phase ''` is invalid (exit 2) |
 | `--format md\|json` | Default `md` |
-| `--top <N>` | Hotspot limit, positive integer matching `^[1-9]\d*$` (default 10); `1.5`, `1.0`, `1e1`, `01` are invalid |
+| `--top <N>` | Hotspot limit, positive safe integer matching `^[1-9]\d*$` (default 10); `1.5`, `1.0`, `1e1`, `01`, and values above `Number.MAX_SAFE_INTEGER` are invalid |
 | `--fail-on-open` | Exit 1 if any selected entry has `status !== closed` |
 
 `computeLedgerStats` reports totals (`entries`, `closed`, `open`, `reviews`, `clean`, `notClean`, `cleanRate`, findings-per-review average/max/list), per-phase and per-class breakdowns, recurring classes/areas, and a short convergence tail.

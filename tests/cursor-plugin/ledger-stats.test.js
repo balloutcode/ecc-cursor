@@ -264,6 +264,13 @@ function runTests() {
     assert.strictEqual(Object.hasOwn(stats.byClass, 'constructor'), true);
   });
 
+  check('CLI --top overflow above safe integer exits 2', () => {
+    const huge = `1${'0'.repeat(400)}`;
+    const r = runCli(['--top', huge]);
+    assert.strictEqual(r.status, 2, `--top overflow => ${r.status} ${r.stderr} ${r.stdout}`);
+    assert.ok(!String(r.stderr).includes('    at '), r.stderr);
+  });
+
   check('H8G-8 CLI rejects empty --ledger and --repo', () => {
     for (const args of [
       ['--ledger', ''],

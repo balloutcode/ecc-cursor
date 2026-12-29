@@ -415,13 +415,14 @@ function readUnquotedToken(rest) {
 function readUnquotedAtPath(src, start, repoRoot) {
   const rest = src.slice(start);
   const token = readUnquotedToken(rest);
+  if (isBareScopedNpmPackage(token, repoRoot)) return token;
   if (KNOWN_FILE_EXT_RE.test(token) || (repoRoot && existingInside(repoRoot, token))) {
     return token;
   }
   const nl = rest.search(/\n/);
   const line = nl === -1 ? rest : rest.slice(0, nl);
   const spaced = line.match(
-    /^([^\n@;,()]*?\s[^\n@;,()]*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s)`'"\],;:!?])/i
+    /^([^\n@;,()`"']*?\s[^\n@;,()`"']*?\.(?:js|mjs|cjs|md|mdc|json|txt|yml|yaml))(?=$|[\s.)`'"\],;:!?])/i
   );
   if (spaced) return spaced[1].replace(/[.,;:!?]+$/g, '').trim();
   return token;
@@ -465,6 +466,12 @@ function extractShaMentions(text) {
     while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i += 1;
     if (i >= src.length || src[i] === '\n') continue;
     let quote = '';
+    let closer = '';
+    if (src[i] === '(') {
+      closer = ')';
+      i += 1;
+      while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i += 1;
+    }
     if (src[i] === '`' || src[i] === '"' || src[i] === "'") {
       quote = src[i];
       i += 1;
@@ -472,6 +479,11 @@ function extractShaMentions(text) {
     let j = i;
     if (quote) {
       const close = src.indexOf(quote, i);
+      const nl = src.indexOf('\n', i);
+      j = close === -1 ? src.length : close;
+      if (nl !== -1 && nl < j) j = nl;
+    } else if (closer) {
+      const close = src.indexOf(closer, i);
       const nl = src.indexOf('\n', i);
       j = close === -1 ? src.length : close;
       if (nl !== -1 && nl < j) j = nl;
@@ -694,11 +706,20 @@ function isNegatedBefore(src, index) {
   const pathCharOrStar = String.raw`[\p{L}\p{N}_'@*]`;
   const pathMid = String.raw`[\p{L}\p{N}_'@./\\*-]`;
   const pathEnd = String.raw`(?:${pathChar}|\*)`;
-  const token = String.raw`(?:\.\.?[\\/](?:${pathMid}*${pathCharOrStar})?|\.\*+|\*+(?:[\\/.]${pathMid}*|${pathChar}(?:${pathMid}*${pathEnd})?)|[A-Za-z]:[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|(?:\.\.?[\\/])?\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?)`;
-  return new RegExp(
-    String.raw`(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])(?:\s+${token})*\s*$`,
-    'iu'
-  ).test(before);
+  // Branch 1 allows a trailing slash; branch 6 drops the overlapping ./ ../
+  // prefix so each whitespace-separated token matches independently.
+  const token = String.raw`(?:\.\.?[\\/](?:${pathMid}*${pathCharOrStar})?[\\/]?|\.\*+|\*+(?:[\\/.]${pathMid}*|${pathChar}(?:${pathMid}*${pathEnd})?)|[A-Za-z]:[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|[\\/]\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?|\.?${pathChar}(?:${pathMid}*${pathEnd})?[\\/]?)`;
+  const tokenRe = new RegExp(`^${token}$`, 'iu');
+  const negRe = /(?<![\p{L}\p{N}_\p{Pd}\u2212])(?:do\s+not|don't|dont|never|without|must\s+not|will\s+not|should\s+not|cannot|can't|нельзя|не|без|no)(?![\p{L}\p{N}_\p{Pd}\u2212])/giu;
+  let last = null;
+  let m;
+  while ((m = negRe.exec(before))) last = m;
+  if (!last) return false;
+  const tokens = before.slice(last.index + last[0].length).split(/\s+/).filter(Boolean);
+  for (const tok of tokens) {
+    if (!tokenRe.test(tok)) return false;
+  }
+  return true;
 }
 
 function hasUnnegatedMatch(src, re, negSrc) {
@@ -709,12 +730,6 @@ function hasUnnegatedMatch(src, re, negSrc) {
     if (!isNegatedBefore(negationSrc, m.index)) return true;
   }
   return false;
-}
-
-function starToSpaceView(s) {
-  // 1:1 so match.index on the write-command view indexes the glob-preserving string.
-  // Keep path/filename glob stars so docs/git*push.md is not rewritten as git push.
-  return String(s || '').replace(/\*/g, (ch, offset, str) => (isGlobStarAt(str, offset) ? '*' : ' '));
 }
 
 function stripMarkdownMarkers(src) {
@@ -740,11 +755,10 @@ function hasUnnegatedGitWrite(src, negSrc) {
 
 function hasUnnegatedCommitPush(src) {
   const cleaned = stripMarkdownMarkers(src);
-  const writeView = starToSpaceView(cleaned);
-  return hasUnnegatedMatch(writeView, /\bcommit\s+and\s+push\b/gi, cleaned)
-    || hasUnnegatedMatch(writeView, /\bcommit\s*\+\s*push\b/gi, cleaned)
-    || hasUnnegatedMatch(writeView, /(?<![\p{L}\p{N}_])закоммить\s+и\s+запушь(?![\p{L}\p{N}_])/giu, cleaned)
-    || hasUnnegatedGitWrite(writeView, cleaned);
+  return hasUnnegatedMatch(cleaned, /\bcommit\s+and\s+push\b/gi, cleaned)
+    || hasUnnegatedMatch(cleaned, /\bcommit\s*\+\s*push\b/gi, cleaned)
+    || hasUnnegatedMatch(cleaned, /(?<![\p{L}\p{N}_])закоммить\s+и\s+запушь(?![\p{L}\p{N}_])/giu, cleaned)
+    || hasUnnegatedGitWrite(cleaned, cleaned);
 }
 
 function isNewConstraintClause(afterComma) {
@@ -1078,8 +1092,11 @@ function parsePromptGenArgs(argv) {
     repo: process.cwd(),
     repoSet: false,
     branch: null,
+    branchSet: false,
     base: null,
+    baseSet: false,
     head: 'HEAD',
+    headSet: false,
     phase: null,
     phaseSet: false,
     files: [],
@@ -1135,9 +1152,18 @@ function parsePromptGenArgs(argv) {
       args.repo = value;
       args.repoSet = true;
     }
-    else if (flag === '--branch') args.branch = value;
-    else if (flag === '--base') args.base = value;
-    else if (flag === '--head') args.head = value;
+    else if (flag === '--branch') {
+      args.branch = value;
+      args.branchSet = true;
+    }
+    else if (flag === '--base') {
+      args.base = value;
+      args.baseSet = true;
+    }
+    else if (flag === '--head') {
+      args.head = value;
+      args.headSet = true;
+    }
     else if (flag === '--phase') {
       args.phase = value;
       args.phaseSet = true;
@@ -1190,6 +1216,15 @@ function parsePromptGenArgs(argv) {
   if (args.ledgerSet && !String(args.ledger || '').trim()) {
     throw new CliError('missing value for --ledger');
   }
+  if (args.branchSet && !String(args.branch || '').trim()) {
+    throw new CliError('missing value for --branch');
+  }
+  if (args.baseSet && !String(args.base || '').trim()) {
+    throw new CliError('missing value for --base');
+  }
+  if (args.headSet && !String(args.head || '').trim()) {
+    throw new CliError('missing value for --head');
+  }
   return args;
 }
 
@@ -1202,17 +1237,27 @@ function resolveGenerateContext(args) {
   if (!fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {
     throw new CliError(`repo not found: ${repoRoot}`);
   }
-  let branch = args.branch;
+  let branch = args.branch == null ? '' : String(args.branch).trim();
+  if (args.branch != null && !branch) {
+    throw new CliError('missing value for --branch');
+  }
   if (!branch) {
     branch = currentBranch(repoRoot);
     if (!branch) throw new CliError('detached HEAD: pass --branch');
   }
-  const baseRef = args.base || defaultBaseRef(repoRoot);
+  if (args.base != null && !String(args.base).trim()) {
+    throw new CliError('missing value for --base');
+  }
+  const baseRef = (args.base == null ? '' : String(args.base).trim()) || defaultBaseRef(repoRoot);
   if (!baseRef) throw new CliError('cannot resolve default base (origin/main or main)');
   const baseSha = resolveCommit(repoRoot, baseRef);
   if (!baseSha) throw new CliError(`cannot resolve --base ${baseRef} to a commit`);
-  const headSha = resolveCommit(repoRoot, args.head || 'HEAD');
-  if (!headSha) throw new CliError(`cannot resolve --head ${args.head || 'HEAD'} to a commit`);
+  if (args.headSet && !String(args.head || '').trim()) {
+    throw new CliError('missing value for --head');
+  }
+  const headRef = args.headSet ? String(args.head).trim() : (args.head || 'HEAD');
+  const headSha = resolveCommit(repoRoot, headRef);
+  if (!headSha) throw new CliError(`cannot resolve --head ${headRef} to a commit`);
   if (args.phaseSet && !String(args.phase || '').trim()) {
     throw new CliError(`invalid --phase: ${args.phase}`);
   }
