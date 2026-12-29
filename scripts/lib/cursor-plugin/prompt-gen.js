@@ -4,8 +4,9 @@
  * Deterministic cloud-agent prompt generator and linter for the cursor-plugin harness.
  *
  * formatRef(repoRoot, p): if p exists inside repoRoot and is not a glob, return `@p`
- * (or a delimited `@` form when p contains spaces, quotes, or backticks); otherwise
- * return the plain path. `--new-files` always emit a plain path.
+ * (or a delimited `@` form when p contains spaces, quotes, or backticks, or when an
+ * unquoted `@p` would not round-trip through extractAtPaths, such as extensionless
+ * root files); otherwise return the plain path. `--new-files` always emit a plain path.
  * `--check` fails any `@<missing>` or `@<glob>`.
  */
 
@@ -30,6 +31,24 @@ const CONVENTION_FILES = [
 const KNOWN_ROOT_FILES = new Set([
   'package.json', 'yarn.lock', 'AGENTS.md', 'CLAUDE.md', 'README.md',
 ]);
+const KNOWN_EXTENSIONLESS_ROOT_FILES = new Set([
+  'LICENSE', 'Makefile', 'Dockerfile', 'Jenkinsfile', 'Procfile',
+  'Vagrantfile', 'Gemfile', 'Rakefile', 'Brewfile', 'CODEOWNERS',
+  'AUTHORS', 'NOTICE', 'CHANGELOG', 'README', 'CONTRIBUTING',
+]);
+const MAILBOX_TLDS = new Set([
+  'com', 'org', 'net', 'edu', 'gov', 'mil', 'int', 'io', 'dev', 'app', 'ai',
+  'co', 'uk', 'de', 'ru', 'fr', 'jp', 'ca', 'au', 'info', 'biz', 'me', 'xyz',
+  'tech', 'cloud', 'pro', 'tv', 'cc', 'gg', 'agency', 'email', 'local',
+  'localhost', 'invalid', 'example', 'test',
+]);
+const FILENAME_TLDS = new Set([
+  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'md', 'mdc', 'bak', 'json',
+  'yml', 'yaml', 'toml', 'txt', 'css', 'html', 'sh', 'go', 'rs', 'png', 'svg',
+  'gz', 'zip',
+]);
+const EMAIL_LOCAL_RE = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+const EMAIL_DOMAIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const KNOWN_REPO_DIRS = new Set([
   'scripts', 'docs', 'tests', 'cursor-plugin', 'rules', 'skills',
   'agents', 'commands', 'hooks',
@@ -121,9 +140,10 @@ function longestBacktickRun(s) {
   return max;
 }
 
-function formatAtToken(rel) {
+function formatAtToken(rel, repoRoot) {
   const s = String(rel || '');
-  if (!needsDelimitedAtRef(s)) return `@${s}`;
+  const unquotedOk = looksLikeRepoPath(s, repoRoot);
+  if (!needsDelimitedAtRef(s) && unquotedOk) return `@${s}`;
   if (!s.includes('`')) return `\`@${s}\``;
   const fence = '`'.repeat(Math.max(2, longestBacktickRun(s) + 1));
   return `${fence}@${s}${fence}`;
@@ -140,15 +160,15 @@ function isFormattedAtRef(formatted) {
 
 /**
  * If the path exists inside repoRoot and is not a glob mask, return `@path`
- * (delimited when the path has spaces, quotes, or backticks so extractAtPaths
- * can round-trip). Otherwise return the plain path (generation never emits `@`
- * for missing/glob).
+ * (delimited when the path has spaces, quotes, or backticks, or when an
+ * unquoted token would not round-trip, so extractAtPaths can recover it).
+ * Otherwise return the plain path (generation never emits `@` for missing/glob).
  */
 function formatRef(repoRoot, p) {
   const rel = toPosix(p).replace(/^\.\//, '');
   if (!rel) return '';
   if (isGlob(rel)) return rel;
-  if (existingInside(repoRoot, rel)) return formatAtToken(rel);
+  if (existingInside(repoRoot, rel)) return formatAtToken(rel, repoRoot);
   return rel;
 }
 
@@ -414,25 +434,33 @@ function looksLikeRepoPath(p, repoRoot) {
   if (s.includes('/')) return true;
   const classified = s.replace(/[ \t]+$/g, '');
   if (KNOWN_ROOT_FILES.has(s) || KNOWN_ROOT_FILES.has(classified)) return true;
+  if (KNOWN_EXTENSIONLESS_ROOT_FILES.has(s) || KNOWN_EXTENSIONLESS_ROOT_FILES.has(classified)) {
+    return true;
+  }
   return /\.[A-Za-z0-9]+$/.test(classified);
 }
 
 function isBareEmailAddress(p) {
   const s = String(p || '');
   if (!s || s.includes('/') || s.includes('\\')) return false;
-  // Dotfiles such as `.hidden@file.ts` are repo paths. Valid email local-parts
-  // cannot start with `.`.
-  if (s[0] === '.') return false;
-  if (KNOWN_FILE_EXT_RE.test(s)) return false;
-  if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s)) {
+  const at = s.indexOf('@');
+  if (at <= 0 || at !== s.lastIndexOf('@')) return false;
+  const local = s.slice(0, at);
+  const domain = s.slice(at + 1);
+  // RFC-style local-part: no leading/trailing `.`, no `..`, no path separators.
+  if (!local || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
     return false;
   }
-  // `@foo@bar.ts`, `@missing@file.py`, `@missing@file.md.bak` are repo paths.
-  // Mailbox TLDs such as .com / .org stay emails (`user@example.com`).
-  if (hasSafeFilenameExtension(s) && !/\.(?:com|org|net|edu|gov|mil|int)$/i.test(s)) {
+  if (!domain || domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) {
     return false;
   }
-  return true;
+  if (!EMAIL_LOCAL_RE.test(local) || !EMAIL_DOMAIN_RE.test(domain)) return false;
+  const lastDot = domain.lastIndexOf('.');
+  if (lastDot === -1) return false;
+  const tld = domain.slice(lastDot + 1).toLowerCase();
+  // File extensions such as `.ts` / `.py` / `.bak` are repo paths, not mailboxes.
+  if (FILENAME_TLDS.has(tld)) return false;
+  return MAILBOX_TLDS.has(tld);
 }
 
 function isAtPrefix(src, index) {
@@ -651,11 +679,14 @@ function extractAtPaths(text, repoRoot) {
     }
     if (!p) continue;
     const exists = Boolean(repoRoot && existingInside(repoRoot, p));
-    if (!exists && isBareEmailAddress(p)) {
-      const delimitedFilename = delimited
-        && (hasSafeFilenameExtension(p) || looksLikeRepoPath(p, repoRoot));
-      if (!delimitedFilename) continue;
+    if (delimited) {
+      // Delimited `@` refs always round-trip, including extensionless root files.
+      // Bare scoped npm packages stay ignored unless they exist on disk.
+      if (!exists && isBareScopedNpmPackage(p, repoRoot) && !isGlob(p)) continue;
+      out.push(p);
+      continue;
     }
+    if (!exists && isBareEmailAddress(p)) continue;
     if (!looksLikeRepoPath(p, repoRoot) && !isGlob(p)) continue;
     out.push(p);
   }
