@@ -1325,8 +1325,15 @@ function runTests() {
     assert.strictEqual(S.ensureQuotedSkillScalars('description: |'), 'description: |');
     assert.strictEqual(S.ensureQuotedSkillScalars('description: >'), 'description: >');
     assert.strictEqual(S.ensureQuotedSkillScalars('description:  |'), 'description:  |');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: | # h'), 'description: | # h');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: >- # h'), 'description: >- # h');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: \u00a0| # h'), 'description: \u00a0| # h');
     assert.strictEqual(S.ensureQuotedSkillScalars('description: a: b | c'), 'description: "a: b | c"');
     assert.strictEqual(S.ensureQuotedSkillScalars('description: a: b > c'), 'description: "a: b > c"');
+    assert.strictEqual(
+      S.ensureQuotedSkillScalars('description: wait: here\ncontinued line'),
+      'description: "wait: here"\ncontinued line',
+    );
     assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint: "  "'), '');
     assert.strictEqual(S.unquoteSkillYamlScalar(12), '12');
     assert.strictEqual(S.unquoteSkillYamlScalar(true), 'true');
@@ -1384,7 +1391,19 @@ function runTests() {
     try {
       fs.symlinkSync('missing-z', path.join(linkTmp, 'z-link'));
       fs.symlinkSync('missing-a', path.join(linkTmp, 'a-link'));
-      assert.deepStrictEqual(findBundleSymlinks(linkTmp), ['a-link', 'z-link']);
+      const origReaddir = fs.readdirSync;
+      fs.readdirSync = function unsortedReaddir(dir, ...rest) {
+        const names = origReaddir.call(fs, dir, ...rest);
+        if (Array.isArray(names) && names.includes('z-link') && names.includes('a-link')) {
+          return ['z-link', 'a-link'].concat(names.filter(name => name !== 'z-link' && name !== 'a-link'));
+        }
+        return names;
+      };
+      try {
+        assert.deepStrictEqual(findBundleSymlinks(linkTmp), ['a-link', 'z-link']);
+      } finally {
+        fs.readdirSync = origReaddir;
+      }
       const hits = [];
       assert.deepStrictEqual(validateSymlinks(linkTmp, msg => hits.push(msg)), ['a-link', 'z-link']);
       assert.deepStrictEqual(hits, [
@@ -1436,6 +1455,21 @@ function runTests() {
       assert.ok(String(ran.stderr).includes('mcp.json uses ${UNDECLARED_TOKEN}'), ran.stderr);
     } finally {
       fs.rmSync(mcpTmp, { recursive: true, force: true });
+    }
+
+    const mcpNoManifest = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-mcp-nomanifest-'));
+    try {
+      fs.cpSync(OUT_ROOT, mcpNoManifest, { recursive: true });
+      fs.unlinkSync(path.join(mcpNoManifest, '.cursor-plugin', 'plugin.json'));
+      fs.writeFileSync(path.join(mcpNoManifest, 'mcp.json'), JSON.stringify({
+        mcpServers: { demo: { env: { TOKEN: '${UNDECLARED_TOKEN}' } } },
+      }));
+      const ran = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', mcpNoManifest]);
+      assert.notStrictEqual(ran.status, 0, ran.stdout + ran.stderr);
+      assert.ok(String(ran.stderr).includes('.cursor-plugin/plugin.json missing'), ran.stderr);
+      assert.ok(!String(ran.stderr).includes('UNDECLARED_TOKEN'), ran.stderr);
+    } finally {
+      fs.rmSync(mcpNoManifest, { recursive: true, force: true });
     }
   });
 
