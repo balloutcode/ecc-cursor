@@ -1299,20 +1299,34 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n    # second comment\n    a'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - #123\n    # only nested comment'), 'paths');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n\n    a'), null);
-    const sibling = '---\nname: demo\ndescription: "does work"\npaths:\n  - #123\n  - b\n---\n\n# demo\n';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n    \n    a'), null);
+    const sibling = '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123\n    - b\n---\n\n# demo\n';
     withBundle({ demo: sibling }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false, outcome.details);
+      assert.ok(outcome.details.includes('unquoted YAML #'), outcome.details);
+      assert.ok(outcome.details.includes("unquoted YAML # in 'metadata'"), outcome.details);
     });
+    const pathsSibling = '---\nname: demo\ndescription: "does work"\npaths:\n  - #123\n  - b\n---\n\n# demo\n';
     const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f1-sibling-'));
     try {
       fs.mkdirSync(path.join(tmp, 'skills', 'demo'), { recursive: true });
-      fs.writeFileSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'), sibling);
+      fs.writeFileSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'), pathsSibling);
       const failures = [];
       validateSkills(tmp, msg => failures.push(msg));
-      assert.ok(failures.length > 0, failures.join(' | '));
+      assert.ok(failures.some((m) => m.includes("unquoted YAML #")), failures.join(' | '));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    const tmpMeta = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f1-sibling-meta-'));
+    try {
+      fs.mkdirSync(path.join(tmpMeta, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(tmpMeta, 'skills', 'demo', 'SKILL.md'), sibling);
+      const failures = [];
+      validateSkills(tmpMeta, msg => failures.push(msg));
+      assert.ok(failures.some((m) => m.includes("unquoted YAML #")), failures.join(' | '));
+    } finally {
+      fs.rmSync(tmpMeta, { recursive: true, force: true });
     }
   });
 

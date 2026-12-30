@@ -1324,10 +1324,16 @@ function runTests() {
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n    # second comment\n    a'), null);
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - #123\n    # only nested comment'), 'paths');
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n\n    a'), null);
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n    \n    a'), null);
     withValidateSkills({
       demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - #123\n  - b\n---\n\n# demo\n',
     }, failures => {
-      assert.ok(failures.length > 0, failures.join(' | '));
+      assert.ok(failures.some((m) => m.includes("unquoted YAML #")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123\n    - b\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some((m) => m.includes("unquoted YAML #")), failures.join(' | '));
     });
   });
 
