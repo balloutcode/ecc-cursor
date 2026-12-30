@@ -98,7 +98,7 @@ function unquotedHashFootgun(frontmatter) {
       const rest = value.slice(end + 1).trim();
       if (rest.startsWith('#')) continue;
     }
-    if (S.notSame(unquotedHashInValue(value), false)) return key;
+    if (S.same(unquotedHashInValue(value), true)) return key;
   }
   return null;
 }
@@ -223,4 +223,4 @@ function run(ctx) {
   return { ok: true, details };
 }
 
-module.exports = { run, unquotedHashFootgun, quotedScalarEnd, skillFrontmatterFailure };
+module.exports = { run, unquotedHashFootgun, unquotedHashInValue, quotedScalarEnd, skillFrontmatterFailure };

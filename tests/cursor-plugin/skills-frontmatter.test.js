@@ -432,6 +432,11 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: see "note"'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo "bar"]'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work"'), null);
+    assert.strictEqual(phaseCheck.unquotedHashInValue('fix #123'), true);
+    assert.strictEqual(phaseCheck.unquotedHashInValue('#leading'), true);
+    assert.strictEqual(phaseCheck.unquotedHashInValue('plain'), false);
+    assert.strictEqual(phaseCheck.unquotedHashInValue('["foo #bar"]'), false);
+    assert.strictEqual(phaseCheck.unquotedHashInValue('[foo #bar]'), true);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: #leading'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('a: fix #123'), 'a');
