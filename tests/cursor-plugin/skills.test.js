@@ -1318,6 +1318,19 @@ function runTests() {
     });
   });
 
+  t('review-11 F1 F2 sibling empty seq hash items and nested comment variants', () => {
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - #123\n  - b'), 'paths');
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - #123\nother: 1'), 'paths');
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n    # second comment\n    a'), null);
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - #123\n    # only nested comment'), 'paths');
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n\n    a'), null);
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - #123\n  - b\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.length > 0, failures.join(' | '));
+    });
+  });
+
   t('validateSkills fails closed when SKILL.md is unreadable', () => {
     if (!(process.getuid && process.getuid() === 0)) {
     const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-eacces-'));

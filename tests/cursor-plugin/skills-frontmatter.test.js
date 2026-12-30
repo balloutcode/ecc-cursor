@@ -1293,6 +1293,29 @@ function runTests() {
     }
   });
 
+  t('review-11 F1 F2 sibling empty seq hash items and nested comment variants', () => {
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - #123\n  - b'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - #123\nother: 1'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n    # second comment\n    a'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - #123\n    # only nested comment'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n\n    a'), null);
+    const sibling = '---\nname: demo\ndescription: "does work"\npaths:\n  - #123\n  - b\n---\n\n# demo\n';
+    withBundle({ demo: sibling }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+    });
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f1-sibling-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'), sibling);
+      const failures = [];
+      validateSkills(tmp, msg => failures.push(msg));
+      assert.ok(failures.length > 0, failures.join(' | '));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   t('run fails closed when SKILL.md is unreadable', () => {
     if (!(process.getuid && process.getuid() === 0)) {
     withBundle({

@@ -25,7 +25,7 @@
   },
   {
     "id": "logic:scripts/lib/cursor-plugin/skills.js:390:7",
-    "proof": "This mutant collapses to the same source as cond 385:7:4: the fast-path regex is dropped and non-strings still return null. A string with no space-or-tab-prefixed hash still yields null because the scan finds no candidate."
+    "proof": "This mutant collapses to the same source as cond 390:7:4: the fast-path regex is dropped and non-strings still return null. A string with no space-or-tab-prefixed hash still yields null because the scan finds no candidate."
   },
   {
     "id": "cond:scripts/lib/cursor-plugin/skills.js:397:10:3",
