@@ -1087,6 +1087,7 @@ function runTests() {
     assert.strictEqual(S.same(1, '1'), false);
     assert.strictEqual(S.same('a', 'a'), true);
     assert.strictEqual(S.notSame(0, false), true);
+    assert.strictEqual(S.notSame(1, '1'), true);
     assert.strictEqual(S.notSame('a', 'a'), false);
     assert.strictEqual(S.hasOwn({ a: 1 }, 'a'), true);
     assert.strictEqual(S.hasOwn(Object.create({ a: 1 }), 'a'), false);
@@ -1100,27 +1101,41 @@ function runTests() {
     assert.strictEqual(S.quoteSkillYamlScalar('a\rb'), '"a\\rb"');
     assert.strictEqual(S.quoteSkillYamlScalar('a\tb'), '"a\\tb"');
     assert.strictEqual(S.quoteSkillYamlScalar('a\u0001b'), '"a\\u0001b"');
+    assert.strictEqual(S.quoteSkillYamlScalar(1), '"1"');
     assert.strictEqual(S.quoteSkillYamlScalar('a\u2028b'), '"a\\u2028b"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\u2029b'), '"a\\u2029b"');
     assert.strictEqual(S.unquoteSkillYamlScalar(null), '');
     assert.strictEqual(S.unquoteSkillYamlScalar(''), '');
     assert.strictEqual(S.unquoteSkillYamlScalar('  '), '');
+    assert.strictEqual(S.unquoteSkillYamlScalar(undefined), '');
     assert.strictEqual(S.unquoteSkillYamlScalar('"a\\nb"'), 'a\nb');
+    assert.strictEqual(S.unquoteSkillYamlScalar("'it''s'"), "it's");
+    assert.strictEqual(S.unquoteSkillYamlScalar('true'), 'true');
     assert.strictEqual(S.unquoteSkillYamlScalar('12'), '12');
     assert.strictEqual(S.unquoteSkillYamlScalar('[unterminated'), '[unterminated');
     assert.strictEqual(S.skillScalarYamlSafe('description', '"ok"', 'ok'), true);
     assert.strictEqual(S.skillScalarYamlSafe('description', 'ok # x', 'ok'), false);
     assert.strictEqual(S.skillScalarYamlSafe('description', 'other', 'ok'), false);
+    assert.strictEqual(S.skillScalarYamlSafe('description', "'ok # x'", 'ok # x'), true);
+    assert.strictEqual(S.skillScalarYamlSafe('description', '[unterminated', 'x'), false);
+    assert.strictEqual(S.skillScalarYamlSafe('description', null, ''), false);
     const kept = S.ensureQuotedSkillScalars('name: demo\ndescription: |\n  block\nargument-hint: ""\n');
     assert.ok(kept.includes('description: |'), kept);
     assert.ok(!kept.includes('argument-hint:'), kept);
     const cont = S.ensureQuotedSkillScalars('description: foo\n  continued');
     assert.strictEqual(cont, 'description: foo\n  continued');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: >\n  block'), 'description: >\n  block');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: foo\n\tcontinued'), 'description: foo\n\tcontinued');
+    assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint: use me'), 'argument-hint: "use me"');
+    assert.strictEqual(S.ensureQuotedSkillScalars('paths: foo'), 'paths: foo');
     const quoted = S.ensureQuotedSkillScalars('description: wait: here');
     assert.ok(quoted.includes('description: "wait: here"'), quoted);
     const clean = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: "  "\n', {});
     assert.ok(clean.dropped.includes('argument-hint'), JSON.stringify(clean));
     const keptHint = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: use me\n', {});
     assert.ok(keptHint.frontmatter.includes('argument-hint: "use me"'), keptHint.frontmatter);
+    const blockHint = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint:\n  use me\n', {});
+    assert.ok(blockHint.frontmatter.includes('argument-hint:'), blockHint.frontmatter);
   });
 
   t('unquotedHashFootgun nested arrays, objects, comments, and sentinels', () => {
@@ -1135,6 +1150,18 @@ function runTests() {
     assert.strictEqual(S.unquotedHashFootgun('name: demo'), null);
     const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
     assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), null);
+    assert.strictEqual(S.unquotedHashFootgun('description: foo#bar'), null);
+    assert.strictEqual(S.unquotedHashFootgun('# only comment #here'), null);
+    assert.strictEqual(S.unquotedHashFootgun('description: "keep"\n# comment #x'), null);
+    assert.strictEqual(S.unquotedHashFootgun(['description: foo #bar']), null);
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: 1\n  b:\n    c: foo #bar'), 'metadata');
+    assert.strictEqual(S.unquotedHashFootgun('no-colon #bar'), null);
+    assert.strictEqual(S.pickHashSentinel('plain'), '\uE000');
+    assert.strictEqual(S.pickHashSentinel('\uE000'), '\uE001');
+    assert.strictEqual(S.deepEqual([1], { 0: 1 }), false);
+    assert.strictEqual(S.commentOnlyYamlLine('\uFEFF# x'), true);
+    assert.strictEqual(S.emptyValueBeforeHash('paths: # note', 7), true);
+    assert.strictEqual(S.collectionRestructured({ paths: ['foo'] }, { paths: 'x' }), true);
   });
 
   t('validateSkillFrontmatterDoc reports exact skill frontmatter failures', () => {
@@ -1154,6 +1181,11 @@ function runTests() {
     validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', paths: [] }, 'demo', failFn);
     validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', metadata: [] }, 'demo', failFn);
     validateSkillFrontmatterDoc({ name: 'review', description: 'does work' }, 'review', failFn);
+    const protoDoc = Object.create({ 'argument-hint': 1, paths: [], metadata: [] });
+    protoDoc.name = 'demo';
+    protoDoc.description = 'does work';
+    validateSkillFrontmatterDoc(protoDoc, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', 'argument-hint': 'ok' }, 'demo', failFn);
     assert.deepStrictEqual(failures, [
       'skill frontmatter must be a mapping: skills/demo',
       'skill frontmatter must be a mapping: skills/demo',
@@ -1239,6 +1271,13 @@ function runTests() {
     assert.strictEqual(pluginRootFromArgv(['--other', 'x']).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root']);
     assert.strictEqual(String(r.stderr || '').trim(), 'Missing --root value');
+    const okCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
+    assert.strictEqual(okCli.status, 0, okCli.stderr);
+    assert.strictEqual(String(okCli.stdout).trim().split('\n')[0], 'ecc-cursor validate: agents 72, commands 107, skills 308, rules 99');
+    assert.strictEqual(String(okCli.stdout).trim().split('\n').pop(), 'validate OK (0 warning(s))');
+    const failCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', path.join('/tmp', 'ecc-validate-cli-missing-' + Date.now())]);
+    assert.strictEqual(failCli.status, 1, failCli.stderr);
+    assert.ok(/validate FAILED: \d+ failure\(s\), 0 warning\(s\)/.test(failCli.stderr), failCli.stderr);
     const missingReadme = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-noreadme-'));
     try {
       fs.cpSync(OUT_ROOT, missingReadme, { recursive: true });

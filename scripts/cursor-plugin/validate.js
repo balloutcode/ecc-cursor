@@ -51,8 +51,7 @@ function findBundleSymlinks(pluginRoot) {
   let rootStat;
   try {
     rootStat = fs.lstatSync(pluginRoot);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return found;
+  } catch {
     return found;
   }
   if (rootStat.isSymbolicLink()) {
@@ -222,7 +221,7 @@ function validateCommands() {
 
 function validateSkillFrontmatterDoc(doc, dirName, failFn) {
   const rel = `skills/${dirName}`;
-  if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
+  if (doc == null || S.notSame(typeof doc, 'object') || Array.isArray(doc)) {
     failFn(`skill frontmatter must be a mapping: ${rel}`);
     return;
   }
@@ -234,14 +233,14 @@ function validateSkillFrontmatterDoc(doc, dirName, failFn) {
   if (!S.isNonEmptyTrimmedString(doc.name)) {
     failFn(`skill without name in frontmatter: ${rel}`);
   } else {
-    if (!S.isLowercaseSkillName(doc.name) || doc.name !== doc.name.toLowerCase()) {
+    if (!S.isLowercaseSkillName(doc.name) || S.notSame(doc.name, doc.name.toLowerCase())) {
       failFn(`skill name must be lowercase: ${rel}`);
     }
-    if (doc.name !== dirName) {
+    if (S.notSame(doc.name, dirName)) {
       failFn(`skill name '${doc.name}' != folder '${dirName}'`);
     }
   }
-  if (!S.isLowercaseSkillName(dirName) || dirName !== dirName.toLowerCase()) {
+  if (!S.isLowercaseSkillName(dirName) || S.notSame(dirName, dirName.toLowerCase())) {
     failFn(`skill folder must be lowercase: ${rel}`);
   }
   if (S.collidesWithBuiltinSlashCommand(dirName) || S.collidesWithBuiltinSlashCommand(doc.name)) {
@@ -250,25 +249,25 @@ function validateSkillFrontmatterDoc(doc, dirName, failFn) {
   if (!S.isNonEmptyTrimmedString(doc.description)) {
     failFn(`skill without description: ${rel}`);
   }
-  if (Object.prototype.hasOwnProperty.call(doc, 'argument-hint')) {
-    if (typeof doc['argument-hint'] !== 'string') {
+  if (S.hasOwn(doc, 'argument-hint')) {
+    if (S.notSame(typeof doc['argument-hint'], 'string')) {
       failFn(`skill argument-hint must be a string: ${rel}`);
-    } else if (doc['argument-hint'].trim().length === 0) {
+    } else if (S.same(doc['argument-hint'].trim().length, 0)) {
       failFn(`skill argument-hint must be a non-empty string: ${rel}`);
     }
   }
-  if (Object.prototype.hasOwnProperty.call(doc, 'disable-model-invocation')
-    && typeof doc['disable-model-invocation'] !== 'boolean') {
+  if (S.hasOwn(doc, 'disable-model-invocation')
+    && S.notSame(typeof doc['disable-model-invocation'], 'boolean')) {
     failFn(`skill disable-model-invocation must be a boolean: ${rel}`);
   }
-  if (Object.prototype.hasOwnProperty.call(doc, 'user-invocable')
-    && typeof doc['user-invocable'] !== 'boolean') {
+  if (S.hasOwn(doc, 'user-invocable')
+    && S.notSame(typeof doc['user-invocable'], 'boolean')) {
     failFn(`skill user-invocable must be a boolean: ${rel}`);
   }
-  if (Object.prototype.hasOwnProperty.call(doc, 'paths') && !S.isValidSkillPaths(doc.paths)) {
+  if (S.hasOwn(doc, 'paths') && !S.isValidSkillPaths(doc.paths)) {
     failFn(`skill paths must be a non-empty string or a non-empty array of non-empty strings: ${rel}`);
   }
-  if (Object.prototype.hasOwnProperty.call(doc, 'metadata') && !S.isPlainObject(doc.metadata)) {
+  if (S.hasOwn(doc, 'metadata') && !S.isPlainObject(doc.metadata)) {
     failFn(`skill metadata must be a plain object: ${rel}`);
   }
 }
@@ -432,12 +431,12 @@ function pluginRootFromArgv(argv) {
   const list = argv || [];
   for (let i = 0; i < list.length; i += 1) {
     const a = list[i];
-    if (a === '--root') {
+    if (S.same(a, '--root')) {
       const value = list[i + 1];
       if (!value) throw new Error('Missing --root value');
       return path.resolve(value);
     }
-    if (typeof a === 'string' && a.startsWith('--root=')) {
+    if (S.same(typeof a, 'string') && a.startsWith('--root=')) {
       const value = a.slice('--root='.length);
       if (!value) throw new Error('Missing --root value');
       return path.resolve(value);
@@ -463,7 +462,7 @@ module.exports = {
   SKILL_FRONTMATTER_ALLOWLIST,
 };
 
-if (require.main === module) {
+if (S.same(require.main, module)) {
   try {
     PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
     validateSymlinks(PLUGIN_ROOT);

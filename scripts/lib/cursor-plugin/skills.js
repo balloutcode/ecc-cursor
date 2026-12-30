@@ -164,25 +164,25 @@ const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
 const BUILTIN_SLASH_COMMANDS = new Set(BUILTIN_SLASH_COMMAND_NAMES);
 
 function collidesWithBuiltinSlashCommand(name) {
-  return typeof name === 'string' && name !== '' && BUILTIN_SLASH_COMMANDS.has(name.toLowerCase());
+  return same(typeof name, 'string') && BUILTIN_SLASH_COMMANDS.has(name.toLowerCase());
 }
 
 function isLowercaseSkillName(name) {
-  return typeof name === 'string' && SKILL_NAME_RE.test(name);
+  return same(typeof name, 'string') && SKILL_NAME_RE.test(name);
 }
 
 function isNonEmptyTrimmedString(value) {
-  return typeof value === 'string' && value.trim().length > 0;
+  return same(typeof value, 'string') && value.trim().length > 0;
 }
 
 function isValidSkillPaths(value) {
-  if (typeof value === 'string') return value.trim().length > 0;
-  if (!Array.isArray(value) || value.length === 0) return false;
-  return value.every(item => typeof item === 'string' && item.trim().length > 0);
+  if (same(typeof value, 'string')) return value.trim().length > 0;
+  if (!Array.isArray(value) || same(value.length, 0)) return false;
+  return value.every(item => same(typeof item, 'string') && item.trim().length > 0);
 }
 
 function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return notSame(value, null) && same(typeof value, 'object') && !Array.isArray(value);
 }
 
 function same(a, b) {
@@ -238,13 +238,7 @@ function deepEqual(a, b) {
   if (same(a, b)) return true;
   if (notSame(typeof a, typeof b)) return false;
   if (same(a, null) || same(b, null)) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || notSame(a.length, b.length)) return false;
-    for (let i = 0; i < a.length; i += 1) {
-      if (!deepEqual(a[i], b[i])) return false;
-    }
-    return true;
-  }
+  if (notSame(Array.isArray(a), Array.isArray(b))) return false;
   if (notSame(typeof a, 'object')) return false;
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
@@ -287,9 +281,9 @@ function collectionRestructured(base, restored) {
 function unquotedHashFootgun(fm) {
   if (notSame(typeof fm, 'string') || !/[ \t]#/.test(fm)) return null;
   const base = loadYamlMapping(fm);
-  if (!base) return null;
+  if (same(base, null)) return null;
   const sentinel = pickHashSentinel(fm);
-  if (!sentinel) return null;
+  if (same(sentinel, null)) return null;
 
   let offset = 0;
   const n = fm.length;
@@ -325,11 +319,11 @@ function unquotedHashFootgun(fm) {
 /** YAML double-quoted scalar for skill frontmatter values. */
 function quoteSkillYamlScalar(value) {
   return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
-    if (ch === '\\') return '\\\\';
-    if (ch === '"') return '\\"';
-    if (ch === '\n') return '\\n';
-    if (ch === '\r') return '\\r';
-    if (ch === '\t') return '\\t';
+    if (same(ch, '\\')) return '\\\\';
+    if (same(ch, '"')) return '\\"';
+    if (same(ch, '\n')) return '\\n';
+    if (same(ch, '\r')) return '\\r';
+    if (same(ch, '\t')) return '\\t';
     return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
   })}"`;
 }
@@ -343,7 +337,7 @@ function skillScalarYamlSafe(key, raw, unquoted) {
   if (!quoted && /\s#/.test(text)) return false;
   try {
     const doc = yaml.load(`${key}: ${raw}`, { schema: yaml.JSON_SCHEMA });
-    return Boolean(doc) && doc[key] === unquoted;
+    return Boolean(doc) && same(doc[key], unquoted);
   } catch {
     return false;
   }
@@ -371,8 +365,8 @@ function ensureQuotedSkillScalars(frontmatter) {
       continue;
     }
     const unquoted = unquoteSkillYamlScalar(raw);
-    if (key === 'argument-hint') {
-      if (String(unquoted).trim() === '') continue;
+    if (same(key, 'argument-hint')) {
+      if (same(String(unquoted).trim(), '')) continue;
       kept.push(`argument-hint: ${quoteSkillYamlScalar(unquoted)}`);
       continue;
     }
@@ -392,10 +386,10 @@ function ensureQuotedSkillScalars(frontmatter) {
  */
 function unquoteSkillYamlScalar(value) {
   const raw = String(value == null ? '' : value).trim();
-  if (raw === '') return '';
+  if (same(raw, '')) return '';
   try {
     const loaded = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
-    if (typeof loaded === 'string') return loaded;
+    if (same(typeof loaded, 'string')) return loaded;
   } catch {
     // keep the raw scalar when YAML cannot parse it
   }
@@ -512,9 +506,9 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
     } else if (keepModelAsInherit && key === 'model') {
       kept.push('model: inherit');
     } else if (FRONTMATTER_ALLOWLIST.has(key)) {
-      if (key === 'argument-hint' && j === i + 1) {
+      if (same(key, 'argument-hint') && same(j, i + 1)) {
         const hint = unquoteSkillYamlScalar(m[2]);
-        if (String(hint).trim() === '') {
+        if (same(String(hint).trim(), '')) {
           dropped.push(key);
         } else {
           kept.push(`argument-hint: ${quoteSkillYamlScalar(hint)}`);
@@ -853,6 +847,14 @@ module.exports = {
   notSame,
   hasOwn,
   sortNames,
+  yamlMapping,
+  loadYamlMapping,
+  pickHashSentinel,
+  restoreHashSentinel,
+  deepEqual,
+  commentOnlyYamlLine,
+  emptyValueBeforeHash,
+  collectionRestructured,
   quoteSkillYamlScalar,
   unquoteSkillYamlScalar,
   unquotedHashFootgun,
