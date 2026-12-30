@@ -373,6 +373,8 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "ab"x #y'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:#123'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('A#'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123\rstill'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('\rdescription: fix #123'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'does work' # note"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "say \\"hi\\"" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'it''s fine' # note"), null);

@@ -68,11 +68,10 @@ function quotedScalarEnd(value) {
 
 function unquotedHashFootgun(frontmatter) {
   for (const line of String(frontmatter).split(/\r?\n/)) {
-    if (line.indexOf('\r') !== -1) continue;
+    if (line.indexOf('\r') > -1) continue;
+    if (!/^[A-Za-z][\w-]*:/.test(line)) continue;
     const colon = line.indexOf(':');
-    if (S.same(colon, -1)) continue;
     const key = line.slice(0, colon);
-    if (!/^[A-Za-z][\w-]*$/.test(key)) continue;
     const value = line.slice(colon + 1).trimStart();
     const end = quotedScalarEnd(value);
     if (end > -1) {
