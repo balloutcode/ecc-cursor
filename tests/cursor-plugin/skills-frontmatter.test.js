@@ -332,6 +332,9 @@ function runTests() {
       demo: '---\n42\n---\n\n# demo\n',
     }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
     expectFail({
+      demo: '---\n~\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
+    expectFail({
       demo: '---\n---\n\n# demo\n',
     }, 'skills/demo/SKILL.md: missing frontmatter');
     expectFail({
@@ -363,6 +366,8 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "fix #123"'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work"# note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" oops # note'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix "quote" #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" y #z'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123 bug'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: #leading'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), 'description');
@@ -446,10 +451,30 @@ function runTests() {
       demo: '---\r\nname: demo\r\ndescription: fix #123\r\n---\r\n\r\n# demo\r\n',
     }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
     withBundle({
-      demo: '---\nname: demo\ndescription: 2020-01-01\n---\n\n# demo\n',
+      demo: '---\nname: demo\ndescription: 0123\n---\n\n# demo\n',
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.mkdirSync(path.join(bundle, 'skills', 'gone'));
+      const orig = fs.lstatSync;
+      fs.lstatSync = function patchedLstat(p, ...rest) {
+        if (String(p).endsWith(`${path.sep}gone`) || String(p).endsWith('/gone')) {
+          const err = new Error('simulated lstat failure');
+          err.code = 'EIO';
+          throw err;
+        }
+        return orig.call(fs, p, ...rest);
+      };
+      try {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, outcome.details);
+      } finally {
+        fs.lstatSync = orig;
+      }
     });
     withBundle({
       demo: validSkill('demo'),

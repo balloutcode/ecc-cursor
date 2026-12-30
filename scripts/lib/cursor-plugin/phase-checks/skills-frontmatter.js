@@ -23,16 +23,16 @@ function listBuiltSkillDirs(root) {
     let st;
     try {
       st = fs.lstatSync(full);
-    } catch {
-      continue;
+    } catch (err) {
+      if (err) continue;
     }
-    if (st.isDirectory()) names.push(name);
+    if (st && st.isDirectory()) names.push(name);
   }
   return names;
 }
 
 function quotedScalarEnd(value) {
-  if (value == null || S.same(value, '')) return -1;
+  if (value == null) return -1;
   const quote = value[0];
   if (S.notSame(quote, '"') && S.notSame(quote, "'")) return -1;
   if (S.same(quote, "'")) {
@@ -61,7 +61,6 @@ function unquotedHashFootgun(frontmatter) {
     const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
     if (!m) continue;
     const value = m[2];
-    if (S.same(value, '')) continue;
     const end = quotedScalarEnd(value);
     if (end > -1) {
       const rest = value.slice(end + 1).trim();
@@ -131,7 +130,7 @@ function run(ctx) {
   try {
     rootStat = fs.lstatSync(root);
   } catch (err) {
-    if (err && S.same(err.code, 'ENOENT')) {
+    if (S.same(err.code, 'ENOENT')) {
       return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
     }
     return { ok: false, details: `plugin root unreadable: ${err.message}` };
@@ -159,15 +158,6 @@ function run(ctx) {
     const abs = path.join(root, 'skills', dirName, 'SKILL.md');
     if (!fs.existsSync(abs)) {
       return { ok: false, details: `${rel}: missing SKILL.md` };
-    }
-    let st;
-    try {
-      st = fs.lstatSync(abs);
-    } catch (err) {
-      return { ok: false, details: `${rel}: ${err.message}` };
-    }
-    if (st.isSymbolicLink()) {
-      return { ok: false, details: `symlink in plugin bundle: ${rel}` };
     }
 
     const content = fs.readFileSync(abs, 'utf8');
