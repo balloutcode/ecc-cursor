@@ -98,7 +98,7 @@ function unquotedHashFootgun(frontmatter) {
       const rest = value.slice(end + 1).trim();
       if (rest.startsWith('#')) continue;
     }
-    if (S.same(unquotedHashInValue(value), true)) return key;
+    if (S.notSame(unquotedHashInValue(value), false)) return key;
   }
   return null;
 }
