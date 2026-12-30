@@ -335,6 +335,9 @@ function runTests() {
       demo: '---\n~\n---\n\n# demo\n',
     }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
     expectFail({
+      demo: '---\nnull\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
+    expectFail({
       demo: '---\n---\n\n# demo\n',
     }, 'skills/demo/SKILL.md: missing frontmatter');
     expectFail({
@@ -359,7 +362,13 @@ function runTests() {
     assert.strictEqual(phaseCheck.quotedScalarEnd('"unterminated'), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd("'unterminated"), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\"'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('plain'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('fix "quote"'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("fix 'quote'"), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("'"), -1);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" #note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'does work' # note"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "say \\"hi\\"" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'it''s fine' # note"), null);
@@ -377,10 +386,14 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "unterminated # still'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('not a key'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description : fix #123'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(': fix #123'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note\r\nname: demo'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123\r\nname: demo'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun(123), null);
     assert.strictEqual(phaseCheck.skillFrontmatterFailure({ name: 'demo', description: 'does work' }, 'demo', 'skills/demo/SKILL.md'), null);
+    assert.strictEqual(phaseCheck.skillFrontmatterFailure(null, 'demo', 'skills/demo/SKILL.md'), 'skills/demo/SKILL.md: frontmatter must be a mapping');
+    assert.strictEqual(phaseCheck.skillFrontmatterFailure(undefined, 'demo', 'skills/demo/SKILL.md'), 'skills/demo/SKILL.md: frontmatter must be a mapping');
   });
 
   t('synthetic: missing skills dir, plugin root file, sort order, extra type edges', () => {

@@ -23,10 +23,10 @@ function listBuiltSkillDirs(root) {
     let st;
     try {
       st = fs.lstatSync(full);
-    } catch (err) {
-      if (err) continue;
+    } catch {
+      continue;
     }
-    if (st && st.isDirectory()) names.push(name);
+    if (st.isDirectory()) names.push(name);
   }
   return names;
 }
@@ -35,38 +35,56 @@ function quotedScalarEnd(value) {
   if (value == null) return -1;
   const quote = value[0];
   if (S.notSame(quote, '"') && S.notSame(quote, "'")) return -1;
+  const n = value.length;
   if (S.same(quote, "'")) {
-    for (let i = 1; i < value.length; i += 1) {
-      if (S.notSame(value[i], "'")) continue;
-      if (S.same(value[i + 1], "'")) {
+    let i = 1;
+    while (S.notSame(i, n)) {
+      if (S.notSame(value[i], "'")) {
         i += 1;
+        continue;
+      }
+      const next = i + 1;
+      if (S.same(value[next], "'")) {
+        i = next + 1;
         continue;
       }
       return i;
     }
     return -1;
   }
-  for (let i = 1; i < value.length; i += 1) {
+  let i = 1;
+  while (S.notSame(i, n)) {
     if (S.same(value[i], '\\')) {
+      i += 1;
+      if (S.same(i, n)) return -1;
       i += 1;
       continue;
     }
     if (S.same(value[i], '"')) return i;
+    i += 1;
   }
   return -1;
 }
 
+function frontmatterKeyValue(line) {
+  const colon = line.indexOf(':');
+  if (colon < 1) return null;
+  const key = line.slice(0, colon);
+  if (!/^[A-Za-z][\w-]*$/.test(key)) return null;
+  return { key, value: line.slice(colon + 1).trimStart() };
+}
+
 function unquotedHashFootgun(frontmatter) {
   for (const line of String(frontmatter).split(/\r?\n/)) {
-    const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!m) continue;
-    const value = m[2];
+    const parsed = frontmatterKeyValue(line);
+    if (!parsed) continue;
+    const value = parsed.value;
     const end = quotedScalarEnd(value);
     if (end > -1) {
       const rest = value.slice(end + 1).trim();
       if (S.same(rest, '') || rest.startsWith('#')) continue;
     }
-    if (/(^|\s)#/.test(value)) return m[1];
+    if (/(^|\s)#/.test(value)) return parsed.key;
   }
   return null;
 }
