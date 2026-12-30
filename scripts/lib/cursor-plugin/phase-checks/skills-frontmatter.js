@@ -75,15 +75,12 @@ function unquotedHashInValue(value) {
   const n = value.length;
   let i = 0;
   while (S.notSame(i, n)) {
-    const c = value[i];
-    if (S.same(c, '"') || S.same(c, "'")) {
-      const end = quotedScalarEnd(value.slice(i));
-      if (end > -1) {
-        i = i + end + 1;
-        continue;
-      }
+    const end = quotedScalarEnd(value.slice(i));
+    if (end > -1) {
+      i = i + end + 1;
+      continue;
     }
-    if (S.same(c, '#') && (S.same(i, 0) || /\s/.test(value[i - 1]))) return true;
+    if (S.same(value[i], '#') && (S.same(i, 0) || /\s/.test(value[i - 1]))) return true;
     i += 1;
   }
   return false;
@@ -99,9 +96,9 @@ function unquotedHashFootgun(frontmatter) {
     const end = quotedScalarEnd(value);
     if (end > -1) {
       const rest = value.slice(end + 1).trim();
-      if (S.same(rest, '') || rest.startsWith('#')) continue;
+      if (rest.startsWith('#')) continue;
     }
-    if (unquotedHashInValue(value)) return key;
+    if (S.same(unquotedHashInValue(value), true)) return key;
   }
   return null;
 }
