@@ -796,6 +796,32 @@ function runTests() {
     }
   });
 
+  t('review-8 F1 cyclic YAML aliases do not RangeError the hash oracle', () => {
+    const quoted = 'name: demo\ndescription: "does work"\nmetadata: &a\n  k: *a\n  note: "keep #hash"';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(quoted), null, quoted);
+    const quotedBody = `---\n${quoted}\n---\n\n# demo\n`;
+    withBundle({ demo: quotedBody }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, `${quoted}: ${outcome.details}`);
+    });
+    const quotedTmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-cycle-quoted-'));
+    try {
+      fs.mkdirSync(path.join(quotedTmp, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(quotedTmp, 'skills', 'demo', 'SKILL.md'), quotedBody);
+      const failures = [];
+      validateSkills(quotedTmp, msg => failures.push(msg));
+      assert.deepStrictEqual(failures, [], `${quoted}: ${failures.join(' | ')}`);
+    } finally {
+      fs.rmSync(quotedTmp, { recursive: true, force: true });
+    }
+
+    const cyclicArray = 'name: demo\ndescription: "keep #hash"\npaths: &a\n  - *a';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(cyclicArray), null, cyclicArray);
+
+    const unquoted = 'name: demo\ndescription: "does work"\nmetadata: &a\n  k: *a\n  note: bad #oops';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(unquoted), 'metadata', unquoted);
+  });
+
   t('unquotedHashFootgun oracle branches: arrays, sentinels, comments, and nested values', () => {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
@@ -1094,6 +1120,16 @@ function runTests() {
     assert.strictEqual(Object.getOwnPropertyDescriptor(protoRestored, '__proto__').value, 'ok#x');
     assert.strictEqual(S.restoreHashSentinel(7, '\uE000'), 7);
     assert.strictEqual(S.restoreHashSentinel(null, '\uE000'), null);
+    const cyclicArr = ['keep\uE000hash'];
+    cyclicArr.push(cyclicArr);
+    const restoredArr = S.restoreHashSentinel(cyclicArr, '\uE000');
+    assert.strictEqual(restoredArr[0], 'keep#hash');
+    assert.strictEqual(restoredArr[1], restoredArr);
+    const cyclicObj = { note: 'keep\uE000hash' };
+    cyclicObj.k = cyclicObj;
+    const restoredObj = S.restoreHashSentinel(cyclicObj, '\uE000');
+    assert.strictEqual(restoredObj.note, 'keep#hash');
+    assert.strictEqual(restoredObj.k, restoredObj);
     assert.strictEqual(S.deepEqual(1, 1), true);
     assert.strictEqual(S.deepEqual(1, 2), false);
     assert.strictEqual(S.deepEqual(1, '1'), false);
@@ -1109,6 +1145,19 @@ function runTests() {
     assert.strictEqual(S.deepEqual({ a: 1 }, { b: 1 }), false);
     assert.strictEqual(S.deepEqual({ a: 1, b: 2 }, { a: 1 }), false);
     assert.strictEqual(S.deepEqual({ a: [1] }, { a: [1] }), true);
+    const leftCycle = { note: 'keep#hash' };
+    leftCycle.k = leftCycle;
+    const rightCycle = { note: 'keep#hash' };
+    rightCycle.k = rightCycle;
+    assert.strictEqual(S.deepEqual(leftCycle, rightCycle), true);
+    const leftArr = ['keep#hash'];
+    leftArr.push(leftArr);
+    const rightArr = ['keep#hash'];
+    rightArr.push(rightArr);
+    assert.strictEqual(S.deepEqual(leftArr, rightArr), true);
+    const mismatchCycle = { note: 'other' };
+    mismatchCycle.k = mismatchCycle;
+    assert.strictEqual(S.deepEqual(leftCycle, mismatchCycle), false);
     const nullProto = Object.create(null);
     nullProto.a = 1;
     nullProto.__proto__ = 'ok';

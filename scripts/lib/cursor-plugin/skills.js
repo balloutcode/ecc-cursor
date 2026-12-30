@@ -250,14 +250,24 @@ function pickHashSentinel(fm, base) {
   }
 }
 
-function restoreHashSentinel(value, sentinel) {
-  if (same(typeof value, 'string')) return value.split(sentinel).join('#');
-  if (Array.isArray(value)) return value.map(item => restoreHashSentinel(item, sentinel));
-  if (isPlainObject(value)) {
+function restoreHashSentinel(val, sentinel, seen = new Map()) {
+  if (same(typeof val, 'string')) return val.split(sentinel).join('#');
+  if (Array.isArray(val)) {
+    if (seen.has(val)) return seen.get(val);
+    const out = [];
+    seen.set(val, out);
+    for (let i = 0; i < val.length; i += 1) {
+      out[i] = restoreHashSentinel(val[i], sentinel, seen);
+    }
+    return out;
+  }
+  if (isPlainObject(val)) {
+    if (seen.has(val)) return seen.get(val);
     const out = {};
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(out, restoreHashSentinel(key, sentinel), {
-        value: restoreHashSentinel(value[key], sentinel),
+    seen.set(val, out);
+    for (const key of Object.keys(val)) {
+      Object.defineProperty(out, restoreHashSentinel(key, sentinel, seen), {
+        value: restoreHashSentinel(val[key], sentinel, seen),
         enumerable: true,
         writable: true,
         configurable: true,
@@ -265,20 +275,23 @@ function restoreHashSentinel(value, sentinel) {
     }
     return out;
   }
-  return value;
+  return val;
 }
 
-function deepEqual(a, b) {
+function deepEqual(a, b, seen = new Map()) {
   if (same(a, b)) return true;
   if (notSame(typeof a, typeof b)) return false;
   if (same(a, null) || same(b, null)) return false;
   if (notSame(Array.isArray(a), Array.isArray(b))) return false;
   if (notSame(typeof a, 'object')) return false;
+  if (seen.get(a)?.has(b)) return true;
+  if (!seen.has(a)) seen.set(a, new Set());
+  seen.get(a).add(b);
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
   if (notSame(aKeys.length, bKeys.length)) return false;
   for (const key of aKeys) {
-    if (!hasOwn(b, key) || !deepEqual(a[key], b[key])) return false;
+    if (!hasOwn(b, key) || !deepEqual(a[key], b[key], seen)) return false;
   }
   return true;
 }

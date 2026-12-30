@@ -977,6 +977,25 @@ function runTests() {
     });
   });
 
+  t('validateSkills accepts cyclic YAML aliases and still flags an unquoted hash', () => {
+    const quoted = 'name: demo\ndescription: "does work"\nmetadata: &a\n  k: *a\n  note: "keep #hash"';
+    assert.strictEqual(S.unquotedHashFootgun(quoted), null, quoted);
+    withValidateSkills({
+      demo: `---\n${quoted}\n---\n\n# demo\n`,
+    }, failures => {
+      assert.deepStrictEqual(failures, [], `${quoted}: ${failures.join(' | ')}`);
+    });
+    const cyclicArray = 'name: demo\ndescription: "keep #hash"\npaths: &a\n  - *a';
+    assert.strictEqual(S.unquotedHashFootgun(cyclicArray), null, cyclicArray);
+    const unquoted = 'name: demo\ndescription: "does work"\nmetadata: &a\n  k: *a\n  note: bad #oops';
+    assert.strictEqual(S.unquotedHashFootgun(unquoted), 'metadata', unquoted);
+    withValidateSkills({
+      demo: `---\n${unquoted}\n---\n\n# demo\n`,
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'metadata'")), failures.join(' | '));
+    });
+  });
+
   t('validateSkills hash oracle branches for nested arrays, sentinels, and comments', () => {
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
     assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
@@ -1193,6 +1212,26 @@ function runTests() {
     assert.strictEqual(S.pickHashSentinel('plain'), '\uE000');
     assert.strictEqual(S.pickHashSentinel('\uE000'), '\uE001');
     assert.strictEqual(S.deepEqual([1], { 0: 1 }), false);
+    const cyclicArr = ['keep\uE000hash'];
+    cyclicArr.push(cyclicArr);
+    const restoredArr = S.restoreHashSentinel(cyclicArr, '\uE000');
+    assert.strictEqual(restoredArr[0], 'keep#hash');
+    assert.strictEqual(restoredArr[1], restoredArr);
+    const cyclicObj = { note: 'keep\uE000hash' };
+    cyclicObj.k = cyclicObj;
+    const restoredObj = S.restoreHashSentinel(cyclicObj, '\uE000');
+    assert.strictEqual(restoredObj.note, 'keep#hash');
+    assert.strictEqual(restoredObj.k, restoredObj);
+    const leftCycle = { note: 'keep#hash' };
+    leftCycle.k = leftCycle;
+    const rightCycle = { note: 'keep#hash' };
+    rightCycle.k = rightCycle;
+    assert.strictEqual(S.deepEqual(leftCycle, rightCycle), true);
+    const leftArr = ['keep#hash'];
+    leftArr.push(leftArr);
+    const rightArr = ['keep#hash'];
+    rightArr.push(rightArr);
+    assert.strictEqual(S.deepEqual(leftArr, rightArr), true);
     assert.strictEqual(S.commentOnlyYamlLine('\uFEFF# x'), true);
     assert.strictEqual(S.emptyValueBeforeHash('paths: # note', 7), true);
     assert.strictEqual(S.collectionRestructured({ paths: ['foo'] }, { paths: 'x' }), true);
