@@ -18,5 +18,97 @@
   {
     "id": "literal:scripts/lib/cursor-plugin/mutate.js:350:55",
     "proof": "regexKeyword is used only as a truthiness test. Returning 2 instead of 1 still treats await/of as regex keywords, so relaxOptional keeps the same regex-versus-division decisions."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:390:7:4",
+    "proof": "Dropping the /[ \\t]#/ fast path still returns null for non-strings. For a string with no space-or-tab-prefixed hash, the later scan never builds a candidate, so the function still returns null."
+  },
+  {
+    "id": "logic:scripts/lib/cursor-plugin/skills.js:390:7",
+    "proof": "This mutant collapses to the same source as cond 390:7:4: the fast-path regex is dropped and non-strings still return null. A string with no space-or-tab-prefixed hash still yields null because the scan finds no candidate."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:10:3",
+    "proof": "while (true) still leaves the loop through if (same(nl, n)) break after the last line, so the scanned lines and returned key stay the same for every string."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:17",
+    "proof": "offset < n skips only a trailing empty line after a final newline. That empty line contains no hash, and the last content line is still scanned because nl === n breaks after processing it."
+  },
+  {
+    "id": "literal:scripts/lib/cursor-plugin/skills.js:405:20",
+    "proof": "Starting the hash scan at i = 2 skips only index 1. A hash at index 1 sits on a comment-only line, which is already skipped, so every candidate hash index is unchanged."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:405:25",
+    "proof": "i <= line.length adds one extra iteration where line[i] is undefined. undefined is not '#', so the loop continues and the candidate set is unchanged."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:425:9:2",
+    "proof": "Dropping the end-of-document break sets offset to n + 1 after the last line. The while guard offset <= n then fails, so the scan still stops after the last line."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:445:23:2",
+    "proof": "text is used only to detect a quoted scalar or a space-hash. null and undefined stringify to 'null' and 'undefined', which are unquoted and contain no space-hash, so the quote and hash checks stay the same."
+  },
+  {
+    "id": "logic:scripts/lib/cursor-plugin/skills.js:445:23:2",
+    "proof": "Using raw instead of the null fallback still stringifies null and undefined to 'null' and 'undefined'. Those strings are unquoted and contain no space-hash, so skillScalarYamlSafe follows the same path."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:452:12:2",
+    "proof": "yaml.load(`${key}: ${raw}`) returns a mapping or throws. Boolean(mapping) is true, and a thrown or null document is already handled by the catch or by reading doc[key], so dropping Boolean(doc) does not change the result."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:2",
+    "proof": "Dropping [ \\t]* leaves separator spaces or tabs on raw. unquoteSkillYamlScalar trims, argument-hint emptiness uses trim, and the kept output line is the original source line, so ensureQuotedSkillScalars returns the same frontmatter."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:6",
+    "proof": "Matching only spaces leaves a tab separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:7",
+    "proof": "Matching only tabs leaves a space separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:469:9:2",
+    "proof": "When next is undefined, /^\\s/.test(next) coerces to the string 'undefined' and is false. The next && guard is therefore redundant for every line array produced by split."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:475:22",
+    "proof": "raw is the regex capture group and is always a string, so raw.trim() and String(raw).trim() are the same value."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:481:16",
+    "proof": "unquoteSkillYamlScalar always returns a string, so unquoted.trim() and String(unquoted).trim() are the same value."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:501:7:2",
+    "proof": "Without the empty-string return, yaml.load('') throws or yields a non-string, and the function returns raw, which is already ''. Whitespace-only input trims to '' and follows the same path."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:623:18",
+    "proof": "unquoteSkillYamlScalar always returns a string, so hint.trim() and String(hint).trim() are the same value."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/validate.js:50:7:4",
+    "proof": "A missing pluginRoot makes lstatSync throw, and the catch returns the same empty found array that the !pluginRoot guard returns."
+  },
+  {
+    "id": "stmt:scripts/cursor-plugin/validate.js:78:9",
+    "proof": "The walk uses lstat. A symlink has isDirectory false, so dropping continue after recording the symlink still skips walk(full)."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/validate.js:80:11:3",
+    "proof": "Calling walk on a non-directory makes readdirSync throw, and walk returns immediately. The found symlink list is therefore the same as walking only directories."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/validate.js:444:21",
+    "proof": "i <= list.length reads one extra undefined argument. undefined is not '--root' and typeof undefined is not 'string', so the extra iteration does not change the resolved root."
+  },
+  {
+    "id": "subst:scripts/cursor-plugin/validate.js:495:51",
+    "proof": "warnings is never pushed to in this file, so the WARN loop body never runs and the printed warning text cannot change."
   }
 ]

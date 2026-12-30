@@ -1,0 +1,12 @@
+{
+  "id": "skills",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "rules-frontmatter", "module": "rules-frontmatter" },
+    { "id": "skills-frontmatter", "module": "skills-frontmatter" }
+  ],
+  "bundleDiff": { "mode": "allow", "paths": ["skills/**"] },
+  "acceptance": "Phase 5.2 skills: argument-hint is kept on built SKILL.md (quoted YAML); skills-frontmatter passes with allowlisted keys, 0 built-in slash-command collisions, and 0 bundle symlinks."
+}

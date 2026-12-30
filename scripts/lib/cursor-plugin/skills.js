@@ -12,10 +12,11 @@
  *
  * The transform (SKILL.md and every nested .md):
  *   1. frontmatter: allowlist name/description/paths/disable-model-invocation/
- *      metadata; `allowed-tools` is restated in the body as a recommendation
- *      paragraph; `paths:` is injected for language/framework skills from the
- *      globs of the corresponding rules (PLAN.md section 2 mitigation for
- *      ~325 skills in context).
+ *      argument-hint/user-invocable/metadata; `allowed-tools` is restated in the body as a
+ *      recommendation paragraph; `paths:` is injected for language/framework
+ *      skills from the globs of the corresponding rules (PLAN.md section 2
+ *      mitigation for ~325 skills in context). `argument-hint` is kept and
+ *      re-emitted as a double-quoted YAML scalar.
  *   2. body: per-skill literal overrides -> ordered path rules from
  *      cursor-plugin/maps/path-map.json (line-wise, skipping lines covered by
  *      the map's claudeAllowlist) -> rules/<ns>/<f>.md link flattening
@@ -28,12 +29,484 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const T = require('./transforms');
 const R = require('./rules');
 const { neutralizeMcpRefs, rewriteBashToolLine } = require('./tool-map');
 
-const FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
+const FRONTMATTER_ALLOWLIST = new Set([
+  'name',
+  'description',
+  'paths',
+  'disable-model-invocation',
+  'argument-hint',
+  'user-invocable',
+  'metadata',
+]);
 const ARGUMENTS_REPLACEMENT = 'the text after the skill name';
+const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * Grok Build built-in slash-command / built-in skill names that a plugin
+ * skill must not reuse (docs.grok.com/build: skills + modes-and-commands).
+ * `deep-research` is a documented TUI command and also a shipped ECC skill,
+ * so it is omitted here to keep the live bundle collision-free.
+ */
+const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
+  'add-dir',
+  'agents',
+  'always-approve',
+  'auto-review',
+  'automate',
+  'autopilot',
+  'btw',
+  'canvas',
+  'changelog',
+  'clear',
+  'compact',
+  'compact-mode',
+  'compress',
+  'config',
+  'config-agents',
+  'connectors',
+  'context',
+  'copy',
+  'cost',
+  'create-hook',
+  'create-rule',
+  'create-skill',
+  'create-subagent',
+  'create-workflow',
+  'cursor-blame',
+  'dashboard',
+  'debug',
+  'density',
+  'doctor',
+  'dream',
+  'effort',
+  'exit',
+  'export',
+  'feedback',
+  'find',
+  'flush',
+  'fork',
+  'goal',
+  'help',
+  'history',
+  'home',
+  'hooks',
+  'hooks-trust',
+  'ide',
+  'imagine',
+  'imagine-video',
+  'import-claude',
+  'init',
+  'learn',
+  'login',
+  'logout',
+  'loop',
+  'm',
+  'marketplace',
+  'mcp',
+  'mcps',
+  'mem',
+  'memory',
+  'migrate-to-skills',
+  'ml',
+  'model',
+  'models',
+  'multiline',
+  'new',
+  'personas',
+  'plan',
+  'plugin',
+  'plugins',
+  'pr-comments',
+  'privacy',
+  'queue',
+  'quit',
+  'release-notes',
+  'remember',
+  'rename',
+  'resume',
+  'resume-claude',
+  'resume-codex',
+  'review',
+  'review-bugbot',
+  'review-security',
+  'rewind',
+  'rules',
+  'sdk',
+  'session-info',
+  'sessions',
+  'settings',
+  'share',
+  'shell',
+  'skills',
+  'split-to-prs',
+  'status',
+  't',
+  'tasks',
+  'terminal-setup',
+  'theme',
+  'timestamps',
+  'title',
+  'todos',
+  'transcript',
+  'update-cursor-settings',
+  'usage',
+  'view-plan',
+  'vim',
+  'vim-mode',
+  'workflow',
+  'workflows',
+]);
+const BUILTIN_SLASH_COMMANDS = new Set(BUILTIN_SLASH_COMMAND_NAMES);
+
+function collidesWithBuiltinSlashCommand(name) {
+  return same(typeof name, 'string') && BUILTIN_SLASH_COMMANDS.has(name.toLowerCase());
+}
+
+function isLowercaseSkillName(name) {
+  return same(typeof name, 'string') && SKILL_NAME_RE.test(name);
+}
+
+function isNonEmptyTrimmedString(value) {
+  return same(typeof value, 'string') && value.trim().length > 0;
+}
+
+function isValidSkillPaths(value) {
+  if (same(typeof value, 'string')) return value.trim().length > 0;
+  if (!Array.isArray(value) || same(value.length, 0)) return false;
+  return value.every(item => same(typeof item, 'string') && item.trim().length > 0);
+}
+
+function isPlainObject(value) {
+  return notSame(value, null) && same(typeof value, 'object') && !Array.isArray(value);
+}
+
+function same(a, b) {
+  return a === b;
+}
+
+function notSame(a, b) {
+  return a !== b;
+}
+
+function hasOwn(obj, key) {
+  return Object.hasOwn(obj, key);
+}
+
+function sortNames(names) {
+  return names.slice().sort();
+}
+
+function yamlMapping(value) {
+  return isPlainObject(value) ? value : null;
+}
+
+function loadYamlMapping(text) {
+  try {
+    return yamlMapping(yaml.load(text, { schema: yaml.JSON_SCHEMA }));
+  } catch {
+    return null;
+  }
+}
+
+function decodedYamlText(value) {
+  const parts = [];
+  const seen = new Set();
+  const walk = node => {
+    if (same(node, null) || same(node, undefined)) return;
+    if (same(typeof node, 'string')) {
+      parts.push(node);
+      return;
+    }
+    if (notSame(typeof node, 'object')) return;
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      parts.push(key);
+      walk(node[key]);
+    }
+  };
+  walk(value);
+  return parts.join('\0');
+}
+
+function pickHashSentinel(fm, base) {
+  const decodedText = decodedYamlText(base);
+  for (let code = 0xE000; code <= 0xE0FF; code += 1) {
+    const ch = String.fromCharCode(code);
+    if (!fm.includes(ch) && !decodedText.includes(ch)) return ch;
+  }
+  for (let n = 0; ; n += 1) {
+    const tok = `__ECC_HASH_${n}__`;
+    if (!fm.includes(tok) && !decodedText.includes(tok)) return tok;
+  }
+}
+
+function restoreHashSentinel(val, sentinel, seen = new Map()) {
+  if (same(typeof val, 'string')) return val.split(sentinel).join('#');
+  if (Array.isArray(val)) {
+    if (seen.has(val)) return seen.get(val);
+    const out = [];
+    seen.set(val, out);
+    for (let i = 0; i < val.length; i += 1) {
+      out[i] = restoreHashSentinel(val[i], sentinel, seen);
+    }
+    return out;
+  }
+  if (isPlainObject(val)) {
+    if (seen.has(val)) return seen.get(val);
+    const out = {};
+    seen.set(val, out);
+    for (const key of Object.keys(val)) {
+      Object.defineProperty(out, restoreHashSentinel(key, sentinel, seen), {
+        value: restoreHashSentinel(val[key], sentinel, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  }
+  return val;
+}
+
+function deepEqual(a, b, seen = new Map()) {
+  if (same(a, b)) return true;
+  if (notSame(typeof a, typeof b)) return false;
+  if (same(a, null) || same(b, null)) return false;
+  if (notSame(Array.isArray(a), Array.isArray(b))) return false;
+  if (notSame(typeof a, 'object')) return false;
+  if (seen.get(a)?.has(b)) return true;
+  if (!seen.has(a)) seen.set(a, new Set());
+  seen.get(a).add(b);
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (notSame(aKeys.length, bKeys.length)) return false;
+  for (const key of aKeys) {
+    if (!hasOwn(b, key) || !deepEqual(a[key], b[key], seen)) return false;
+  }
+  return true;
+}
+
+function commentOnlyYamlLine(line) {
+  const text = same(line.charCodeAt(0), 0xFEFF) ? line.slice(1) : line;
+  return /^[ \t]*#/.test(text);
+}
+
+function scanYamlQuote(text, i, quote) {
+  const ch = text[i];
+  if (quote) {
+    if (same(ch, '\\') && same(quote, '"')) return { i: i + 2, quote };
+    if (same(ch, quote)) {
+      if (same(quote, "'") && same(text[i + 1], "'")) return { i: i + 2, quote };
+      return { i: i + 1, quote: '' };
+    }
+    return { i: i + 1, quote };
+  }
+  if (same(ch, '"') || same(ch, "'")) return { i: i + 1, quote: ch };
+  return { i: i + 1, quote: '' };
+}
+
+function skipYamlProps(text, start) {
+  let i = start;
+  while (i < text.length) {
+    while (same(text[i], ' ') || same(text[i], '\t')) i += 1;
+    if (same(text[i], '&') || same(text[i], '!')) {
+      if (same(text[i], '!') && same(text[i + 1], '!')) i += 1;
+      i += 1;
+      if (same(text[i], '<')) {
+        const end = text.indexOf('>', i);
+        i = same(end, -1) ? text.length : end + 1;
+      } else {
+        while (i < text.length && notSame(text[i], ' ') && notSame(text[i], '\t')) i += 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function yamlHashContext(line, hashIndex) {
+  let quote = '';
+  let colon = -1;
+  for (let i = 0; i < hashIndex;) {
+    const at = i;
+    const step = scanYamlQuote(line, i, quote);
+    i = step.i;
+    quote = step.quote;
+    if (!quote && same(line[at], ':') && same(colon, -1) && same(step.quote, '')) colon = at;
+  }
+  if (quote) return '';
+  const before = line.slice(0, hashIndex);
+  const trimmed = before.replace(/[ \t]+$/, '');
+  const last = trimmed[trimmed.length - 1];
+  if (same(last, '[') || same(last, '{') || same(last, ',')) return 'flow';
+  const seq = before.replace(/^[ \t]+/, '');
+  if (same(seq[0], '-') && (same(seq.length, 1) || same(seq[1], ' ') || same(seq[1], '\t'))
+    && same(seq.slice(skipYamlProps(seq, 1)).trim(), '')) return 'seq';
+  if (same(colon, -1)) return '';
+  return same(before.slice(skipYamlProps(before, colon + 1)).trim(), '') ? 'map' : '';
+}
+
+function emptyValueBeforeHash(line, hashIndex) {
+  return Boolean(yamlHashContext(line, hashIndex));
+}
+
+function collectionRestructured(base, restored, seen) {
+  const baseColl = Array.isArray(base) || isPlainObject(base);
+  const restColl = Array.isArray(restored) || isPlainObject(restored);
+  if (baseColl && !restColl) return true;
+  if (!baseColl || !restColl || notSame(Array.isArray(base), Array.isArray(restored))) return false;
+  const walked = seen || new WeakSet();
+  if (walked.has(base)) return false;
+  walked.add(base);
+  const keys = Array.isArray(base) ? base.map((_, i) => i) : Object.keys(base);
+  for (const key of keys) {
+    if (collectionRestructured(base[key], restored[key], walked)) return true;
+  }
+  return false;
+}
+
+function seqCommentNests(fm, line, from) {
+  const next = fm.slice(from).split(/\r\n|\n|\r/).slice(1).find(row => row.trim() && !commentOnlyYamlLine(row));
+  return Boolean(next) && next.search(/\S/) > line.search(/\S/);
+}
+
+/**
+ * Dual-parse oracle: a space/tab-prefixed `#` is a footgun when turning that
+ * `#` into a literal character changes a parsed top-level YAML value.
+ * Legal comments make the candidate throw or leave values unchanged.
+ */
+function unquotedHashFootgun(fm) {
+  if (notSame(typeof fm, 'string') || !/[ \t]#/.test(fm)) return null;
+  const base = loadYamlMapping(fm);
+  if (same(base, null)) return null;
+  const sentinel = pickHashSentinel(fm, base);
+
+  let offset = 0;
+  const n = fm.length;
+  while (offset <= n) {
+    let cr = fm.indexOf('\r', offset);
+    let lf = fm.indexOf('\n', offset);
+    if (same(cr, -1)) cr = n;
+    if (same(lf, -1)) lf = n;
+    const nl = cr < lf ? cr : lf;
+    const line = fm.slice(offset, nl);
+    if (!commentOnlyYamlLine(line)) {
+      for (let i = 1; i < line.length; i += 1) {
+        if (notSame(line[i], '#') || (notSame(line[i - 1], ' ') && notSame(line[i - 1], '\t'))) continue;
+        const hashIdx = offset + i;
+        const candidate = fm.slice(0, hashIdx) + sentinel + fm.slice(hashIdx + 1);
+        let alt;
+        try {
+          alt = yaml.load(candidate, { schema: yaml.JSON_SCHEMA });
+        } catch {
+          alt = null;
+        }
+        if (!yamlMapping(alt)) continue;
+        const restored = restoreHashSentinel(alt, sentinel);
+        const hashCtx = yamlHashContext(line, i);
+        if (hashCtx && (collectionRestructured(base, restored) || same(hashCtx, 'flow')
+          || (same(hashCtx, 'seq') && seqCommentNests(fm, line, nl)))) continue;
+        for (const key of Object.keys(base)) {
+          if (!deepEqual(base[key], restored[key])) return key;
+        }
+      }
+    }
+    if (same(nl, n)) break;
+    offset = same(fm[nl], '\r') && same(fm[nl + 1], '\n') ? nl + 2 : nl + 1;
+  }
+  return null;
+}
+
+/** YAML double-quoted scalar for skill frontmatter values. */
+function quoteSkillYamlScalar(value) {
+  return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
+    if (same(ch, '\\')) return '\\\\';
+    if (same(ch, '"')) return '\\"';
+    if (same(ch, '\n')) return '\\n';
+    if (same(ch, '\r')) return '\\r';
+    if (same(ch, '\t')) return '\\t';
+    return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  })}"`;
+}
+
+/** True when `key: raw` parses as the same YAML string as the unquoted value. */
+function skillScalarYamlSafe(key, raw, unquoted) {
+  const text = String(raw == null ? '' : raw).trim();
+  const quoted = text.startsWith("'") || text.startsWith('"');
+  // Unquoted ` #` is a YAML comment, so the parsed value can match while the
+  // emitted line still fails the unquoted-hash check.
+  if (!quoted && /\s#/.test(text)) return false;
+  try {
+    const doc = yaml.load(`${key}: ${raw}`, { schema: yaml.JSON_SCHEMA });
+    return Boolean(doc) && same(doc[key], unquoted);
+  } catch {
+    return false;
+  }
+}
+
+/** Quote name/description/argument-hint when the emitted scalar is not valid YAML. */
+function ensureQuotedSkillScalars(frontmatter) {
+  const lines = String(frontmatter).split('\n');
+  const kept = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/^(name|description|argument-hint):[ \t]*(.*)$/);
+    if (!m) {
+      kept.push(lines[i]);
+      continue;
+    }
+    const next = lines[i + 1];
+    if (next && /^\s/.test(next)) {
+      kept.push(lines[i]);
+      continue;
+    }
+    const key = m[1];
+    const raw = m[2];
+    if (/^[>|]/.test(String(raw).trim())) {
+      kept.push(lines[i]);
+      continue;
+    }
+    const unquoted = unquoteSkillYamlScalar(raw);
+    if (same(key, 'argument-hint')) {
+      if (same(String(unquoted).trim(), '')) continue;
+      kept.push(`argument-hint: ${quoteSkillYamlScalar(unquoted)}`);
+      continue;
+    }
+    if (!skillScalarYamlSafe(key, raw, unquoted)) {
+      kept.push(`${key}: ${quoteSkillYamlScalar(unquoted)}`);
+    } else {
+      kept.push(lines[i]);
+    }
+  }
+  return kept.join('\n');
+}
+
+/**
+ * Parse a single-line YAML scalar with js-yaml so trailing comments and
+ * escapes (`\uXXXX`, `\n`, `\"`, ...) round-trip. Non-string YAML (lists,
+ * numbers) keeps the raw text so argument-hint can still be quoted as a string.
+ */
+function unquoteSkillYamlScalar(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (same(raw, '')) return '';
+  try {
+    const loaded = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
+    if (same(typeof loaded, 'string')) return loaded;
+  } catch {
+    // keep the raw scalar when YAML cannot parse it
+  }
+  return raw;
+}
 
 /**
  * Language/framework skill -> rule namespace mapping for `paths:` injection
@@ -145,7 +618,16 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
     } else if (keepModelAsInherit && key === 'model') {
       kept.push('model: inherit');
     } else if (FRONTMATTER_ALLOWLIST.has(key)) {
-      kept.push(...lines.slice(i, j));
+      if (same(key, 'argument-hint') && same(j, i + 1)) {
+        const hint = unquoteSkillYamlScalar(m[2]);
+        if (same(String(hint).trim(), '')) {
+          dropped.push(key);
+        } else {
+          kept.push(`argument-hint: ${quoteSkillYamlScalar(hint)}`);
+        }
+      } else {
+        kept.push(...lines.slice(i, j));
+      }
       if (key === 'description' && paths && paths.length > 0 && !pathsInjected && !hasExistingPaths) {
         kept.push('paths:');
         for (const g of paths) kept.push(`  - "${String(g).replace(/"/g, '\\"')}"`);
@@ -414,7 +896,7 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
         meta.pathRewrites += rewritten.replacements;
         fmLines[i] = rewritten.out;
       }
-      frontmatter = fmLines.join('\n');
+      frontmatter = ensureQuotedSkillScalars(fmLines.join('\n'));
     }
 
     // 3. ordered path rules + tool tokens, line-wise with allowlist skips.
@@ -465,6 +947,31 @@ function createSkillTransform({ pathMap, builtSkills, namespaceGlobs, namespaces
 
 module.exports = {
   FRONTMATTER_ALLOWLIST,
+  BUILTIN_SLASH_COMMAND_NAMES,
+  BUILTIN_SLASH_COMMANDS,
+  SKILL_NAME_RE,
+  collidesWithBuiltinSlashCommand,
+  isLowercaseSkillName,
+  isNonEmptyTrimmedString,
+  isValidSkillPaths,
+  isPlainObject,
+  same,
+  notSame,
+  hasOwn,
+  sortNames,
+  yamlMapping,
+  loadYamlMapping,
+  pickHashSentinel,
+  restoreHashSentinel,
+  deepEqual,
+  commentOnlyYamlLine,
+  emptyValueBeforeHash,
+  collectionRestructured,
+  quoteSkillYamlScalar,
+  unquoteSkillYamlScalar,
+  unquotedHashFootgun,
+  skillScalarYamlSafe,
+  ensureQuotedSkillScalars,
   ARGUMENTS_REPLACEMENT,
   SKILL_PATH_DENYLIST,
   SKILL_PATH_EXACT,

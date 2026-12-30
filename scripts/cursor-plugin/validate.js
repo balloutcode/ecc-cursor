@@ -20,19 +20,77 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const T = require('../lib/cursor-plugin/transforms');
 const R = require('../lib/cursor-plugin/rules');
+const S = require('../lib/cursor-plugin/skills');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+let PLUGIN_ROOT = DEFAULT_PLUGIN_ROOT;
 
-const SKILL_FRONTMATTER_ALLOWLIST = new Set(['name', 'description', 'paths', 'disable-model-invocation', 'metadata']);
+const SKILL_FRONTMATTER_ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
 const AUTHOR_KEYS = new Set(['name', 'email']);
 const HOOK_ENTRY_KEYS = new Set(['command', 'type', 'timeout', 'loop_limit', 'failClosed', 'matcher']);
 
 const failures = [];
 const warnings = [];
 const fail = msg => failures.push(msg);
+
+function toPosixRel(root, full) {
+  return path.relative(root, full).split(path.sep).join('/');
+}
+
+/**
+ * Recursive bundle walk using lstat so symlink directories are not followed.
+ * Returns posix relative paths of every symlink under pluginRoot.
+ */
+function findBundleSymlinks(pluginRoot) {
+  const found = [];
+  if (!pluginRoot) return found;
+  let rootStat;
+  try {
+    rootStat = fs.lstatSync(pluginRoot);
+  } catch {
+    return found;
+  }
+  if (rootStat.isSymbolicLink()) {
+    found.push('.');
+    return found;
+  }
+  const walk = dir => {
+    let names;
+    try {
+      names = fs.readdirSync(dir).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(dir, name);
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) {
+        found.push(toPosixRel(pluginRoot, full));
+        continue;
+      }
+      if (st.isDirectory()) walk(full);
+    }
+  };
+  walk(pluginRoot);
+  return found;
+}
+
+function validateSymlinks(pluginRoot = PLUGIN_ROOT, failFn = fail) {
+  const hits = findBundleSymlinks(pluginRoot);
+  for (const rel of hits) {
+    failFn(`symlink in plugin bundle: ${rel}`);
+  }
+  return hits;
+}
 
 function listMd(dir, ext) {
   if (!fs.existsSync(dir)) return [];
@@ -161,36 +219,106 @@ function validateCommands() {
   return count;
 }
 
-function validateSkills() {
+function validateSkillFrontmatterDoc(doc, dirName, failFn) {
+  const rel = `skills/${dirName}`;
+  if (doc == null || S.notSame(typeof doc, 'object') || Array.isArray(doc)) {
+    failFn(`skill frontmatter must be a mapping: ${rel}`);
+    return;
+  }
+  for (const key of Object.keys(doc)) {
+    if (!SKILL_FRONTMATTER_ALLOWLIST.has(key)) {
+      failFn(`skill with unsupported frontmatter key '${key}': ${rel}`);
+    }
+  }
+  if (!S.isNonEmptyTrimmedString(doc.name)) {
+    failFn(`skill without name in frontmatter: ${rel}`);
+  } else {
+    if (!S.isLowercaseSkillName(doc.name)) {
+      failFn(`skill name must be lowercase: ${rel}`);
+    }
+    if (S.notSame(doc.name, dirName)) {
+      failFn(`skill name '${doc.name}' != folder '${dirName}'`);
+    }
+  }
+  if (!S.isLowercaseSkillName(dirName)) {
+    failFn(`skill folder must be lowercase: ${rel}`);
+  }
+  if (S.collidesWithBuiltinSlashCommand(dirName) || S.collidesWithBuiltinSlashCommand(doc.name)) {
+    failFn(`skill collides with built-in slash command: ${rel}`);
+  }
+  if (!S.isNonEmptyTrimmedString(doc.description)) {
+    failFn(`skill without description: ${rel}`);
+  }
+  if (S.hasOwn(doc, 'argument-hint')) {
+    if (S.notSame(typeof doc['argument-hint'], 'string')) {
+      failFn(`skill argument-hint must be a string: ${rel}`);
+    } else if (S.same(doc['argument-hint'].trim().length, 0)) {
+      failFn(`skill argument-hint must be a non-empty string: ${rel}`);
+    }
+  }
+  if (S.hasOwn(doc, 'disable-model-invocation')
+    && S.notSame(typeof doc['disable-model-invocation'], 'boolean')) {
+    failFn(`skill disable-model-invocation must be a boolean: ${rel}`);
+  }
+  if (S.hasOwn(doc, 'user-invocable')
+    && S.notSame(typeof doc['user-invocable'], 'boolean')) {
+    failFn(`skill user-invocable must be a boolean: ${rel}`);
+  }
+  if (S.hasOwn(doc, 'paths') && !S.isValidSkillPaths(doc.paths)) {
+    failFn(`skill paths must be a non-empty string or a non-empty array of non-empty strings: ${rel}`);
+  }
+  if (S.hasOwn(doc, 'metadata') && !S.isPlainObject(doc.metadata)) {
+    failFn(`skill metadata must be a plain object: ${rel}`);
+  }
+}
+
+function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
-  const skillsRoot = path.join(PLUGIN_ROOT, 'skills');
+  const skillsRoot = path.join(pluginRoot, 'skills');
   if (!fs.existsSync(skillsRoot)) return 0;
   for (const e of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!e.isDirectory()) continue;
     count += 1;
     const skillFile = path.join(skillsRoot, e.name, 'SKILL.md');
     if (!fs.existsSync(skillFile)) {
-      fail(`skill without SKILL.md: skills/${e.name}`);
+      failFn(`skill without SKILL.md: skills/${e.name}`);
       continue;
     }
-    const fm = T.splitFrontmatter(fs.readFileSync(skillFile, 'utf8')).frontmatter;
-    const name = T.getFrontmatterField(fm, 'name');
-    if (!name) {
-      fail(`skill without name in frontmatter: skills/${e.name}`);
-    } else if (name !== e.name) {
-      fail(`skill name '${name}' != folder '${e.name}'`);
+    let skillStat;
+    try {
+      skillStat = fs.lstatSync(skillFile);
+    } catch (err) {
+      failFn(`skill SKILL.md unreadable: skills/${e.name} (${err.code || err.message})`);
+      continue;
     }
-    if (!T.getFrontmatterField(fm, 'description')) fail(`skill without description: skills/${e.name}`);
-    // Cursor skill frontmatter allowlist (cursor.com/docs/context/skills;
-    // phase 4 transform): name, description, paths, disable-model-invocation,
-    // metadata
-    if (fm) {
-      for (const line of fm.split(/\r?\n/)) {
-        const m = line.match(/^([A-Za-z][\w-]*):/);
-        if (m && !SKILL_FRONTMATTER_ALLOWLIST.has(m[1])) {
-          fail(`skill with unsupported frontmatter key '${m[1]}': skills/${e.name}`);
-        }
-      }
+    if (!skillStat.isFile()) {
+      failFn(`skill SKILL.md is not a file: skills/${e.name}`);
+      continue;
+    }
+    let skillText;
+    try {
+      skillText = fs.readFileSync(skillFile, 'utf8');
+    } catch (err) {
+      failFn(`skill SKILL.md unreadable: skills/${e.name} (${err.code || err.message})`);
+      continue;
+    }
+    const fm = T.splitFrontmatter(skillText).frontmatter;
+    if (!fm) {
+      failFn(`skill without name in frontmatter: skills/${e.name}`);
+      failFn(`skill without description: skills/${e.name}`);
+      continue;
+    }
+    let doc;
+    try {
+      doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
+    } catch {
+      failFn(`skill invalid YAML frontmatter: skills/${e.name}`);
+      continue;
+    }
+    validateSkillFrontmatterDoc(doc, e.name, failFn);
+    const hashKey = S.unquotedHashFootgun(fm);
+    if (S.same(typeof hashKey, 'string')) {
+      failFn(`skill unquoted YAML # in '${hashKey}': skills/${e.name}`);
     }
   }
   return count;
@@ -306,36 +434,73 @@ function validateMcp(manifest) {
   }
 }
 
-if (require.main === module) {
-  const manifest = validateManifest();
-  if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
-  if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
-  const counts = {
-    agents: validateAgents(),
-    commands: validateCommands(),
-    skills: validateSkills(),
-    rules: validateRules(),
-  };
-  if (manifest) validateMcp(manifest);
-  validateHooksFile();
+function cliErrorMessage(err) {
+  if (err && err.message) return String(err.message).split('\n')[0];
+  return String(err);
+}
 
-  console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
-  for (const w of warnings) console.log(`  WARN: ${w}`);
-  for (const f of failures) console.error(`  FAIL: ${f}`);
-  if (failures.length > 0) {
-    console.error(`validate FAILED: ${failures.length} failure(s), ${warnings.length} warning(s)`);
-    process.exit(1);
+function pluginRootFromArgv(argv) {
+  const list = argv || [];
+  for (let i = 0; i < list.length; i += 1) {
+    const a = list[i];
+    if (S.same(a, '--root')) {
+      const value = list[i + 1];
+      if (!value) throw new Error('Missing --root value');
+      return path.resolve(value);
+    }
+    if (S.same(typeof a, 'string') && a.startsWith('--root=')) {
+      const value = a.slice('--root='.length);
+      if (!value) throw new Error('Missing --root value');
+      return path.resolve(value);
+    }
   }
-  console.log(`validate OK (${warnings.length} warning(s))`);
+  return DEFAULT_PLUGIN_ROOT;
 }
 
 module.exports = {
   validateManifest,
   validateRules,
+  validateSkills,
+  validateSkillFrontmatterDoc,
+  validateSymlinks,
+  findBundleSymlinks,
   validateMcp,
   undeclaredMcpVariables,
   authorKeyErrors,
   hookEntryKeyErrors,
+  pluginRootFromArgv,
+  cliErrorMessage,
   AUTHOR_KEYS,
   HOOK_ENTRY_KEYS,
+  SKILL_FRONTMATTER_ALLOWLIST,
 };
+
+if (S.same(require.main, module)) {
+  try {
+    PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
+    validateSymlinks(PLUGIN_ROOT);
+    const manifest = validateManifest();
+    if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
+    if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
+    const counts = {
+      agents: validateAgents(),
+      commands: validateCommands(),
+      skills: validateSkills(),
+      rules: validateRules(),
+    };
+    if (manifest) validateMcp(manifest);
+    validateHooksFile();
+
+    console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
+    for (const w of warnings) console.log(`  WARN: ${w}`);
+    for (const f of failures) console.error(`  FAIL: ${f}`);
+    if (failures.length > 0) {
+      console.error(`validate FAILED: ${failures.length} failure(s), ${warnings.length} warning(s)`);
+      process.exit(1);
+    }
+    console.log(`validate OK (${warnings.length} warning(s))`);
+  } catch (err) {
+    console.error(cliErrorMessage(err));
+    process.exit(1);
+  }
+}
