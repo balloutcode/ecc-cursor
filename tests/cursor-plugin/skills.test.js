@@ -34,6 +34,10 @@ const {
   findBundleSymlinks,
   validateSkillFrontmatterDoc,
   pluginRootFromArgv,
+  validateSymlinks,
+  validateMcp,
+  cliErrorMessage,
+  SKILL_FRONTMATTER_ALLOWLIST,
 } = require('../../scripts/cursor-plugin/validate');
 
 function runNode(args, options = {}) {
@@ -1305,6 +1309,133 @@ function runTests() {
       assert.ok(String(ran.stderr).includes('LICENSE missing'), ran.stderr);
     } finally {
       fs.rmSync(missingLicense, { recursive: true, force: true });
+    }
+  });
+
+  t('skill helpers and YAML quoting pin remaining mutation edges', () => {
+    assert.ok(S.SKILL_NAME_RE instanceof RegExp);
+    assert.strictEqual(S.SKILL_NAME_RE.test('abc-1'), true);
+    assert.strictEqual(S.SKILL_NAME_RE.test('Abc'), false);
+    assert.strictEqual(S.ensureQuotedSkillScalars('description:\twait: here'), 'description: "wait: here"');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: wait: here'), 'description: "wait: here"');
+    assert.strictEqual(
+      S.ensureQuotedSkillScalars('description: wait: here\n  continued'),
+      'description: wait: here\n  continued',
+    );
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: |'), 'description: |');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: >'), 'description: >');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description:  |'), 'description:  |');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: a: b | c'), 'description: "a: b | c"');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: a: b > c'), 'description: "a: b > c"');
+    assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint: "  "'), '');
+    assert.strictEqual(S.unquoteSkillYamlScalar(12), '12');
+    assert.strictEqual(S.unquoteSkillYamlScalar(true), 'true');
+    assert.strictEqual(S.skillScalarYamlSafe('description', undefined, ''), false);
+    assert.strictEqual(S.skillScalarYamlSafe('description', null, ''), false);
+  });
+
+  t('validate helpers pin mapping, collisions, schema, MCP, and CLI errors', () => {
+    const failures = [];
+    const failFn = msg => failures.push(msg);
+    validateSkillFrontmatterDoc('nope', 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'abc!', description: 'does work' }, 'abc!', failFn);
+    validateSkillFrontmatterDoc({ name: 'review', description: 'does work' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work' }, 'Review', failFn);
+    assert.deepStrictEqual(failures, [
+      'skill frontmatter must be a mapping: skills/demo',
+      'skill name must be lowercase: skills/abc!',
+      'skill folder must be lowercase: skills/abc!',
+      "skill name 'review' != folder 'demo'",
+      'skill collides with built-in slash command: skills/demo',
+      "skill name 'demo' != folder 'Review'",
+      'skill folder must be lowercase: skills/Review',
+      'skill collides with built-in slash command: skills/Review',
+    ]);
+
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: 0123\n---\n\n# demo\n',
+    }, found => {
+      assert.deepStrictEqual(found, []);
+    });
+    withValidateSkills({
+      demo: '# no frontmatter\n',
+    }, found => {
+      assert.deepStrictEqual(found, [
+        'skill without name in frontmatter: skills/demo',
+        'skill without description: skills/demo',
+      ]);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "unterminated\n---\n\n# demo\n',
+    }, found => {
+      assert.deepStrictEqual(found, ['skill invalid YAML frontmatter: skills/demo']);
+    });
+    const dirTmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-skillmd-dir2-'));
+    try {
+      fs.mkdirSync(path.join(dirTmp, 'skills', 'demo', 'SKILL.md'), { recursive: true });
+      const found = [];
+      validateSkills(dirTmp, msg => found.push(msg));
+      assert.deepStrictEqual(found, ['skill SKILL.md is not a file: skills/demo']);
+    } finally {
+      fs.rmSync(dirTmp, { recursive: true, force: true });
+    }
+
+    const linkTmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-symlink-order-'));
+    try {
+      fs.symlinkSync('missing-z', path.join(linkTmp, 'z-link'));
+      fs.symlinkSync('missing-a', path.join(linkTmp, 'a-link'));
+      assert.deepStrictEqual(findBundleSymlinks(linkTmp), ['a-link', 'z-link']);
+      const hits = [];
+      assert.deepStrictEqual(validateSymlinks(linkTmp, msg => hits.push(msg)), ['a-link', 'z-link']);
+      assert.deepStrictEqual(hits, [
+        'symlink in plugin bundle: a-link',
+        'symlink in plugin bundle: z-link',
+      ]);
+      assert.doesNotThrow(() => validateSymlinks(linkTmp));
+    } finally {
+      fs.rmSync(linkTmp, { recursive: true, force: true });
+    }
+
+    const seen = [];
+    const origLstat = fs.lstatSync;
+    fs.lstatSync = function patchedRoot(p, ...rest) {
+      seen.push(String(p));
+      return origLstat.call(fs, p, ...rest);
+    };
+    try {
+      assert.deepStrictEqual(validateSymlinks(), []);
+    } finally {
+      fs.lstatSync = origLstat;
+    }
+    assert.ok(seen.some(p => p === OUT_ROOT || p.startsWith(OUT_ROOT + path.sep)), seen.join(' | '));
+
+    assert.ok(SKILL_FRONTMATTER_ALLOWLIST.has('description'));
+    assert.strictEqual(typeof validateMcp, 'function');
+    assert.strictEqual(pluginRootFromArgv([1, '--root=/tmp/ecc-root-c']), path.resolve('/tmp/ecc-root-c'));
+
+    assert.strictEqual(cliErrorMessage(new Error('first\nsecond')), 'first');
+    assert.strictEqual(cliErrorMessage(new Error('')), 'Error');
+    assert.strictEqual(cliErrorMessage('plain'), 'plain');
+    assert.strictEqual(cliErrorMessage(null), 'null');
+    assert.strictEqual(cliErrorMessage({ message: 12 }), '12');
+    assert.strictEqual(cliErrorMessage({}), '[object Object]');
+
+    const loaded = runNode(['-e', "require('./scripts/cursor-plugin/validate'); console.log('loaded-validate')"]);
+    assert.strictEqual(loaded.status, 0, loaded.stderr);
+    assert.ok(String(loaded.stdout).includes('loaded-validate'), loaded.stdout);
+    assert.ok(!String(loaded.stdout).includes('ecc-cursor validate'), loaded.stdout);
+
+    const mcpTmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-mcp-'));
+    try {
+      fs.cpSync(OUT_ROOT, mcpTmp, { recursive: true });
+      fs.writeFileSync(path.join(mcpTmp, 'mcp.json'), JSON.stringify({
+        mcpServers: { demo: { env: { TOKEN: '${UNDECLARED_TOKEN}' } } },
+      }));
+      const ran = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', mcpTmp]);
+      assert.notStrictEqual(ran.status, 0, ran.stdout + ran.stderr);
+      assert.ok(String(ran.stderr).includes('mcp.json uses ${UNDECLARED_TOKEN}'), ran.stderr);
+    } finally {
+      fs.rmSync(mcpTmp, { recursive: true, force: true });
     }
   });
 

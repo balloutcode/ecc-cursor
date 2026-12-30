@@ -233,14 +233,14 @@ function validateSkillFrontmatterDoc(doc, dirName, failFn) {
   if (!S.isNonEmptyTrimmedString(doc.name)) {
     failFn(`skill without name in frontmatter: ${rel}`);
   } else {
-    if (!S.isLowercaseSkillName(doc.name) || S.notSame(doc.name, doc.name.toLowerCase())) {
+    if (!S.isLowercaseSkillName(doc.name)) {
       failFn(`skill name must be lowercase: ${rel}`);
     }
     if (S.notSame(doc.name, dirName)) {
       failFn(`skill name '${doc.name}' != folder '${dirName}'`);
     }
   }
-  if (!S.isLowercaseSkillName(dirName) || S.notSame(dirName, dirName.toLowerCase())) {
+  if (!S.isLowercaseSkillName(dirName)) {
     failFn(`skill folder must be lowercase: ${rel}`);
   }
   if (S.collidesWithBuiltinSlashCommand(dirName) || S.collidesWithBuiltinSlashCommand(doc.name)) {
@@ -427,6 +427,11 @@ function validateMcp(manifest) {
   }
 }
 
+function cliErrorMessage(err) {
+  if (err && err.message) return String(err.message).split('\n')[0];
+  return String(err);
+}
+
 function pluginRootFromArgv(argv) {
   const list = argv || [];
   for (let i = 0; i < list.length; i += 1) {
@@ -457,6 +462,7 @@ module.exports = {
   authorKeyErrors,
   hookEntryKeyErrors,
   pluginRootFromArgv,
+  cliErrorMessage,
   AUTHOR_KEYS,
   HOOK_ENTRY_KEYS,
   SKILL_FRONTMATTER_ALLOWLIST,
@@ -487,8 +493,7 @@ if (S.same(require.main, module)) {
     }
     console.log(`validate OK (${warnings.length} warning(s))`);
   } catch (err) {
-    const message = err && err.message ? String(err.message).split('\n')[0] : String(err);
-    console.error(message);
+    console.error(cliErrorMessage(err));
     process.exit(1);
   }
 }
