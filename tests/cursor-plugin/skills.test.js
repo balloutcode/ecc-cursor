@@ -947,6 +947,36 @@ function runTests() {
     }
   });
 
+  t('validateSkills accepts review-7 decoded PUA, proto keys, and still flags PUA exhaustion', () => {
+    const f1Cases = [
+      'name: demo\ndescription: "\\uE000 keep #hash"',
+      'name: demo\nmetadata:\n  note: "\\uE000"\ndescription: "keep #hash"',
+    ];
+    for (const fm of f1Cases) {
+      assert.strictEqual(S.unquotedHashFootgun(fm), null, fm);
+      withValidateSkills({
+        demo: `---\n${fm}\n---\n\n# demo\n`,
+      }, failures => {
+        assert.deepStrictEqual(failures, [], `${fm}: ${failures.join(' | ')}`);
+      });
+    }
+    const f2 = 'name: demo\ndescription: "does work"\nmetadata:\n  __proto__: "ok #x"';
+    assert.strictEqual(S.unquotedHashFootgun(f2), null, f2);
+    withValidateSkills({
+      demo: `---\n${f2}\n---\n\n# demo\n`,
+    }, failures => {
+      assert.deepStrictEqual(failures, [], failures.join(' | '));
+    });
+    const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
+    const f3 = `name: demo\ndescription: foo #bar\nmetadata:\n  note: "${filled}"`;
+    assert.strictEqual(S.unquotedHashFootgun(f3), 'description', f3);
+    withValidateSkills({
+      demo: `---\n${f3}\n---\n\n# demo\n`,
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'description'")), failures.join(' | '));
+    });
+  });
+
   t('validateSkills hash oracle branches for nested arrays, sentinels, and comments', () => {
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
     assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
@@ -1153,7 +1183,7 @@ function runTests() {
     assert.strictEqual(S.unquotedHashFootgun('description: foo #bar\n'), 'description');
     assert.strictEqual(S.unquotedHashFootgun('name: demo'), null);
     const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
-    assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), null);
+    assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), 'description');
     assert.strictEqual(S.unquotedHashFootgun('description: foo#bar'), null);
     assert.strictEqual(S.unquotedHashFootgun('# only comment #here'), null);
     assert.strictEqual(S.unquotedHashFootgun('description: "keep"\n# comment #x'), null);

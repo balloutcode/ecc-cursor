@@ -734,6 +734,68 @@ function runTests() {
     }
   });
 
+  t('review-7 F1 F2 F3 hash sentinel, proto keys, and PUA exhaustion', () => {
+    const f1Cases = [
+      'name: demo\ndescription: "\\uE000 keep #hash"',
+      'name: demo\ndescription: "\\ue000 keep #hash"',
+      'name: demo\ndescription: "\\U0000E000 keep #hash"',
+      'name: demo\nmetadata:\n  note: "\\uE000"\ndescription: "keep #hash"',
+    ];
+    for (const fm of f1Cases) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      const body = `---\n${fm}\n---\n\n# demo\n`;
+      withBundle({ demo: body }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+      const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f1-'));
+      try {
+        fs.mkdirSync(path.join(tmp, 'skills', 'demo'), { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'), body);
+        const failures = [];
+        validateSkills(tmp, msg => failures.push(msg));
+        assert.deepStrictEqual(failures, [], `${fm}: ${failures.join(' | ')}`);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+
+    const f2 = 'name: demo\ndescription: "does work"\nmetadata:\n  __proto__: "ok #x"';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(f2), null, f2);
+    const f2Body = `---\n${f2}\n---\n\n# demo\n`;
+    withBundle({ demo: f2Body }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    const f2Tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f2-'));
+    try {
+      fs.mkdirSync(path.join(f2Tmp, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(f2Tmp, 'skills', 'demo', 'SKILL.md'), f2Body);
+      const failures = [];
+      validateSkills(f2Tmp, msg => failures.push(msg));
+      assert.deepStrictEqual(failures, []);
+    } finally {
+      fs.rmSync(f2Tmp, { recursive: true, force: true });
+    }
+
+    const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
+    const f3 = `name: demo\ndescription: foo #bar\nmetadata:\n  note: "${filled}"`;
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(f3), 'description', f3);
+    expectFail({
+      demo: `---\n${f3}\n---\n\n# demo\n`,
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
+    const f3Tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f3-'));
+    try {
+      fs.mkdirSync(path.join(f3Tmp, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(f3Tmp, 'skills', 'demo', 'SKILL.md'), `---\n${f3}\n---\n\n# demo\n`);
+      const failures = [];
+      validateSkills(f3Tmp, msg => failures.push(msg));
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'description'")), failures.join(' | '));
+    } finally {
+      fs.rmSync(f3Tmp, { recursive: true, force: true });
+    }
+  });
+
   t('unquotedHashFootgun oracle branches: arrays, sentinels, comments, and nested values', () => {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
@@ -996,7 +1058,7 @@ function runTests() {
     assert.strictEqual(S.unquotedHashFootgun('description: "keep"\n# comment #x'), null);
     assert.strictEqual(S.unquotedHashFootgun(['description: foo #bar']), null);
     const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
-    assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), null);
+    assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), 'description');
     assert.strictEqual(S.unquotedHashFootgun('name: "x\uE000y"\ndescription: foo #bar'), 'description');
     assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: 1\n  b:\n    c: foo #bar'), 'metadata');
     assert.strictEqual(S.unquotedHashFootgun('paths:\n  - foo\n  - bar #x'), 'paths');
@@ -1015,12 +1077,21 @@ function runTests() {
     const allButLast = Array.from({ length: 255 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
     assert.strictEqual(S.pickHashSentinel(allButLast), '\uE0FF');
     const allPua = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
-    assert.strictEqual(S.pickHashSentinel(allPua), null);
+    assert.strictEqual(S.pickHashSentinel(allPua), '__ECC_HASH_0__');
+    assert.strictEqual(S.pickHashSentinel(`${allPua}__ECC_HASH_0__`), '__ECC_HASH_1__');
+    const escapedPua = S.loadYamlMapping('description: "\\uE000 keep #hash"');
+    assert.strictEqual(S.pickHashSentinel('description: "\\uE000 keep #hash"', escapedPua), '\uE001');
+    const protoBase = S.loadYamlMapping('metadata:\n  __proto__: "\\uE000"');
+    assert.strictEqual(S.pickHashSentinel('metadata:\n  __proto__: "\\uE000"', protoBase), '\uE001');
     const oddsFree = Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? String.fromCharCode(0xE000 + i) : '')).join('');
     assert.strictEqual(S.pickHashSentinel(oddsFree), '\uE001');
     assert.strictEqual(S.restoreHashSentinel('a\uE000b', '\uE000'), 'a#b');
     assert.deepStrictEqual(S.restoreHashSentinel(['a\uE000', 1], '\uE000'), ['a#', 1]);
     assert.deepStrictEqual(S.restoreHashSentinel({ 'k\uE000': 'v\uE000' }, '\uE000'), { 'k#': 'v#' });
+    const protoSrc = S.loadYamlMapping('metadata:\n  __proto__: "ok#x"').metadata;
+    const protoRestored = S.restoreHashSentinel(protoSrc, '\uE000');
+    assert.ok(Object.hasOwn(protoRestored, '__proto__'));
+    assert.strictEqual(Object.getOwnPropertyDescriptor(protoRestored, '__proto__').value, 'ok#x');
     assert.strictEqual(S.restoreHashSentinel(7, '\uE000'), 7);
     assert.strictEqual(S.restoreHashSentinel(null, '\uE000'), null);
     assert.strictEqual(S.deepEqual(1, 1), true);
@@ -1038,6 +1109,11 @@ function runTests() {
     assert.strictEqual(S.deepEqual({ a: 1 }, { b: 1 }), false);
     assert.strictEqual(S.deepEqual({ a: 1, b: 2 }, { a: 1 }), false);
     assert.strictEqual(S.deepEqual({ a: [1] }, { a: [1] }), true);
+    const nullProto = Object.create(null);
+    nullProto.a = 1;
+    nullProto.__proto__ = 'ok';
+    assert.strictEqual(S.deepEqual(nullProto, { a: 1, ['__proto__']: 'ok' }), true);
+    assert.strictEqual(S.deepEqual({ a: 1, ['__proto__']: 'ok' }, nullProto), true);
     assert.strictEqual(S.commentOnlyYamlLine('# x'), true);
     assert.strictEqual(S.commentOnlyYamlLine('  # x'), true);
     assert.strictEqual(S.commentOnlyYamlLine('\t# x'), true);

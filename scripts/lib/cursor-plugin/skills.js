@@ -213,12 +213,41 @@ function loadYamlMapping(text) {
   }
 }
 
-function pickHashSentinel(fm) {
+function decodedYamlText(value) {
+  const parts = [];
+  const seen = new Set();
+  const walk = node => {
+    if (same(node, null) || same(node, undefined)) return;
+    if (same(typeof node, 'string')) {
+      parts.push(node);
+      return;
+    }
+    if (notSame(typeof node, 'object')) return;
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      parts.push(key);
+      walk(node[key]);
+    }
+  };
+  walk(value);
+  return parts.join('\0');
+}
+
+function pickHashSentinel(fm, base) {
+  const decodedText = decodedYamlText(base);
   for (let code = 0xE000; code <= 0xE0FF; code += 1) {
     const ch = String.fromCharCode(code);
-    if (!fm.includes(ch)) return ch;
+    if (!fm.includes(ch) && !decodedText.includes(ch)) return ch;
   }
-  return null;
+  for (let n = 0; ; n += 1) {
+    const tok = `__ECC_HASH_${n}__`;
+    if (!fm.includes(tok) && !decodedText.includes(tok)) return tok;
+  }
 }
 
 function restoreHashSentinel(value, sentinel) {
@@ -227,7 +256,12 @@ function restoreHashSentinel(value, sentinel) {
   if (isPlainObject(value)) {
     const out = {};
     for (const key of Object.keys(value)) {
-      out[restoreHashSentinel(key, sentinel)] = restoreHashSentinel(value[key], sentinel);
+      Object.defineProperty(out, restoreHashSentinel(key, sentinel), {
+        value: restoreHashSentinel(value[key], sentinel),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return out;
   }
@@ -282,8 +316,7 @@ function unquotedHashFootgun(fm) {
   if (notSame(typeof fm, 'string') || !/[ \t]#/.test(fm)) return null;
   const base = loadYamlMapping(fm);
   if (same(base, null)) return null;
-  const sentinel = pickHashSentinel(fm);
-  if (same(sentinel, null)) return null;
+  const sentinel = pickHashSentinel(fm, base);
 
   let offset = 0;
   const n = fm.length;
