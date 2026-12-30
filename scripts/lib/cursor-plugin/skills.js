@@ -201,6 +201,133 @@ function sortNames(names) {
   return names.slice().sort();
 }
 
+function quotedScalarEnd(value) {
+  if (value == null) return -1;
+  const quote = value[0];
+  if (notSame(quote, '"') && notSame(quote, "'")) return -1;
+  const n = value.length;
+  if (same(quote, "'")) {
+    let i = 1;
+    while (notSame(i, n)) {
+      if (notSame(value[i], "'")) {
+        i += 1;
+        continue;
+      }
+      const next = i + 1;
+      if (same(value[next], "'")) {
+        i = next + 1;
+        continue;
+      }
+      return i;
+    }
+    return -1;
+  }
+  let i = 1;
+  while (notSame(i, n)) {
+    if (same(value[i], '\\')) {
+      i += 1;
+      if (same(i, n)) return -1;
+      i += 1;
+      continue;
+    }
+    if (same(value[i], '"')) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * True when `value` has `#` outside closed quotes and the `#` is at the start
+ * or preceded by whitespace. Closed `'...'` / `"..."` regions (including inside
+ * `[...]` / `{...}`) are skipped; an unclosed quote does not hide a later `#`.
+ */
+function unquotedHashInValue(value) {
+  const n = value.length;
+  let i = 0;
+  while (notSame(i, n)) {
+    const end = quotedScalarEnd(value.slice(i));
+    if (end > -1) {
+      i = i + end + 1;
+      continue;
+    }
+    if (same(value[i], '#') && (same(i, 0) || /\s/.test(value[i - 1]))) return true;
+    i += 1;
+  }
+  return false;
+}
+
+function stripTrailingYamlComment(value) {
+  return String(value == null ? '' : value).replace(/\s+#.*$/, '');
+}
+
+function isYamlBlockScalarIndicator(value) {
+  const indicator = stripTrailingYamlComment(value).trim();
+  return /^[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
+}
+
+function hashFootgunInValue(value) {
+  const end = quotedScalarEnd(value);
+  if (end > -1) {
+    const rest = value.slice(end + 1).trim();
+    if (rest.startsWith('#')) return false;
+  }
+  return same(unquotedHashInValue(value), true);
+}
+
+function indentedYamlValue(line) {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('-')) return trimmed.slice(1).trim();
+  return trimmed.slice(trimmed.indexOf(':') + 1).trim();
+}
+
+function leadingYamlIndent(line) {
+  let n = 0;
+  const s = String(line);
+  while (n < s.length && (same(s[n], ' ') || same(s[n], '\t'))) n += 1;
+  return n;
+}
+
+function unquotedHashFootgun(frontmatter) {
+  let currentKey = '';
+  let blockScalarIndent = null;
+  for (const line of String(frontmatter).split(/\r?\n/)) {
+    if (line.indexOf('\r') > -1) continue;
+    if (same(line, '')) continue;
+    const indent = leadingYamlIndent(line);
+    const trimmed = line.trim();
+    if (blockScalarIndent !== null) {
+      if (same(trimmed, '')) continue;
+      if (indent > blockScalarIndent) continue;
+      blockScalarIndent = null;
+    }
+    if (trimmed.startsWith('#')) continue;
+    if (/^[ \t]/.test(line)) {
+      if (same(currentKey, '')) continue;
+      const indentedValue = indentedYamlValue(line);
+      if (isYamlBlockScalarIndicator(indentedValue)) {
+        blockScalarIndent = indent;
+        continue;
+      }
+      if (notSame(hashFootgunInValue(indentedValue), false)) return currentKey;
+      continue;
+    }
+    if (!/^[A-Za-z][\w-]*:/.test(line)) {
+      currentKey = '';
+      continue;
+    }
+    const colon = line.indexOf(':');
+    const key = line.slice(0, colon);
+    const value = line.slice(colon + 1).trimStart();
+    currentKey = key;
+    if (isYamlBlockScalarIndicator(value)) {
+      blockScalarIndent = indent;
+      continue;
+    }
+    if (notSame(hashFootgunInValue(value), false)) return key;
+  }
+  return null;
+}
+
 /** YAML double-quoted scalar for skill frontmatter values. */
 function quoteSkillYamlScalar(value) {
   return `"${String(value).replace(/[\\\u0000-\u001F\u2028\u2029"]/g, ch => {
@@ -218,7 +345,7 @@ function skillScalarYamlSafe(key, raw, unquoted) {
   const text = String(raw == null ? '' : raw).trim();
   const quoted = text.startsWith("'") || text.startsWith('"');
   // Unquoted ` #` is a YAML comment, so the parsed value can match while the
-  // emitted line still fails skills-frontmatter's unquoted-hash check.
+  // emitted line still fails the unquoted-hash check.
   if (!quoted && /\s#/.test(text)) return false;
   try {
     const doc = yaml.load(`${key}: ${raw}`, { schema: yaml.JSON_SCHEMA });
@@ -734,6 +861,9 @@ module.exports = {
   sortNames,
   quoteSkillYamlScalar,
   unquoteSkillYamlScalar,
+  quotedScalarEnd,
+  unquotedHashInValue,
+  unquotedHashFootgun,
   skillScalarYamlSafe,
   ensureQuotedSkillScalars,
   ARGUMENTS_REPLACEMENT,

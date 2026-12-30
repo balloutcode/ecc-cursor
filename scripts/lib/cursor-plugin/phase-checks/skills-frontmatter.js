@@ -31,107 +31,6 @@ function listBuiltSkillDirs(root) {
   return { names, failure: null };
 }
 
-function quotedScalarEnd(value) {
-  if (value == null) return -1;
-  const quote = value[0];
-  if (S.notSame(quote, '"') && S.notSame(quote, "'")) return -1;
-  const n = value.length;
-  if (S.same(quote, "'")) {
-    let i = 1;
-    while (S.notSame(i, n)) {
-      if (S.notSame(value[i], "'")) {
-        i += 1;
-        continue;
-      }
-      const next = i + 1;
-      if (S.same(value[next], "'")) {
-        i = next + 1;
-        continue;
-      }
-      return i;
-    }
-    return -1;
-  }
-  let i = 1;
-  while (S.notSame(i, n)) {
-    if (S.same(value[i], '\\')) {
-      i += 1;
-      if (S.same(i, n)) return -1;
-      i += 1;
-      continue;
-    }
-    if (S.same(value[i], '"')) return i;
-    i += 1;
-  }
-  return -1;
-}
-
-/**
- * True when `value` has `#` outside closed quotes and the `#` is at the start
- * or preceded by whitespace. Closed `'...'` / `"..."` regions (including inside
- * `[...]` / `{...}`) are skipped; an unclosed quote does not hide a later `#`.
- */
-function unquotedHashInValue(value) {
-  const n = value.length;
-  let i = 0;
-  while (S.notSame(i, n)) {
-    const end = quotedScalarEnd(value.slice(i));
-    if (end > -1) {
-      i = i + end + 1;
-      continue;
-    }
-    if (S.same(value[i], '#') && (S.same(i, 0) || /\s/.test(value[i - 1]))) return true;
-    i += 1;
-  }
-  return false;
-}
-
-function isYamlBlockScalarIndicator(value) {
-  const indicator = value.trim();
-  return /^[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
-}
-
-function hashFootgunInValue(value) {
-  const end = quotedScalarEnd(value);
-  if (end > -1) {
-    const rest = value.slice(end + 1).trim();
-    if (rest.startsWith('#')) return false;
-  }
-  return S.same(unquotedHashInValue(value), true);
-}
-
-function indentedYamlValue(line) {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('-')) return trimmed.slice(1).trim();
-  return trimmed.slice(trimmed.indexOf(':') + 1).trim();
-}
-
-function unquotedHashFootgun(frontmatter) {
-  let currentKey = '';
-  let inBlockScalar;
-  for (const line of String(frontmatter).split(/\r?\n/)) {
-    if (line.indexOf('\r') > -1) continue;
-    if (S.same(line, '')) continue;
-    if (/^[ \t]/.test(line)) {
-      if (S.same(inBlockScalar, true)) continue;
-      if (S.same(currentKey, '')) continue;
-      if (S.notSame(hashFootgunInValue(indentedYamlValue(line)), false)) return currentKey;
-      continue;
-    }
-    if (!/^[A-Za-z][\w-]*:/.test(line)) {
-      currentKey = '';
-      continue;
-    }
-    const colon = line.indexOf(':');
-    const key = line.slice(0, colon);
-    const value = line.slice(colon + 1).trimStart();
-    currentKey = key;
-    inBlockScalar = isYamlBlockScalarIndicator(value);
-    if (S.notSame(hashFootgunInValue(value), false)) return key;
-  }
-  return null;
-}
-
 function skillFrontmatterFailure(doc, dirName, rel) {
   if (doc == null || S.notSame(typeof doc, 'object') || Array.isArray(doc)) {
     return `${rel}: frontmatter must be a mapping`;
@@ -246,7 +145,7 @@ function run(ctx) {
       hintN += 1;
     }
 
-    const hashKey = unquotedHashFootgun(fm);
+    const hashKey = S.unquotedHashFootgun(fm);
     if (hashKey) {
       return { ok: false, details: `${rel}: unquoted YAML # in '${hashKey}'` };
     }
@@ -256,4 +155,10 @@ function run(ctx) {
   return { ok: true, details };
 }
 
-module.exports = { run, unquotedHashFootgun, unquotedHashInValue, quotedScalarEnd, skillFrontmatterFailure };
+module.exports = {
+  run,
+  unquotedHashFootgun: S.unquotedHashFootgun,
+  unquotedHashInValue: S.unquotedHashInValue,
+  quotedScalarEnd: S.quotedScalarEnd,
+  skillFrontmatterFailure,
+};

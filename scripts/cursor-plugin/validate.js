@@ -277,7 +277,6 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
   const skillsRoot = path.join(pluginRoot, 'skills');
   if (!fs.existsSync(skillsRoot)) return 0;
-  const { unquotedHashFootgun } = require('../lib/cursor-plugin/phase-checks/skills-frontmatter');
   for (const e of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!e.isDirectory()) continue;
     count += 1;
@@ -300,7 +299,7 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
       continue;
     }
     validateSkillFrontmatterDoc(doc, e.name, failFn);
-    const hashKey = unquotedHashFootgun(fm);
+    const hashKey = S.unquotedHashFootgun(fm);
     if (hashKey) {
       failFn(`skill unquoted YAML # in '${hashKey}': skills/${e.name}`);
     }

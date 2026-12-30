@@ -806,6 +806,37 @@ function runTests() {
     });
   });
 
+  t('validateSkills accepts nested block scalars, indicator comments, and indented YAML comments', () => {
+    const passBodies = [
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |-\n    foo #bar\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: >-\n    foo #bar\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |\n    foo #bar\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |2\n    foo #bar\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: >- # header comment\n  foo #bar stays\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: | # comment\n  foo #bar stays\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: |- # comment\n  foo #bar stays\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: |2- # comment\n  foo #bar stays\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\npaths:\n  # keep hashes\n  - foo\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  # keep hashes\n  note: ok\n---\n\n# demo\n',
+    ];
+    for (const body of passBodies) {
+      withValidateSkills({ demo: body }, failures => {
+        assert.deepStrictEqual(failures, [], `${body}\n${failures.join(' | ')}`);
+      });
+    }
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |-\n    foo #bar\n  other: bad #oops\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'metadata'")), failures.join(' | '));
+    });
+    const validateSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js'), 'utf8');
+    assert.ok(!validateSrc.includes('phase-checks'), validateSrc);
+    assert.ok(!validateSrc.includes('skills-frontmatter'), validateSrc);
+    assert.strictEqual(typeof S.unquotedHashFootgun, 'function');
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  note: |-\n    foo #bar'), null);
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  note: |-\n    foo #bar\n  other: bad #oops'), 'metadata');
+  });
+
   t('validateSkills rejects unquoted YAML # in description and indented paths', () => {
     withValidateSkills({
       demo: '---\nname: demo\ndescription: fix #123 bug\n---\n\n# demo\n',

@@ -334,6 +334,68 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
   });
 
+  t('synthetic: nested block scalars, indicator comments, and indented YAML comments pass hash gates', () => {
+    const nested = [
+      'metadata:\n  note: |-\n    foo #bar',
+      'metadata:\n  note: >-\n    foo #bar',
+      'metadata:\n  note: |\n    foo #bar',
+      'metadata:\n  note: |2\n    foo #bar',
+    ];
+    for (const fm of nested) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      withBundle({
+        demo: `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`,
+      }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+    const exited = 'metadata:\n  note: |-\n    foo #bar\n  other: bad #oops';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(exited), 'metadata');
+    expectFail({
+      demo: `---\nname: demo\ndescription: "does work"\n${exited}\n---\n\n# demo\n`,
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'metadata'");
+
+    const indicatorComments = [
+      'description: >- # header comment\n  foo #bar stays',
+      'description: | # comment\n  foo #bar stays',
+      'description: |- # comment\n  foo #bar stays',
+      'description: |2- # comment\n  foo #bar stays',
+    ];
+    for (const fm of indicatorComments) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      withBundle({
+        demo: `---\nname: demo\n${fm}\n---\n\n# demo\n`,
+      }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+
+    const indentedComments = [
+      'paths:\n  # keep hashes\n  - foo',
+      'metadata:\n  # keep hashes\n  note: ok',
+    ];
+    for (const fm of indentedComments) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      withBundle({
+        demo: `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`,
+      }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+  });
+
+  t('validate.js has no dependency on phase-checks/skills-frontmatter.js', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js'), 'utf8');
+    assert.ok(!src.includes('phase-checks'), src);
+    assert.ok(!src.includes('skills-frontmatter'), src);
+    const skillsSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'lib', 'cursor-plugin', 'skills.js'), 'utf8');
+    assert.ok(skillsSrc.includes('function unquotedHashFootgun'), 'unquotedHashFootgun must live in skills.js');
+    assert.strictEqual(typeof require('../../scripts/lib/cursor-plugin/skills').unquotedHashFootgun, 'function');
+  });
+
   t('synthetic: indented block-list and block-map unquoted # is rejected; quoted and block scalars pass', () => {
     expectFail({
       demo: validSkill('demo', 'paths:\n  - foo #bar'),
