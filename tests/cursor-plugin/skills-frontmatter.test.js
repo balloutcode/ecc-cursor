@@ -362,6 +362,7 @@ function runTests() {
     assert.strictEqual(phaseCheck.quotedScalarEnd('"unterminated'), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd("'unterminated"), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\"'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\'), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd('plain'), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd('fix "quote"'), -1);
     assert.strictEqual(phaseCheck.quotedScalarEnd("fix 'quote'"), -1);
@@ -369,6 +370,9 @@ function runTests() {
     assert.strictEqual(phaseCheck.quotedScalarEnd("'"), -1);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" #note'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "ab"x #y'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:#123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('A#'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'does work' # note"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "say \\"hi\\"" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'it''s fine' # note"), null);

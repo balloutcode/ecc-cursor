@@ -66,25 +66,20 @@ function quotedScalarEnd(value) {
   return -1;
 }
 
-function frontmatterKeyValue(line) {
-  const colon = line.indexOf(':');
-  if (colon < 1) return null;
-  const key = line.slice(0, colon);
-  if (!/^[A-Za-z][\w-]*$/.test(key)) return null;
-  return { key, value: line.slice(colon + 1).trimStart() };
-}
-
 function unquotedHashFootgun(frontmatter) {
   for (const line of String(frontmatter).split(/\r?\n/)) {
-    const parsed = frontmatterKeyValue(line);
-    if (!parsed) continue;
-    const value = parsed.value;
+    if (line.indexOf('\r') !== -1) continue;
+    const colon = line.indexOf(':');
+    if (S.same(colon, -1)) continue;
+    const key = line.slice(0, colon);
+    if (!/^[A-Za-z][\w-]*$/.test(key)) continue;
+    const value = line.slice(colon + 1).trimStart();
     const end = quotedScalarEnd(value);
     if (end > -1) {
       const rest = value.slice(end + 1).trim();
       if (S.same(rest, '') || rest.startsWith('#')) continue;
     }
-    if (/(^|\s)#/.test(value)) return parsed.key;
+    if (/(^|\s)#/.test(value)) return key;
   }
   return null;
 }
