@@ -1290,6 +1290,34 @@ function runTests() {
     });
   });
 
+  t('review-10 F1 empty sequence hash items are footguns; nested seq comments stay legal', () => {
+    const caught = [
+      ['metadata:\n  tags:\n    - #123', 'metadata'],
+      ['metadata:\n  tags:\n    - #123 extra', 'metadata'],
+      ['paths:\n  - #123', 'paths'],
+      ['metadata:\n  tags:\n    - foo #bar', 'metadata'],
+    ];
+    for (const [fm, key] of caught) {
+      assert.strictEqual(S.unquotedHashFootgun(fm), key, fm);
+    }
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - # comment\n    a'), null);
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'metadata'")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123 extra\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'metadata'")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - # comment\n    a\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+  });
+
   t('validateSkills fails closed when SKILL.md is unreadable', () => {
     if (!(process.getuid && process.getuid() === 0)) {
     const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-eacces-'));

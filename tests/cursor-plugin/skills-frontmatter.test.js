@@ -1257,6 +1257,42 @@ function runTests() {
     });
   });
 
+  t('review-10 F1 empty sequence hash items fail the oracle and run(); nested seq comments pass', () => {
+    const caught = [
+      ['metadata:\n  tags:\n    - #123', 'metadata'],
+      ['metadata:\n  tags:\n    - #123 extra', 'metadata'],
+      ['paths:\n  - #123', 'paths'],
+      ['metadata:\n  tags:\n    - foo #bar', 'metadata'],
+    ];
+    for (const [fm, key] of caught) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), key, fm);
+    }
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - # comment\n    a'), null);
+    expectFail({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'metadata'");
+    expectFail({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123 extra\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'metadata'");
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - # comment\n    a\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-f1-seq-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'skills', 'demo'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'),
+        '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - #123\n---\n\n# demo\n');
+      const failures = [];
+      validateSkills(tmp, msg => failures.push(msg));
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'metadata'")), failures.join(' | '));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   t('run fails closed when SKILL.md is unreadable', () => {
     if (!(process.getuid && process.getuid() === 0)) {
     withBundle({

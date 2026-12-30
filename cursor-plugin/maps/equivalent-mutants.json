@@ -20,75 +20,75 @@
     "proof": "regexKeyword is used only as a truthiness test. Returning 2 instead of 1 still treats await/of as regex keywords, so relaxOptional keeps the same regex-versus-division decisions."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:385:7:4",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:390:7:4",
     "proof": "Dropping the /[ \\t]#/ fast path still returns null for non-strings. For a string with no space-or-tab-prefixed hash, the later scan never builds a candidate, so the function still returns null."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/skills.js:385:7",
+    "id": "logic:scripts/lib/cursor-plugin/skills.js:390:7",
     "proof": "This mutant collapses to the same source as cond 385:7:4: the fast-path regex is dropped and non-strings still return null. A string with no space-or-tab-prefixed hash still yields null because the scan finds no candidate."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:392:10:3",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:10:3",
     "proof": "while (true) still leaves the loop through if (same(nl, n)) break after the last line, so the scanned lines and returned key stay the same for every string."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:392:17",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:17",
     "proof": "offset < n skips only a trailing empty line after a final newline. That empty line contains no hash, and the last content line is still scanned because nl === n breaks after processing it."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/skills.js:400:20",
+    "id": "literal:scripts/lib/cursor-plugin/skills.js:405:20",
     "proof": "Starting the hash scan at i = 2 skips only index 1. A hash at index 1 sits on a comment-only line, which is already skipped, so every candidate hash index is unchanged."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:400:25",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:405:25",
     "proof": "i <= line.length adds one extra iteration where line[i] is undefined. undefined is not '#', so the loop continues and the candidate set is unchanged."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:420:9:2",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:425:9:2",
     "proof": "Dropping the end-of-document break sets offset to n + 1 after the last line. The while guard offset <= n then fails, so the scan still stops after the last line."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:440:23:2",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:445:23:2",
     "proof": "text is used only to detect a quoted scalar or a space-hash. null and undefined stringify to 'null' and 'undefined', which are unquoted and contain no space-hash, so the quote and hash checks stay the same."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/skills.js:440:23:2",
+    "id": "logic:scripts/lib/cursor-plugin/skills.js:445:23:2",
     "proof": "Using raw instead of the null fallback still stringifies null and undefined to 'null' and 'undefined'. Those strings are unquoted and contain no space-hash, so skillScalarYamlSafe follows the same path."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:447:12:2",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:452:12:2",
     "proof": "yaml.load(`${key}: ${raw}`) returns a mapping or throws. Boolean(mapping) is true, and a thrown or null document is already handled by the catch or by reading doc[key], so dropping Boolean(doc) does not change the result."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:458:30:2",
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:2",
     "proof": "Dropping [ \\t]* leaves separator spaces or tabs on raw. unquoteSkillYamlScalar trims, argument-hint emptiness uses trim, and the kept output line is the original source line, so ensureQuotedSkillScalars returns the same frontmatter."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:458:30:6",
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:6",
     "proof": "Matching only spaces leaves a tab separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:458:30:7",
+    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:7",
     "proof": "Matching only tabs leaves a space separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:464:9:2",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:469:9:2",
     "proof": "When next is undefined, /^\\s/.test(next) coerces to the string 'undefined' and is false. The next && guard is therefore redundant for every line array produced by split."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:470:22",
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:475:22",
     "proof": "raw is the regex capture group and is always a string, so raw.trim() and String(raw).trim() are the same value."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:476:16",
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:481:16",
     "proof": "unquoteSkillYamlScalar always returns a string, so unquoted.trim() and String(unquoted).trim() are the same value."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:496:7:2",
+    "id": "cond:scripts/lib/cursor-plugin/skills.js:501:7:2",
     "proof": "Without the empty-string return, yaml.load('') throws or yields a non-string, and the function returns raw, which is already ''. Whitespace-only input trims to '' and follows the same path."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:618:18",
+    "id": "coerce:scripts/lib/cursor-plugin/skills.js:623:18",
     "proof": "unquoteSkillYamlScalar always returns a string, so hint.trim() and String(hint).trim() are the same value."
   },
   {

@@ -376,6 +376,11 @@ function collectionRestructured(base, restored, seen) {
   return false;
 }
 
+function seqCommentNests(fm, line, from) {
+  const next = fm.slice(from).split(/\r\n|\n|\r/).slice(1).find(row => row.trim() && !commentOnlyYamlLine(row));
+  return Boolean(next) && next.search(/\S/) > line.search(/\S/);
+}
+
 /**
  * Dual-parse oracle: a space/tab-prefixed `#` is a footgun when turning that
  * `#` into a literal character changes a parsed top-level YAML value.
@@ -410,8 +415,8 @@ function unquotedHashFootgun(fm) {
         if (!yamlMapping(alt)) continue;
         const restored = restoreHashSentinel(alt, sentinel);
         const hashCtx = yamlHashContext(line, i);
-        if (hashCtx && (collectionRestructured(base, restored)
-          || same(hashCtx, 'seq') || same(hashCtx, 'flow'))) continue;
+        if (hashCtx && (collectionRestructured(base, restored) || same(hashCtx, 'flow')
+          || (same(hashCtx, 'seq') && seqCommentNests(fm, line, nl)))) continue;
         for (const key of Object.keys(base)) {
           if (!deepEqual(base[key], restored[key])) return key;
         }
