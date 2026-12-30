@@ -818,6 +818,8 @@ function runTests() {
       '---\nname: demo\ndescription: |2- # comment\n  foo #bar stays\n---\n\n# demo\n',
       '---\nname: demo\ndescription: "does work"\npaths:\n  # keep hashes\n  - foo\n---\n\n# demo\n',
       '---\nname: demo\ndescription: "does work"\nmetadata:\n  # keep hashes\n  note: ok\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: >- #\n  foo #bar stays\n---\n\n# demo\n',
+      '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |- # comment\n    foo #bar\n---\n\n# demo\n',
     ];
     for (const body of passBodies) {
       withValidateSkills({ demo: body }, failures => {

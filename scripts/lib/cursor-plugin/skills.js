@@ -257,7 +257,7 @@ function unquotedHashInValue(value) {
 }
 
 function stripTrailingYamlComment(value) {
-  return String(value == null ? '' : value).replace(/\s+#.*$/, '');
+  return String(value).replace(/\s+#.*$/, '');
 }
 
 function isYamlBlockScalarIndicator(value) {
@@ -281,10 +281,8 @@ function indentedYamlValue(line) {
 }
 
 function leadingYamlIndent(line) {
-  let n = 0;
-  const s = String(line);
-  while (n < s.length && (same(s[n], ' ') || same(s[n], '\t'))) n += 1;
-  return n;
+  const match = /^[ \t]*/.exec(line);
+  return match[0].length;
 }
 
 function unquotedHashFootgun(frontmatter) {
@@ -295,7 +293,7 @@ function unquotedHashFootgun(frontmatter) {
     if (same(line, '')) continue;
     const indent = leadingYamlIndent(line);
     const trimmed = line.trim();
-    if (blockScalarIndent !== null) {
+    if (typeof blockScalarIndent === 'number') {
       if (same(trimmed, '')) continue;
       if (indent > blockScalarIndent) continue;
       blockScalarIndent = null;

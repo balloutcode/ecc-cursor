@@ -372,6 +372,19 @@ function runTests() {
       });
     }
 
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-#x\n  still #hash'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >- #\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n\tnote: |-\n\t\tfoo #bar'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n note: |-\n  foo #bar\n other: ok'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note: |-\n  \n    still #literal\n  other: ok'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note: |- # comment\n    foo #bar'), null);
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  note: |- # comment\n    foo #bar\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+
     const indentedComments = [
       'paths:\n  # keep hashes\n  - foo',
       'metadata:\n  # keep hashes\n  note: ok',
