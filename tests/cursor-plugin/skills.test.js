@@ -752,7 +752,7 @@ function runTests() {
     withValidateSkills({
       demo: '---\nname: demo\ndescription: "does work"\nargument-hint: foo # comment\n---\n\n# demo\n',
     }, failures => {
-      assert.deepStrictEqual(failures, []);
+      assert.ok(failures.some(msg => msg.includes('unquoted YAML #')), failures.join(' | '));
     });
     withValidateSkills({
       demo: '---\nname: demo\ndescription: "does work"\nargument-hint: "foo" # comment\n---\n\n# demo\n',
@@ -803,6 +803,21 @@ function runTests() {
       demo: '---\nname: demo\ndescription: "does work"\nmetadata: "nope"\n---\n\n# demo\n',
     }, failures => {
       assert.ok(failures.includes('skill metadata must be a plain object: skills/demo'), failures.join(' | '));
+    });
+  });
+
+  t('validateSkills rejects unquoted YAML # in description and indented paths', () => {
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: fix #123 bug\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.length > 0, 'expected validateSkills to reject description: fix #123 bug');
+      assert.ok(failures.some(msg => msg.includes('unquoted YAML #') && msg.includes('description')), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - foo #bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.length > 0, 'expected validateSkills to reject paths block list with unquoted #');
+      assert.ok(failures.some(msg => msg.includes('unquoted YAML #') && msg.includes('paths')), failures.join(' | '));
     });
   });
 

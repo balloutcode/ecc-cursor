@@ -30,7 +30,6 @@ const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-
 let PLUGIN_ROOT = DEFAULT_PLUGIN_ROOT;
 
 const SKILL_FRONTMATTER_ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
-const BUILTIN_SLASH_COMMANDS = S.BUILTIN_SLASH_COMMANDS;
 const AUTHOR_KEYS = new Set(['name', 'email']);
 const HOOK_ENTRY_KEYS = new Set(['command', 'type', 'timeout', 'loop_limit', 'failClosed', 'matcher']);
 
@@ -221,12 +220,6 @@ function validateCommands() {
   return count;
 }
 
-function skillNameFromFrontmatter(fm) {
-  const raw = T.getFrontmatterField(fm, 'name');
-  if (raw == null) return null;
-  return S.unquoteSkillYamlScalar(raw);
-}
-
 function validateSkillFrontmatterDoc(doc, dirName, failFn) {
   const rel = `skills/${dirName}`;
   if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
@@ -284,6 +277,7 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
   const skillsRoot = path.join(pluginRoot, 'skills');
   if (!fs.existsSync(skillsRoot)) return 0;
+  const { unquotedHashFootgun } = require('../lib/cursor-plugin/phase-checks/skills-frontmatter');
   for (const e of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!e.isDirectory()) continue;
     count += 1;
@@ -306,6 +300,10 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
       continue;
     }
     validateSkillFrontmatterDoc(doc, e.name, failFn);
+    const hashKey = unquotedHashFootgun(fm);
+    if (hashKey) {
+      failFn(`skill unquoted YAML # in '${hashKey}': skills/${e.name}`);
+    }
   }
   return count;
 }
@@ -438,6 +436,23 @@ function pluginRootFromArgv(argv) {
   return DEFAULT_PLUGIN_ROOT;
 }
 
+module.exports = {
+  validateManifest,
+  validateRules,
+  validateSkills,
+  validateSkillFrontmatterDoc,
+  validateSymlinks,
+  findBundleSymlinks,
+  validateMcp,
+  undeclaredMcpVariables,
+  authorKeyErrors,
+  hookEntryKeyErrors,
+  pluginRootFromArgv,
+  AUTHOR_KEYS,
+  HOOK_ENTRY_KEYS,
+  SKILL_FRONTMATTER_ALLOWLIST,
+};
+
 if (require.main === module) {
   try {
     PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
@@ -468,21 +483,3 @@ if (require.main === module) {
     process.exit(1);
   }
 }
-
-module.exports = {
-  validateManifest,
-  validateRules,
-  validateSkills,
-  validateSkillFrontmatterDoc,
-  validateSymlinks,
-  findBundleSymlinks,
-  validateMcp,
-  undeclaredMcpVariables,
-  authorKeyErrors,
-  hookEntryKeyErrors,
-  pluginRootFromArgv,
-  AUTHOR_KEYS,
-  HOOK_ENTRY_KEYS,
-  SKILL_FRONTMATTER_ALLOWLIST,
-  BUILTIN_SLASH_COMMANDS,
-};

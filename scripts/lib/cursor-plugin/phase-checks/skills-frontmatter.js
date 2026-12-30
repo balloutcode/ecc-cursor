@@ -16,19 +16,19 @@ function pluginRoot(repoRoot) {
 
 function listBuiltSkillDirs(root) {
   const dir = path.join(root, 'skills');
-  if (!fs.existsSync(dir)) return [];
+  if (!fs.existsSync(dir)) return { names: [], failure: null };
   const names = [];
   for (const name of S.sortNames(fs.readdirSync(dir))) {
     const full = path.join(dir, name);
     let st;
     try {
       st = fs.lstatSync(full);
-    } catch {
-      continue;
+    } catch (err) {
+      return { failure: `skills/${name}: unreadable entry (${err.code || err.message})` };
     }
     if (st.isDirectory()) names.push(name);
   }
-  return names;
+  return { names, failure: null };
 }
 
 function quotedScalarEnd(value) {
@@ -86,19 +86,48 @@ function unquotedHashInValue(value) {
   return false;
 }
 
+function isYamlBlockScalarIndicator(value) {
+  const indicator = value.trim();
+  return /^[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
+}
+
+function hashFootgunInValue(value) {
+  const end = quotedScalarEnd(value);
+  if (end > -1) {
+    const rest = value.slice(end + 1).trim();
+    if (rest.startsWith('#')) return false;
+  }
+  return S.same(unquotedHashInValue(value), true);
+}
+
+function indentedYamlValue(line) {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('-')) return trimmed.slice(1).trim();
+  return trimmed.slice(trimmed.indexOf(':') + 1).trim();
+}
+
 function unquotedHashFootgun(frontmatter) {
+  let currentKey = '';
+  let inBlockScalar;
   for (const line of String(frontmatter).split(/\r?\n/)) {
     if (line.indexOf('\r') > -1) continue;
-    if (!/^[A-Za-z][\w-]*:/.test(line)) continue;
+    if (S.same(line, '')) continue;
+    if (/^[ \t]/.test(line)) {
+      if (S.same(inBlockScalar, true)) continue;
+      if (S.same(currentKey, '')) continue;
+      if (S.notSame(hashFootgunInValue(indentedYamlValue(line)), false)) return currentKey;
+      continue;
+    }
+    if (!/^[A-Za-z][\w-]*:/.test(line)) {
+      currentKey = '';
+      continue;
+    }
     const colon = line.indexOf(':');
     const key = line.slice(0, colon);
     const value = line.slice(colon + 1).trimStart();
-    const end = quotedScalarEnd(value);
-    if (end > -1) {
-      const rest = value.slice(end + 1).trim();
-      if (rest.startsWith('#')) continue;
-    }
-    if (S.same(unquotedHashInValue(value), true)) return key;
+    currentKey = key;
+    inBlockScalar = isYamlBlockScalarIndicator(value);
+    if (S.notSame(hashFootgunInValue(value), false)) return key;
   }
   return null;
 }
@@ -179,7 +208,11 @@ function run(ctx) {
     return { ok: false, details: `symlink in plugin bundle: ${symlinks[0]}` };
   }
 
-  const dirs = listBuiltSkillDirs(root);
+  const listed = listBuiltSkillDirs(root);
+  if (listed.failure) {
+    return { ok: false, details: listed.failure };
+  }
+  const dirs = listed.names;
   if (S.same(dirs.length, 0)) {
     return { ok: false, details: 'no built skills under build/cursor-plugin/ecc-cursor/skills' };
   }

@@ -334,6 +334,61 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
   });
 
+  t('synthetic: indented block-list and block-map unquoted # is rejected; quoted and block scalars pass', () => {
+    expectFail({
+      demo: validSkill('demo', 'paths:\n  - foo #bar'),
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'paths'");
+    expectFail({
+      demo: validSkill('demo', 'metadata:\n  note: foo #bar'),
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'metadata'");
+    withBundle({
+      demo: validSkill('demo', 'paths:\n  - "foo #bar"'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: '---\nname: demo\ndescription: >-\n  foo #bar stays literal\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note: foo #bar'), 'metadata');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - "foo #bar"'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar stays literal'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |+\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >+\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |2\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >2\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |2-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar stays\nname: demo'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar stays\nargument-hint: use #tag'), 'argument-hint');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |-2\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |2-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >- \n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |+\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n\n  - foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n\t- foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - ok\n  - foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - "foo" # comment'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note: "foo" # comment'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar\n???\npaths:\n  - foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  -#bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  : foo #bar'), 'metadata');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-foo\n  still #hash'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: x|\n  foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |2+\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >2-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note:"foo #bar"'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('!description: fix #123'), null);
+  });
+
   t('synthetic: missing plugin, empty tree, missing SKILL.md, missing frontmatter, invalid YAML', () => {
     const missing = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-missing-'));
     try {
@@ -543,7 +598,27 @@ function runTests() {
       };
       try {
         const outcome = phaseCheck.run({ repoRoot: dir });
-        assert.strictEqual(outcome.ok, true, outcome.details);
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/gone: unreadable entry (EIO)');
+      } finally {
+        fs.lstatSync = orig;
+      }
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.mkdirSync(path.join(bundle, 'skills', 'gone'));
+      const orig = fs.lstatSync;
+      fs.lstatSync = function patchedLstat(p, ...rest) {
+        if (String(p).endsWith(`${path.sep}gone`) || String(p).endsWith('/gone')) {
+          throw new Error('simulated lstat failure');
+        }
+        return orig.call(fs, p, ...rest);
+      };
+      try {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/gone: unreadable entry (simulated lstat failure)');
       } finally {
         fs.lstatSync = orig;
       }
