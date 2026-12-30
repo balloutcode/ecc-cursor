@@ -1052,6 +1052,24 @@ function runTests() {
     assert.strictEqual(S.collectionRestructured({ metadata: { a: 1 } }, { metadata: 'a' }), true);
     assert.strictEqual(S.collectionRestructured({ paths: ['foo'] }, { paths: ['foo'] }), false);
     assert.strictEqual(S.collectionRestructured({ description: 'x' }, { description: 'y' }), false);
+    assert.strictEqual(S.deepEqual(Object('ab'), 'ab'), false);
+    assert.strictEqual(S.deepEqual({ a: undefined }, { b: undefined }), false);
+    assert.strictEqual(S.emptyValueBeforeHash(': #', 2), true);
+    assert.strictEqual(S.emptyValueBeforeHash('   #', 3), false);
+    assert.strictEqual(S.emptyValueBeforeHash('k:x #', 4), false);
+    assert.strictEqual(S.collectionRestructured({ paths: ['a'] }, { paths: { 0: 'a' } }), false);
+    assert.strictEqual(S.quoteSkillYamlScalar('a\\b\\c'), '"a\\\\b\\\\c"');
+    assert.strictEqual(S.skillScalarYamlSafe('description', 12, '12'), false);
+    assert.strictEqual(S.skillScalarYamlSafe('description', '"ok # x"', 'ok # x'), true);
+    assert.strictEqual(S.skillScalarYamlSafe('description', '  "ok # x"', 'ok # x'), true);
+    assert.strictEqual(S.skillScalarYamlSafe('description', '', ''), true);
+    assert.strictEqual(S.skillScalarYamlSafe('description', '', null), false);
+    assert.strictEqual(S.ensureQuotedSkillScalars(12), '12');
+    assert.strictEqual(S.ensureQuotedSkillScalars(' description: wait: here'), ' description: wait: here');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description:wait: here'), 'description: "wait: here"');
+    assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint:'), '');
+    assert.strictEqual(S.ensureQuotedSkillScalars('description: wait: here\r'), 'description: wait: here\r');
+    assert.strictEqual(S.unquotedHashFootgun('x: 012\ndescription: "ok # inside"'), null);
   });
 
   t('mutation: validateSkills, inherited keys, symlink order, and CLI output', () => {

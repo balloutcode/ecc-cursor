@@ -1162,6 +1162,14 @@ function runTests() {
     assert.strictEqual(S.commentOnlyYamlLine('\uFEFF# x'), true);
     assert.strictEqual(S.emptyValueBeforeHash('paths: # note', 7), true);
     assert.strictEqual(S.collectionRestructured({ paths: ['foo'] }, { paths: 'x' }), true);
+    assert.strictEqual(S.deepEqual(Object('ab'), 'ab'), false);
+    assert.strictEqual(S.deepEqual({ a: undefined }, { b: undefined }), false);
+    assert.strictEqual(S.emptyValueBeforeHash(': #', 2), true);
+    assert.strictEqual(S.emptyValueBeforeHash('   #', 3), false);
+    assert.strictEqual(S.quoteSkillYamlScalar('a\\b\\c'), '"a\\\\b\\\\c"');
+    assert.strictEqual(S.skillScalarYamlSafe('description', '  "ok # x"', 'ok # x'), true);
+    assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint:'), '');
+    assert.strictEqual(S.unquotedHashFootgun('x: 012\ndescription: "ok # inside"'), null);
   });
 
   t('validateSkillFrontmatterDoc reports exact skill frontmatter failures', () => {

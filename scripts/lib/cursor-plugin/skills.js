@@ -300,7 +300,7 @@ function unquotedHashFootgun(fm) {
         try {
           alt = yaml.load(candidate, { schema: yaml.JSON_SCHEMA });
         } catch {
-          continue;
+          alt = null;
         }
         if (!yamlMapping(alt)) continue;
         const restored = restoreHashSentinel(alt, sentinel);
