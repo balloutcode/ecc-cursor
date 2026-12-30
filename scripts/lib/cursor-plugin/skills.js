@@ -92,13 +92,16 @@ const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
   'fork',
   'goal',
   'help',
+  'history',
   'home',
   'hooks',
+  'hooks-trust',
   'ide',
   'imagine',
   'imagine-video',
   'import-claude',
   'init',
+  'learn',
   'login',
   'logout',
   'loop',
@@ -212,6 +215,11 @@ function quoteSkillYamlScalar(value) {
 
 /** True when `key: raw` parses as the same YAML string as the unquoted value. */
 function skillScalarYamlSafe(key, raw, unquoted) {
+  const text = String(raw == null ? '' : raw).trim();
+  const quoted = text.startsWith("'") || text.startsWith('"');
+  // Unquoted ` #` is a YAML comment, so the parsed value can match while the
+  // emitted line still fails skills-frontmatter's unquoted-hash check.
+  if (!quoted && /\s#/.test(text)) return false;
   try {
     const doc = yaml.load(`${key}: ${raw}`, { schema: yaml.JSON_SCHEMA });
     return Boolean(doc) && doc[key] === unquoted;

@@ -430,7 +430,9 @@ function pluginRootFromArgv(argv) {
       return path.resolve(value);
     }
     if (typeof a === 'string' && a.startsWith('--root=')) {
-      return path.resolve(a.slice('--root='.length));
+      const value = a.slice('--root='.length);
+      if (!value) throw new Error('Missing --root value');
+      return path.resolve(value);
     }
   }
   return DEFAULT_PLUGIN_ROOT;

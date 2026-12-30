@@ -224,6 +224,27 @@ function runTests() {
     assert.ok(colon.includes('description: "wait until phase 7: then go"'), colon);
   });
 
+  t('ensureQuotedSkillScalars quotes unquoted YAML # so skills-frontmatter stays clean', () => {
+    const yaml = require('js-yaml');
+    const fmCheck = require('../../scripts/lib/cursor-plugin/phase-checks/skills-frontmatter');
+    const raw = 'fix #123 bug';
+    assert.strictEqual(S.unquoteSkillYamlScalar(raw), 'fix');
+    assert.strictEqual(S.skillScalarYamlSafe('description', raw, 'fix'), false);
+    const quoted = S.ensureQuotedSkillScalars('name: my-skill\ndescription: fix #123 bug');
+    assert.ok(quoted.includes('description: "fix"'), quoted);
+    assert.ok(!/description:\s+fix #123/.test(quoted), quoted);
+    assert.strictEqual(fmCheck.unquotedHashFootgun(quoted), null);
+    const loaded = yaml.load(quoted, { schema: yaml.JSON_SCHEMA });
+    assert.strictEqual(loaded.description, 'fix');
+    const keptQuoted = S.ensureQuotedSkillScalars('description: "foo" # comment');
+    assert.strictEqual(S.unquoteSkillYamlScalar('"foo" # comment'), 'foo');
+    assert.ok(keptQuoted.includes('description: "foo" # comment') || keptQuoted.includes('description: "foo"'), keptQuoted);
+    assert.strictEqual(fmCheck.unquotedHashFootgun(keptQuoted), null);
+    const hint = S.ensureQuotedSkillScalars('argument-hint: foo # comment');
+    assert.strictEqual(hint, 'argument-hint: "foo"');
+    assert.strictEqual(fmCheck.unquotedHashFootgun(hint), null);
+  });
+
   t('built continuous-learning-v2 description stays valid YAML after the phase-7 rewrite', () => {
     const yaml = require('js-yaml');
     const fm = T.splitFrontmatter(
@@ -583,6 +604,9 @@ function runTests() {
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('canvas'));
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('shell'));
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('create-skill'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('learn'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('history'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('hooks-trust'));
     assert.ok(S.BUILTIN_SLASH_COMMAND_NAMES.includes('migrate-to-skills'));
     assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('subscribe'));
     assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('multitask'));
@@ -661,6 +685,24 @@ function runTests() {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+    for (const name of ['learn', 'history', 'hooks-trust']) {
+      const tmp = fs.mkdtempSync(path.join('/tmp', `ecc-validate-collision-${name}-`));
+      try {
+        fs.cpSync(OUT_ROOT, tmp, { recursive: true });
+        const skillDir = path.join(tmp, 'skills', name);
+        fs.mkdirSync(skillDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(skillDir, 'SKILL.md'),
+          `---\nname: ${name}\ndescription: "collision fixture"\n---\n\n# ${name}\n`
+        );
+        const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', tmp]);
+        assert.notStrictEqual(r.status, 0, `validate should fail on ${name} collision:\n${r.stdout}\n${r.stderr}`);
+        const out = `${r.stdout}\n${r.stderr}`;
+        assert.ok(out.includes(`skill collides with built-in slash command: skills/${name}`), out);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
   });
 
   function withValidateSkills(skills, fn) {
@@ -686,6 +728,9 @@ function runTests() {
       ['shell', 'shell', 'skill collides with built-in slash command: skills/shell'],
       ['create-skill', 'create-skill', 'skill collides with built-in slash command: skills/create-skill'],
       ['review', 'review', 'skill collides with built-in slash command: skills/review'],
+      ['learn', 'learn', 'skill collides with built-in slash command: skills/learn'],
+      ['history', 'history', 'skill collides with built-in slash command: skills/history'],
+      ['hooks-trust', 'hooks-trust', 'skill collides with built-in slash command: skills/hooks-trust'],
     ];
     for (const [dir, name, expected] of cases) {
       withValidateSkills({
@@ -794,6 +839,15 @@ function runTests() {
 
   t('validate.js --root with no value exits 1 with a single-line stderr and no stack', () => {
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root']);
+    assert.strictEqual(r.status, 1, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    const err = String(r.stderr || '').trim();
+    assert.strictEqual(err, 'Missing --root value');
+    assert.ok(!/^\s*at\s/m.test(r.stderr), r.stderr);
+    assert.ok(!String(r.stderr).includes('Error:'), r.stderr);
+  });
+
+  t('validate.js --root= empty exits 1 with a single-line stderr and no stack', () => {
+    const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root=']);
     assert.strictEqual(r.status, 1, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
     const err = String(r.stderr || '').trim();
     assert.strictEqual(err, 'Missing --root value');

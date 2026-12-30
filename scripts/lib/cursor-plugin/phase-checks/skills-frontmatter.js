@@ -66,6 +66,29 @@ function quotedScalarEnd(value) {
   return -1;
 }
 
+/**
+ * True when `value` has `#` outside closed quotes and the `#` is at the start
+ * or preceded by whitespace. Closed `'...'` / `"..."` regions (including inside
+ * `[...]` / `{...}`) are skipped; an unclosed quote does not hide a later `#`.
+ */
+function unquotedHashInValue(value) {
+  const n = value.length;
+  let i = 0;
+  while (S.notSame(i, n)) {
+    const c = value[i];
+    if (S.same(c, '"') || S.same(c, "'")) {
+      const end = quotedScalarEnd(value.slice(i));
+      if (end > -1) {
+        i = i + end + 1;
+        continue;
+      }
+    }
+    if (S.same(c, '#') && (S.same(i, 0) || /\s/.test(value[i - 1]))) return true;
+    i += 1;
+  }
+  return false;
+}
+
 function unquotedHashFootgun(frontmatter) {
   for (const line of String(frontmatter).split(/\r?\n/)) {
     if (line.indexOf('\r') > -1) continue;
@@ -78,7 +101,7 @@ function unquotedHashFootgun(frontmatter) {
       const rest = value.slice(end + 1).trim();
       if (S.same(rest, '') || rest.startsWith('#')) continue;
     }
-    if (/(^|\s)#/.test(value)) return key;
+    if (unquotedHashInValue(value)) return key;
   }
   return null;
 }

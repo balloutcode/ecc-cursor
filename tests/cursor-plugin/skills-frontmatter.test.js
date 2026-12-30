@@ -178,6 +178,15 @@ function runTests() {
     expectFail({
       'create-skill': validSkill('create-skill'),
     }, "skills/create-skill/SKILL.md: collides with built-in slash command 'create-skill'");
+    expectFail({
+      learn: validSkill('learn'),
+    }, "skills/learn/SKILL.md: collides with built-in slash command 'learn'");
+    expectFail({
+      history: validSkill('history'),
+    }, "skills/history/SKILL.md: collides with built-in slash command 'history'");
+    expectFail({
+      'hooks-trust': validSkill('hooks-trust'),
+    }, "skills/hooks-trust/SKILL.md: collides with built-in slash command 'hooks-trust'");
   });
 
   t('synthetic: uppercase skill folder or name fails', () => {
@@ -297,6 +306,34 @@ function runTests() {
     }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
   });
 
+  t('synthetic: quoted # inside flow collections is accepted; unquoted flow # is rejected', () => {
+    withBundle({
+      demo: validSkill('demo', 'paths: ["foo #bar"]'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: validSkill('demo', "paths: ['foo #bar']"),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: validSkill('demo', 'metadata: {note: "foo #bar"}'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: validSkill('demo', 'paths: [foo #bar]'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+    });
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
+  });
+
   t('synthetic: missing plugin, empty tree, missing SKILL.md, missing frontmatter, invalid YAML', () => {
     const missing = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-missing-'));
     try {
@@ -384,6 +421,12 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix "quote" #123'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" y #z'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123 bug'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["foo #bar"]'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['foo #bar']"), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata: {note: "foo #bar"}'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["say \\"hi #x\\""]'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['it''s #fine']"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: #leading'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('a: fix #123'), 'a');
