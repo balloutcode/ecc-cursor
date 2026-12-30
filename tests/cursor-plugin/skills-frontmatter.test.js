@@ -12,6 +12,7 @@ const path = require('path');
 
 const { loadPhaseProfile } = require('../../scripts/lib/cursor-plugin/verify');
 const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/skills-frontmatter');
+const { findBundleSymlinks } = require('../../scripts/cursor-plugin/validate');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
@@ -49,6 +50,14 @@ function withBundle(skills, fn) {
 function validSkill(name, extra) {
   const more = extra ? `${extra}\n` : '';
   return `---\nname: ${name}\ndescription: "does work"\n${more}---\n\n# ${name}\n`;
+}
+
+function expectFail(skills, details) {
+  withBundle(skills, dir => {
+    const outcome = phaseCheck.run({ repoRoot: dir });
+    assert.strictEqual(outcome.ok, false, outcome.details);
+    assert.strictEqual(outcome.details, details);
+  });
 }
 
 function runTests() {
@@ -99,34 +108,82 @@ function runTests() {
     });
   });
 
-  t('synthetic: disallowed key fails', () => {
+  t('synthetic: user-invocable false and valid optional fields pass', () => {
     withBundle({
-      demo: validSkill('demo', 'license: MIT'),
+      demo: validSkill('demo', 'user-invocable: false\ndisable-model-invocation: true\npaths:\n  - "**/*.js"\nmetadata:\n  author: ecc'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+      assert.strictEqual(outcome.details, 'skills=1 argumentHint=0 collisions=0 symlinks=0');
+    });
+  });
+
+  t('synthetic: quoted trailing comment is accepted', () => {
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work" # note\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+  });
+
+  t('synthetic: single-quoted trailing comment is accepted', () => {
+    withBundle({
+      demo: "---\nname: demo\ndescription: 'does work' # note\n---\n\n# demo\n",
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+  });
+
+  t('synthetic: argument-hint YAML comments parse as the scalar value', () => {
+    withBundle({
+      demo: validSkill('demo', 'argument-hint: foo # comment'),
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: unsupported frontmatter key 'license'");
+      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: unquoted YAML # in 'argument-hint'");
     });
+    withBundle({
+      demo: validSkill('demo', 'argument-hint: "foo" # comment'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+      assert.strictEqual(outcome.details, 'skills=1 argumentHint=1 collisions=0 symlinks=0');
+    });
+  });
+
+  t('synthetic: disallowed key fails', () => {
+    expectFail({
+      demo: validSkill('demo', 'license: MIT'),
+    }, "skills/demo/SKILL.md: unsupported frontmatter key 'license'");
   });
 
   t('synthetic: name/dir mismatch fails', () => {
-    withBundle({
+    expectFail({
       demo: validSkill('other'),
-    }, dir => {
-      const outcome = phaseCheck.run({ repoRoot: dir });
-      assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: name 'other' != folder 'demo'");
-    });
+    }, "skills/demo/SKILL.md: name 'other' != folder 'demo'");
   });
 
-  t('synthetic: built-in slash-command collision fails', () => {
-    withBundle({
+  t('synthetic: built-in slash-command collisions fail', () => {
+    expectFail({
       review: validSkill('review'),
-    }, dir => {
-      const outcome = phaseCheck.run({ repoRoot: dir });
-      assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, "skills/review/SKILL.md: collides with built-in slash command 'review'");
-    });
+    }, "skills/review/SKILL.md: collides with built-in slash command 'review'");
+    expectFail({
+      canvas: validSkill('canvas'),
+    }, "skills/canvas/SKILL.md: collides with built-in slash command 'canvas'");
+    expectFail({
+      shell: validSkill('shell'),
+    }, "skills/shell/SKILL.md: collides with built-in slash command 'shell'");
+    expectFail({
+      'create-skill': validSkill('create-skill'),
+    }, "skills/create-skill/SKILL.md: collides with built-in slash command 'create-skill'");
+  });
+
+  t('synthetic: uppercase skill folder or name fails', () => {
+    expectFail({
+      Review: validSkill('Review'),
+    }, 'skills/Review/SKILL.md: name must be lowercase');
   });
 
   t('synthetic: symlink in the bundle fails with relative path', () => {
@@ -140,14 +197,91 @@ function runTests() {
     });
   });
 
-  t('synthetic: invalid argument-hint (YAML list) fails', () => {
-    withBundle({
-      demo: validSkill('demo', 'argument-hint: [task description]'),
-    }, dir => {
+  t('synthetic: broken plugin-root symlink is reported as .', () => {
+    const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-rootlink-'));
+    try {
+      const bundle = path.join(dir, ...BUNDLE_REL);
+      fs.mkdirSync(path.dirname(bundle), { recursive: true });
+      fs.symlinkSync(path.join(dir, 'missing-target'), bundle);
+      assert.deepStrictEqual(findBundleSymlinks(bundle), ['.']);
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: argument-hint must be a string');
+      assert.strictEqual(outcome.details, 'symlink in plugin bundle: .');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  t('synthetic: broken nested, directory, deep, and loop symlinks fail without throwing', () => {
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.symlinkSync('missing.md', path.join(bundle, 'skills', 'demo', 'broken.md'));
+      const broken = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(broken.ok, false);
+      assert.strictEqual(broken.details, 'symlink in plugin bundle: skills/demo/broken.md');
     });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.mkdirSync(path.join(bundle, 'real-dir'));
+      fs.symlinkSync(path.join(bundle, 'real-dir'), path.join(bundle, 'dir-link'));
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'symlink in plugin bundle: dir-link');
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const nested = path.join(bundle, 'skills', 'demo', 'a', 'b');
+      fs.mkdirSync(nested, { recursive: true });
+      fs.symlinkSync('SKILL.md', path.join(nested, 'deep.md'));
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'symlink in plugin bundle: skills/demo/a/b/deep.md');
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.symlinkSync('loop-b', path.join(bundle, 'loop-a'));
+      fs.symlinkSync('loop-a', path.join(bundle, 'loop-b'));
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.ok(String(outcome.details).startsWith('symlink in plugin bundle: loop-'), outcome.details);
+    });
+  });
+
+  t('synthetic: invalid argument-hint shapes fail', () => {
+    expectFail({
+      demo: validSkill('demo', 'argument-hint: [task description]'),
+    }, 'skills/demo/SKILL.md: argument-hint must be a string');
+    expectFail({
+      demo: validSkill('demo', 'argument-hint: [a, b]'),
+    }, 'skills/demo/SKILL.md: argument-hint must be a string');
+    expectFail({
+      demo: validSkill('demo', 'argument-hint: {a: b}'),
+    }, 'skills/demo/SKILL.md: argument-hint must be a string');
+    expectFail({
+      demo: validSkill('demo', 'argument-hint: ""'),
+    }, 'skills/demo/SKILL.md: argument-hint must be a non-empty string');
+    expectFail({
+      demo: validSkill('demo', 'argument-hint: "   "'),
+    }, 'skills/demo/SKILL.md: argument-hint must be a non-empty string');
+  });
+
+  t('synthetic: invalid optional field types fail', () => {
+    expectFail({
+      demo: validSkill('demo', 'disable-model-invocation: yes'),
+    }, 'skills/demo/SKILL.md: disable-model-invocation must be a boolean');
+    expectFail({
+      demo: validSkill('demo', 'user-invocable: "false"'),
+    }, 'skills/demo/SKILL.md: user-invocable must be a boolean');
+    expectFail({
+      demo: validSkill('demo', 'paths: []'),
+    }, 'skills/demo/SKILL.md: paths must be a non-empty string or a non-empty array of non-empty strings');
+    expectFail({
+      demo: validSkill('demo', 'metadata: "nope"'),
+    }, 'skills/demo/SKILL.md: metadata must be a plain object');
   });
 
   t('synthetic: unquoted YAML # footgun fails', () => {
@@ -156,16 +290,187 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.ok(/unquoted YAML #/.test(outcome.details), outcome.details);
+      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: unquoted YAML # in 'argument-hint'");
     });
+    expectFail({
+      demo: '---\nname: demo\ndescription: fix #123 bug\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
   });
 
-  t('synthetic: empty skills tree fails', () => {
+  t('synthetic: missing plugin, empty tree, missing SKILL.md, missing frontmatter, invalid YAML', () => {
+    const missing = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-missing-'));
+    try {
+      const outcome = phaseCheck.run({ repoRoot: missing });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/ecc-cursor');
+    } finally {
+      fs.rmSync(missing, { recursive: true, force: true });
+    }
     withBundle({}, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
       assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/ecc-cursor/skills');
     });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.unlinkSync(path.join(bundle, 'skills', 'demo', 'SKILL.md'));
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: missing SKILL.md');
+    });
+    expectFail({
+      demo: '# no frontmatter\n',
+    }, 'skills/demo/SKILL.md: missing frontmatter');
+    expectFail({
+      demo: '---\nname: demo\ndescription: "unterminated\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: invalid YAML frontmatter');
+    expectFail({
+      demo: '---\n- just a list\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
+    expectFail({
+      demo: '---\n42\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: frontmatter must be a mapping');
+    expectFail({
+      demo: '---\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: missing frontmatter');
+    expectFail({
+      demo: '---\nname: ""\ndescription: "does work"\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: name must be a non-empty string');
+    expectFail({
+      demo: '---\nname: demo\ndescription: "   "\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: description must be a non-empty string');
+  });
+
+  t('quotedScalarEnd and unquotedHashFootgun helpers', () => {
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"does work" # note'), 10);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("'does work' # note"), 10);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('fix #123'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd(''), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd(null), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('""'), 1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("''"), 1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"say \\"hi\\"" # note'), 11);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("'it''s fine' # note"), 11);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("'a'''"), 4);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"unterminated'), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd("'unterminated"), -1);
+    assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\"'), -1);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'does work' # note"), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "say \\"hi\\"" # note'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'it''s fine' # note"), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "fix #123"'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work"# note'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" oops # note'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123 bug'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: #leading'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('a: fix #123'), 'a');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('Description: fix #123'), 'Description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "unterminated # still'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('not a key'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note\r\nname: demo'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123\r\nname: demo'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(123), null);
+    assert.strictEqual(phaseCheck.skillFrontmatterFailure({ name: 'demo', description: 'does work' }, 'demo', 'skills/demo/SKILL.md'), null);
+  });
+
+  t('synthetic: missing skills dir, plugin root file, sort order, extra type edges', () => {
+    const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-noskills-'));
+    try {
+      const bundle = path.join(dir, ...BUNDLE_REL);
+      fs.mkdirSync(bundle, { recursive: true });
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/ecc-cursor/skills');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    const fileRoot = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-fileroot-'));
+    try {
+      const bundle = path.join(fileRoot, ...BUNDLE_REL);
+      fs.mkdirSync(path.dirname(bundle), { recursive: true });
+      fs.writeFileSync(bundle, 'not a directory');
+      const outcome = phaseCheck.run({ repoRoot: fileRoot });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/ecc-cursor');
+    } finally {
+      fs.rmSync(fileRoot, { recursive: true, force: true });
+    }
+    withBundle({}, (dir, bundle) => {
+      writeSkill(bundle, 'zzz', '---\nname: zzz\ndescription: "   "\n---\n\n# zzz\n');
+      writeSkill(bundle, 'aaa', '---\nname: aaa\ndescription: "does work"\nlicense: MIT\n---\n\n# aaa\n');
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false);
+      assert.strictEqual(outcome.details, "skills/aaa/SKILL.md: unsupported frontmatter key 'license'");
+    });
+    expectFail({
+      demo: '---\nname: 12\ndescription: "does work"\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: name must be a non-empty string');
+    expectFail({
+      demo: '---\nname: demo\ndescription: 12\n---\n\n# demo\n',
+    }, 'skills/demo/SKILL.md: description must be a non-empty string');
+    expectFail({
+      demo: validSkill('demo', 'paths: ["ok", ""]'),
+    }, 'skills/demo/SKILL.md: paths must be a non-empty string or a non-empty array of non-empty strings');
+    expectFail({
+      demo: validSkill('demo', 'paths: ""'),
+    }, 'skills/demo/SKILL.md: paths must be a non-empty string or a non-empty array of non-empty strings');
+    expectFail({
+      demo: validSkill('demo', 'metadata: [a]'),
+    }, 'skills/demo/SKILL.md: metadata must be a plain object');
+    withBundle({
+      demo: validSkill('demo', 'paths: "**/*.js"'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      alpha: validSkill('alpha', 'argument-hint: "[a]"'),
+      beta: validSkill('beta', 'argument-hint: "[b]"'),
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+      assert.strictEqual(outcome.details, 'skills=2 argumentHint=2 collisions=0 symlinks=0');
+    });
+    withBundle({
+      demo: '---\r\nname: demo\r\ndescription: "does work" # note\r\n---\r\n\r\n# demo\r\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    expectFail({
+      demo: '---\r\nname: demo\r\ndescription: fix #123\r\n---\r\n\r\n# demo\r\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
+    withBundle({
+      demo: '---\nname: demo\ndescription: 2020-01-01\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      fs.writeFileSync(path.join(bundle, 'skills', 'README.md'), 'not a skill dir\n');
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+      assert.strictEqual(outcome.details, 'skills=1 argumentHint=0 collisions=0 symlinks=0');
+    });
+    const denied = fs.mkdtempSync(path.join('/tmp', 'ecc-skills-fm-eacces-'));
+    try {
+      const bundle = path.join(denied, ...BUNDLE_REL);
+      fs.mkdirSync(bundle, { recursive: true });
+      fs.chmodSync(path.dirname(bundle), 0);
+      const outcome = phaseCheck.run({ repoRoot: denied });
+      assert.strictEqual(outcome.ok, false);
+      assert.match(outcome.details, /^plugin root unreadable: /);
+    } finally {
+      try { fs.chmodSync(path.join(denied, 'build', 'cursor-plugin'), 0o755); } catch { /* ignore */ }
+      fs.rmSync(denied, { recursive: true, force: true });
+    }
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

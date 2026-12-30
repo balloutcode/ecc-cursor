@@ -18,7 +18,7 @@ function listBuiltSkillDirs(root) {
   const dir = path.join(root, 'skills');
   if (!fs.existsSync(dir)) return [];
   const names = [];
-  for (const name of fs.readdirSync(dir).sort()) {
+  for (const name of S.sortNames(fs.readdirSync(dir))) {
     const full = path.join(dir, name);
     let st;
     try {
@@ -26,10 +26,34 @@ function listBuiltSkillDirs(root) {
     } catch {
       continue;
     }
-    if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) names.push(name);
   }
   return names;
+}
+
+function quotedScalarEnd(value) {
+  if (value == null || S.same(value, '')) return -1;
+  const quote = value[0];
+  if (S.notSame(quote, '"') && S.notSame(quote, "'")) return -1;
+  if (S.same(quote, "'")) {
+    for (let i = 1; i < value.length; i += 1) {
+      if (S.notSame(value[i], "'")) continue;
+      if (S.same(value[i + 1], "'")) {
+        i += 1;
+        continue;
+      }
+      return i;
+    }
+    return -1;
+  }
+  for (let i = 1; i < value.length; i += 1) {
+    if (S.same(value[i], '\\')) {
+      i += 1;
+      continue;
+    }
+    if (S.same(value[i], '"')) return i;
+  }
+  return -1;
 }
 
 function unquotedHashFootgun(frontmatter) {
@@ -37,21 +61,85 @@ function unquotedHashFootgun(frontmatter) {
     const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
     if (!m) continue;
     const value = m[2];
-    if (!value) continue;
-    const quoted = (value.startsWith('"') && value.endsWith('"') && value.length >= 2)
-      || (value.startsWith("'") && value.endsWith("'") && value.length >= 2);
-    if (!quoted && /(^|\s)#/.test(value)) return m[1];
+    if (S.same(value, '')) continue;
+    const end = quotedScalarEnd(value);
+    if (end > -1) {
+      const rest = value.slice(end + 1).trim();
+      if (S.same(rest, '') || rest.startsWith('#')) continue;
+    }
+    if (/(^|\s)#/.test(value)) return m[1];
+  }
+  return null;
+}
+
+function skillFrontmatterFailure(doc, dirName, rel) {
+  if (doc == null || S.notSame(typeof doc, 'object') || Array.isArray(doc)) {
+    return `${rel}: frontmatter must be a mapping`;
+  }
+  for (const key of Object.keys(doc)) {
+    if (!ALLOWLIST.has(key)) {
+      return `${rel}: unsupported frontmatter key '${key}'`;
+    }
+  }
+  if (!S.isNonEmptyTrimmedString(doc.name)) {
+    return `${rel}: name must be a non-empty string`;
+  }
+  if (!S.isLowercaseSkillName(doc.name)) {
+    return `${rel}: name must be lowercase`;
+  }
+  if (S.notSame(doc.name, dirName)) {
+    return `${rel}: name '${doc.name}' != folder '${dirName}'`;
+  }
+  if (!S.isNonEmptyTrimmedString(doc.description)) {
+    return `${rel}: description must be a non-empty string`;
+  }
+  if (S.collidesWithBuiltinSlashCommand(dirName)) {
+    return `${rel}: collides with built-in slash command '${dirName}'`;
+  }
+  if (S.hasOwn(doc, 'argument-hint')) {
+    if (S.notSame(typeof doc['argument-hint'], 'string')) {
+      return `${rel}: argument-hint must be a string`;
+    }
+    if (S.same(doc['argument-hint'].trim().length, 0)) {
+      return `${rel}: argument-hint must be a non-empty string`;
+    }
+  }
+  if (S.hasOwn(doc, 'disable-model-invocation')
+    && S.notSame(typeof doc['disable-model-invocation'], 'boolean')) {
+    return `${rel}: disable-model-invocation must be a boolean`;
+  }
+  if (S.hasOwn(doc, 'user-invocable')
+    && S.notSame(typeof doc['user-invocable'], 'boolean')) {
+    return `${rel}: user-invocable must be a boolean`;
+  }
+  if (S.hasOwn(doc, 'paths') && !S.isValidSkillPaths(doc.paths)) {
+    return `${rel}: paths must be a non-empty string or a non-empty array of non-empty strings`;
+  }
+  if (S.hasOwn(doc, 'metadata') && !S.isPlainObject(doc.metadata)) {
+    return `${rel}: metadata must be a plain object`;
   }
   return null;
 }
 
 function run(ctx) {
   const repoRoot = ctx.repoRoot;
-  if (typeof repoRoot !== 'string' || repoRoot === '') {
+  if (S.notSame(typeof repoRoot, 'string') || S.same(repoRoot, '')) {
     throw new TypeError('skills-frontmatter: ctx.repoRoot must be a non-empty string');
   }
   const root = pluginRoot(repoRoot);
-  if (!fs.existsSync(root)) {
+  let rootStat;
+  try {
+    rootStat = fs.lstatSync(root);
+  } catch (err) {
+    if (err && S.same(err.code, 'ENOENT')) {
+      return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
+    }
+    return { ok: false, details: `plugin root unreadable: ${err.message}` };
+  }
+  if (rootStat.isSymbolicLink()) {
+    return { ok: false, details: 'symlink in plugin bundle: .' };
+  }
+  if (!rootStat.isDirectory()) {
     return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
   }
 
@@ -61,7 +149,7 @@ function run(ctx) {
   }
 
   const dirs = listBuiltSkillDirs(root);
-  if (dirs.length === 0) {
+  if (S.same(dirs.length, 0)) {
     return { ok: false, details: 'no built skills under build/cursor-plugin/ecc-cursor/skills' };
   }
 
@@ -95,34 +183,11 @@ function run(ctx) {
     } catch {
       return { ok: false, details: `${rel}: invalid YAML frontmatter` };
     }
-    if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
-      return { ok: false, details: `${rel}: frontmatter must be a mapping` };
-    }
 
-    for (const key of Object.keys(doc)) {
-      if (!ALLOWLIST.has(key)) {
-        return { ok: false, details: `${rel}: unsupported frontmatter key '${key}'` };
-      }
-    }
+    const failure = skillFrontmatterFailure(doc, dirName, rel);
+    if (failure) return { ok: false, details: failure };
 
-    if (typeof doc.name !== 'string' || doc.name.trim() === '') {
-      return { ok: false, details: `${rel}: name must be a non-empty string` };
-    }
-    if (doc.name !== dirName) {
-      return { ok: false, details: `${rel}: name '${doc.name}' != folder '${dirName}'` };
-    }
-    if (typeof doc.description !== 'string' || doc.description.trim() === '') {
-      return { ok: false, details: `${rel}: description must be a non-empty string` };
-    }
-
-    if (S.BUILTIN_SLASH_COMMANDS.has(dirName) || S.BUILTIN_SLASH_COMMANDS.has(doc.name)) {
-      return { ok: false, details: `${rel}: collides with built-in slash command '${dirName}'` };
-    }
-
-    if (Object.prototype.hasOwnProperty.call(doc, 'argument-hint')) {
-      if (typeof doc['argument-hint'] !== 'string') {
-        return { ok: false, details: `${rel}: argument-hint must be a string` };
-      }
+    if (S.hasOwn(doc, 'argument-hint')) {
       hintN += 1;
     }
 
@@ -136,4 +201,4 @@ function run(ctx) {
   return { ok: true, details };
 }
 
-module.exports = { run };
+module.exports = { run, unquotedHashFootgun, quotedScalarEnd, skillFrontmatterFailure };

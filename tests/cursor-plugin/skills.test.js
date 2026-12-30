@@ -29,6 +29,7 @@ const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
 const { checkLinks, unresolvedRelativeLinks, missingCommandPaths } = require('../../scripts/cursor-plugin/check-links');
 const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
+const { validateSkills, findBundleSymlinks } = require('../../scripts/cursor-plugin/validate');
 
 function runNode(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -203,7 +204,8 @@ function runTests() {
     const cases = [
       ['argument-hint: [task description]', 'argument-hint: "[task description]"'],
       ['argument-hint: <workflow description | empty=list all>', 'argument-hint: "<workflow description | empty=list all>"'],
-      ['argument-hint: use #tag', 'argument-hint: "use #tag"'],
+      ['argument-hint: use #tag', 'argument-hint: "use"'],
+      ['argument-hint: use#tag', 'argument-hint: "use#tag"'],
       ['argument-hint: "already: quoted"', 'argument-hint: "already: quoted"'],
       ['argument-hint: path:to', 'argument-hint: "path:to"'],
     ];
@@ -578,11 +580,40 @@ function runTests() {
 
   t('built skills do not collide with Grok Build built-in slash commands', () => {
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('review'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('canvas'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('shell'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('create-skill'));
     assert.ok(S.BUILTIN_SLASH_COMMAND_NAMES.includes('migrate-to-skills'));
+    assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('subscribe'));
+    assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('multitask'));
     for (const name of builtSkillDirs) {
-      assert.ok(!S.BUILTIN_SLASH_COMMANDS.has(name), `built-in collision: ${name}`);
+      assert.ok(!S.collidesWithBuiltinSlashCommand(name), `built-in collision: ${name}`);
     }
     assert.strictEqual(builtSkillDirs.length, 308);
+  });
+
+  t('YAML scalar comments and escapes round-trip through quote/unquote', () => {
+    assert.strictEqual(S.unquoteSkillYamlScalar('foo # comment'), 'foo');
+    assert.strictEqual(S.unquoteSkillYamlScalar('"foo" # comment'), 'foo');
+    assert.strictEqual(S.unquoteSkillYamlScalar('hello # comment'), 'hello');
+    const escaped = S.quoteSkillYamlScalar('x\u0001y');
+    assert.strictEqual(escaped, '"x\\u0001y"');
+    assert.strictEqual(S.unquoteSkillYamlScalar(escaped), 'x\u0001y');
+    assert.strictEqual(S.quoteSkillYamlScalar(S.unquoteSkillYamlScalar(escaped)), escaped);
+    const clean = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: "x\\u0001y"\n', {});
+    assert.ok(clean.frontmatter.includes('argument-hint: "x\\u0001y"'), clean.frontmatter);
+    assert.ok(!clean.frontmatter.includes('argument-hint: "x\\\\u0001y"'), clean.frontmatter);
+    const commented = S.sanitizeFrontmatter('name: demo\ndescription: hello # comment\nargument-hint: foo # comment\n', {});
+    assert.ok(commented.frontmatter.includes('argument-hint: "foo"'), commented.frontmatter);
+    assert.strictEqual(S.unquoteSkillYamlScalar('hello # comment'), 'hello');
+    const quotedComment = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: "foo" # comment\n', {});
+    assert.ok(quotedComment.frontmatter.includes('argument-hint: "foo"'), quotedComment.frontmatter);
+    const empty = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: ""\n', {});
+    assert.ok(!/^argument-hint:/m.test(empty.frontmatter), empty.frontmatter);
+    const blank = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: "   "\n', {});
+    assert.ok(!/^argument-hint:/m.test(blank.frontmatter), blank.frontmatter);
+    const kept = S.sanitizeFrontmatter('name: demo\ndescription: d\nuser-invocable: false\n', {});
+    assert.ok(/^user-invocable: false$/m.test(kept.frontmatter), kept.frontmatter);
   });
 
   t('language skill paths stay present after argument-hint restore', () => {
@@ -630,6 +661,144 @@ function runTests() {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  function withValidateSkills(skills, fn) {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-skills-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'skills'), { recursive: true });
+      for (const [name, body] of Object.entries(skills)) {
+        const dir = path.join(tmp, 'skills', name);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'SKILL.md'), body);
+      }
+      const failures = [];
+      validateSkills(tmp, msg => failures.push(msg));
+      return fn(failures, tmp);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  t('validateSkills rejects built-in collisions including uppercase Review', () => {
+    const cases = [
+      ['canvas', 'canvas', 'skill collides with built-in slash command: skills/canvas'],
+      ['shell', 'shell', 'skill collides with built-in slash command: skills/shell'],
+      ['create-skill', 'create-skill', 'skill collides with built-in slash command: skills/create-skill'],
+      ['review', 'review', 'skill collides with built-in slash command: skills/review'],
+    ];
+    for (const [dir, name, expected] of cases) {
+      withValidateSkills({
+        [dir]: `---\nname: ${name}\ndescription: "collision fixture"\n---\n\n# ${name}\n`,
+      }, failures => {
+        assert.ok(failures.includes(expected), `${dir}: ${failures.join(' | ')}`);
+      });
+    }
+    withValidateSkills({
+      Review: '---\nname: Review\ndescription: "collision fixture"\n---\n\n# Review\n',
+    }, failures => {
+      assert.ok(failures.includes('skill name must be lowercase: skills/Review'), failures.join(' | '));
+      assert.ok(failures.includes('skill folder must be lowercase: skills/Review'), failures.join(' | '));
+      assert.ok(failures.includes('skill collides with built-in slash command: skills/Review'), failures.join(' | '));
+    });
+  });
+
+  t('validateSkills enforces YAML types, comments, and user-invocable', () => {
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: foo # comment\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: "foo" # comment\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: ""\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill argument-hint must be a non-empty string: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: "   "\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill argument-hint must be a non-empty string: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: [a, b]\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill argument-hint must be a string: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nargument-hint: {a: b}\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill argument-hint must be a string: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nuser-invocable: false\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\ndisable-model-invocation: yes\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill disable-model-invocation must be a boolean: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nuser-invocable: "false"\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill user-invocable must be a boolean: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths: []\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill paths must be a non-empty string or a non-empty array of non-empty strings: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata: "nope"\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill metadata must be a plain object: skills/demo'), failures.join(' | '));
+    });
+  });
+
+  t('findBundleSymlinks reports broken root, nested, directory, deep, and loop links', () => {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-symlink-shapes-'));
+    try {
+      const missingRoot = path.join(tmp, 'missing-root');
+      fs.symlinkSync(path.join(tmp, 'no-such-target'), missingRoot);
+      assert.deepStrictEqual(findBundleSymlinks(missingRoot), ['.']);
+      assert.deepStrictEqual(findBundleSymlinks(path.join(tmp, 'does-not-exist')), []);
+
+      const bundle = path.join(tmp, 'bundle');
+      fs.mkdirSync(path.join(bundle, 'skills', 'demo', 'a', 'b'), { recursive: true });
+      fs.writeFileSync(path.join(bundle, 'skills', 'demo', 'SKILL.md'), 'x');
+      fs.symlinkSync('missing.md', path.join(bundle, 'skills', 'demo', 'broken.md'));
+      assert.ok(findBundleSymlinks(bundle).includes('skills/demo/broken.md'));
+
+      fs.mkdirSync(path.join(bundle, 'real-dir'));
+      fs.symlinkSync(path.join(bundle, 'real-dir'), path.join(bundle, 'dir-link'));
+      assert.ok(findBundleSymlinks(bundle).includes('dir-link'));
+
+      fs.symlinkSync('SKILL.md', path.join(bundle, 'skills', 'demo', 'a', 'b', 'deep.md'));
+      assert.ok(findBundleSymlinks(bundle).includes('skills/demo/a/b/deep.md'));
+
+      fs.symlinkSync('loop-b', path.join(bundle, 'loop-a'));
+      fs.symlinkSync('loop-a', path.join(bundle, 'loop-b'));
+      const hits = findBundleSymlinks(bundle);
+      assert.ok(hits.includes('loop-a'), hits.join(','));
+      assert.ok(hits.includes('loop-b'), hits.join(','));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  t('validate.js --root with no value exits 1 with a single-line stderr and no stack', () => {
+    const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root']);
+    assert.strictEqual(r.status, 1, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    const err = String(r.stderr || '').trim();
+    assert.strictEqual(err, 'Missing --root value');
+    assert.ok(!/^\s*at\s/m.test(r.stderr), r.stderr);
+    assert.ok(!String(r.stderr).includes('Error:'), r.stderr);
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

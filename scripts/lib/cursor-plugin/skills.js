@@ -12,7 +12,7 @@
  *
  * The transform (SKILL.md and every nested .md):
  *   1. frontmatter: allowlist name/description/paths/disable-model-invocation/
- *      argument-hint/metadata; `allowed-tools` is restated in the body as a
+ *      argument-hint/user-invocable/metadata; `allowed-tools` is restated in the body as a
  *      recommendation paragraph; `paths:` is injected for language/framework
  *      skills from the globs of the corresponding rules (PLAN.md section 2
  *      mitigation for ~325 skills in context). `argument-hint` is kept and
@@ -40,37 +40,163 @@ const FRONTMATTER_ALLOWLIST = new Set([
   'paths',
   'disable-model-invocation',
   'argument-hint',
+  'user-invocable',
   'metadata',
 ]);
 const ARGUMENTS_REPLACEMENT = 'the text after the skill name';
+const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * Grok Build built-in slash-command / built-in skill names that a plugin
  * skill must not reuse (docs.grok.com/build: skills + modes-and-commands).
+ * `deep-research` is a documented TUI command and also a shipped ECC skill,
+ * so it is omitted here to keep the live bundle collision-free.
  */
 const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
+  'add-dir',
+  'agents',
+  'always-approve',
+  'auto-review',
+  'automate',
+  'autopilot',
+  'btw',
+  'canvas',
+  'changelog',
+  'clear',
+  'compact',
+  'compact-mode',
+  'compress',
+  'config',
+  'config-agents',
+  'connectors',
+  'context',
+  'copy',
+  'cost',
+  'create-hook',
+  'create-rule',
+  'create-skill',
+  'create-subagent',
+  'create-workflow',
+  'cursor-blame',
+  'dashboard',
+  'debug',
+  'density',
+  'doctor',
+  'dream',
+  'effort',
+  'exit',
+  'export',
+  'feedback',
+  'find',
+  'flush',
+  'fork',
+  'goal',
+  'help',
+  'home',
+  'hooks',
+  'ide',
+  'imagine',
+  'imagine-video',
+  'import-claude',
+  'init',
+  'login',
+  'logout',
+  'loop',
+  'm',
+  'marketplace',
+  'mcp',
+  'mcps',
+  'mem',
+  'memory',
+  'migrate-to-skills',
+  'ml',
+  'model',
+  'models',
+  'multiline',
+  'new',
+  'personas',
+  'plan',
+  'plugin',
+  'plugins',
+  'pr-comments',
+  'privacy',
+  'queue',
+  'quit',
+  'release-notes',
+  'remember',
+  'rename',
+  'resume',
+  'resume-claude',
+  'resume-codex',
   'review',
   'review-bugbot',
   'review-security',
-  'loop',
-  'subscribe',
-  'autopilot',
-  'migrate-to-skills',
-  'multitask',
-  'goal',
-  'help',
-  'clear',
-  'compact',
-  'model',
-  'plan',
-  'agents',
-  'skills',
+  'rewind',
   'rules',
-  'hooks',
-  'mcp',
+  'sdk',
+  'session-info',
+  'sessions',
   'settings',
+  'share',
+  'shell',
+  'skills',
+  'split-to-prs',
+  'status',
+  't',
+  'tasks',
+  'terminal-setup',
+  'theme',
+  'timestamps',
+  'title',
+  'todos',
+  'transcript',
+  'update-cursor-settings',
+  'usage',
+  'view-plan',
+  'vim',
+  'vim-mode',
+  'workflow',
+  'workflows',
 ]);
 const BUILTIN_SLASH_COMMANDS = new Set(BUILTIN_SLASH_COMMAND_NAMES);
+
+function collidesWithBuiltinSlashCommand(name) {
+  return typeof name === 'string' && name !== '' && BUILTIN_SLASH_COMMANDS.has(name.toLowerCase());
+}
+
+function isLowercaseSkillName(name) {
+  return typeof name === 'string' && SKILL_NAME_RE.test(name);
+}
+
+function isNonEmptyTrimmedString(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isValidSkillPaths(value) {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (!Array.isArray(value) || value.length === 0) return false;
+  return value.every(item => typeof item === 'string' && item.trim().length > 0);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function same(a, b) {
+  return a === b;
+}
+
+function notSame(a, b) {
+  return a !== b;
+}
+
+function hasOwn(obj, key) {
+  return Object.hasOwn(obj, key);
+}
+
+function sortNames(names) {
+  return names.slice().sort();
+}
 
 /** YAML double-quoted scalar for skill frontmatter values. */
 function quoteSkillYamlScalar(value) {
@@ -97,39 +223,52 @@ function skillScalarYamlSafe(key, raw, unquoted) {
 /** Quote name/description/argument-hint when the emitted scalar is not valid YAML. */
 function ensureQuotedSkillScalars(frontmatter) {
   const lines = String(frontmatter).split('\n');
+  const kept = [];
   for (let i = 0; i < lines.length; i += 1) {
     const m = lines[i].match(/^(name|description|argument-hint):[ \t]*(.*)$/);
-    if (!m) continue;
+    if (!m) {
+      kept.push(lines[i]);
+      continue;
+    }
     const next = lines[i + 1];
-    if (next && /^\s/.test(next)) continue;
+    if (next && /^\s/.test(next)) {
+      kept.push(lines[i]);
+      continue;
+    }
     const key = m[1];
     const raw = m[2];
-    if (/^[>|]/.test(String(raw).trim())) continue;
+    if (/^[>|]/.test(String(raw).trim())) {
+      kept.push(lines[i]);
+      continue;
+    }
     const unquoted = unquoteSkillYamlScalar(raw);
     if (key === 'argument-hint') {
-      lines[i] = `argument-hint: ${quoteSkillYamlScalar(unquoted)}`;
+      if (String(unquoted).trim() === '') continue;
+      kept.push(`argument-hint: ${quoteSkillYamlScalar(unquoted)}`);
       continue;
     }
     if (!skillScalarYamlSafe(key, raw, unquoted)) {
-      lines[i] = `${key}: ${quoteSkillYamlScalar(unquoted)}`;
+      kept.push(`${key}: ${quoteSkillYamlScalar(unquoted)}`);
+    } else {
+      kept.push(lines[i]);
     }
   }
-  return lines.join('\n');
+  return kept.join('\n');
 }
 
-/** Strip one layer of YAML quotes from a single-line scalar. */
+/**
+ * Parse a single-line YAML scalar with js-yaml so trailing comments and
+ * escapes (`\uXXXX`, `\n`, `\"`, ...) round-trip. Non-string YAML (lists,
+ * numbers) keeps the raw text so argument-hint can still be quoted as a string.
+ */
 function unquoteSkillYamlScalar(value) {
   const raw = String(value == null ? '' : value).trim();
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    return raw.slice(1, -1).replace(/\\(["\\nrt])/g, (_, ch) => {
-      if (ch === 'n') return '\n';
-      if (ch === 'r') return '\r';
-      if (ch === 't') return '\t';
-      return ch;
-    });
-  }
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    return raw.slice(1, -1).replace(/''/g, "'");
+  if (raw === '') return '';
+  try {
+    const loaded = yaml.load(raw, { schema: yaml.JSON_SCHEMA });
+    if (typeof loaded === 'string') return loaded;
+  } catch {
+    // keep the raw scalar when YAML cannot parse it
   }
   return raw;
 }
@@ -245,7 +384,12 @@ function sanitizeFrontmatter(frontmatter, { paths, keepModelAsInherit }) {
       kept.push('model: inherit');
     } else if (FRONTMATTER_ALLOWLIST.has(key)) {
       if (key === 'argument-hint' && j === i + 1) {
-        kept.push(`argument-hint: ${quoteSkillYamlScalar(unquoteSkillYamlScalar(m[2]))}`);
+        const hint = unquoteSkillYamlScalar(m[2]);
+        if (String(hint).trim() === '') {
+          dropped.push(key);
+        } else {
+          kept.push(`argument-hint: ${quoteSkillYamlScalar(hint)}`);
+        }
       } else {
         kept.push(...lines.slice(i, j));
       }
@@ -570,6 +714,16 @@ module.exports = {
   FRONTMATTER_ALLOWLIST,
   BUILTIN_SLASH_COMMAND_NAMES,
   BUILTIN_SLASH_COMMANDS,
+  SKILL_NAME_RE,
+  collidesWithBuiltinSlashCommand,
+  isLowercaseSkillName,
+  isNonEmptyTrimmedString,
+  isValidSkillPaths,
+  isPlainObject,
+  same,
+  notSame,
+  hasOwn,
+  sortNames,
   quoteSkillYamlScalar,
   unquoteSkillYamlScalar,
   skillScalarYamlSafe,

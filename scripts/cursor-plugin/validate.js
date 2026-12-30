@@ -20,6 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const T = require('../lib/cursor-plugin/transforms');
 const R = require('../lib/cursor-plugin/rules');
 const S = require('../lib/cursor-plugin/skills');
@@ -47,11 +48,12 @@ function toPosixRel(root, full) {
  */
 function findBundleSymlinks(pluginRoot) {
   const found = [];
-  if (!pluginRoot || !fs.existsSync(pluginRoot)) return found;
+  if (!pluginRoot) return found;
   let rootStat;
   try {
     rootStat = fs.lstatSync(pluginRoot);
-  } catch {
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return found;
     return found;
   }
   if (rootStat.isSymbolicLink()) {
@@ -225,6 +227,59 @@ function skillNameFromFrontmatter(fm) {
   return S.unquoteSkillYamlScalar(raw);
 }
 
+function validateSkillFrontmatterDoc(doc, dirName, failFn) {
+  const rel = `skills/${dirName}`;
+  if (doc == null || typeof doc !== 'object' || Array.isArray(doc)) {
+    failFn(`skill frontmatter must be a mapping: ${rel}`);
+    return;
+  }
+  for (const key of Object.keys(doc)) {
+    if (!SKILL_FRONTMATTER_ALLOWLIST.has(key)) {
+      failFn(`skill with unsupported frontmatter key '${key}': ${rel}`);
+    }
+  }
+  if (!S.isNonEmptyTrimmedString(doc.name)) {
+    failFn(`skill without name in frontmatter: ${rel}`);
+  } else {
+    if (!S.isLowercaseSkillName(doc.name) || doc.name !== doc.name.toLowerCase()) {
+      failFn(`skill name must be lowercase: ${rel}`);
+    }
+    if (doc.name !== dirName) {
+      failFn(`skill name '${doc.name}' != folder '${dirName}'`);
+    }
+  }
+  if (!S.isLowercaseSkillName(dirName) || dirName !== dirName.toLowerCase()) {
+    failFn(`skill folder must be lowercase: ${rel}`);
+  }
+  if (S.collidesWithBuiltinSlashCommand(dirName) || S.collidesWithBuiltinSlashCommand(doc.name)) {
+    failFn(`skill collides with built-in slash command: ${rel}`);
+  }
+  if (!S.isNonEmptyTrimmedString(doc.description)) {
+    failFn(`skill without description: ${rel}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(doc, 'argument-hint')) {
+    if (typeof doc['argument-hint'] !== 'string') {
+      failFn(`skill argument-hint must be a string: ${rel}`);
+    } else if (doc['argument-hint'].trim().length === 0) {
+      failFn(`skill argument-hint must be a non-empty string: ${rel}`);
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(doc, 'disable-model-invocation')
+    && typeof doc['disable-model-invocation'] !== 'boolean') {
+    failFn(`skill disable-model-invocation must be a boolean: ${rel}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(doc, 'user-invocable')
+    && typeof doc['user-invocable'] !== 'boolean') {
+    failFn(`skill user-invocable must be a boolean: ${rel}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(doc, 'paths') && !S.isValidSkillPaths(doc.paths)) {
+    failFn(`skill paths must be a non-empty string or a non-empty array of non-empty strings: ${rel}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(doc, 'metadata') && !S.isPlainObject(doc.metadata)) {
+    failFn(`skill metadata must be a plain object: ${rel}`);
+  }
+}
+
 function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
   const skillsRoot = path.join(pluginRoot, 'skills');
@@ -238,27 +293,19 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
       continue;
     }
     const fm = T.splitFrontmatter(fs.readFileSync(skillFile, 'utf8')).frontmatter;
-    const name = skillNameFromFrontmatter(fm);
-    if (!name) {
+    if (!fm) {
       failFn(`skill without name in frontmatter: skills/${e.name}`);
-    } else if (name !== e.name) {
-      failFn(`skill name '${name}' != folder '${e.name}'`);
+      failFn(`skill without description: skills/${e.name}`);
+      continue;
     }
-    if (BUILTIN_SLASH_COMMANDS.has(e.name) || (name && BUILTIN_SLASH_COMMANDS.has(name))) {
-      failFn(`skill collides with built-in slash command: skills/${e.name}`);
+    let doc;
+    try {
+      doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
+    } catch {
+      failFn(`skill invalid YAML frontmatter: skills/${e.name}`);
+      continue;
     }
-    const description = T.getFrontmatterField(fm, 'description');
-    if (!description) failFn(`skill without description: skills/${e.name}`);
-    // Grok Build skill frontmatter allowlist (docs.grok.com/build skills):
-    // name, description, paths, disable-model-invocation, argument-hint, metadata
-    if (fm) {
-      for (const line of fm.split(/\r?\n/)) {
-        const m = line.match(/^([A-Za-z][\w-]*):/);
-        if (m && !SKILL_FRONTMATTER_ALLOWLIST.has(m[1])) {
-          failFn(`skill with unsupported frontmatter key '${m[1]}': skills/${e.name}`);
-        }
-      }
-    }
+    validateSkillFrontmatterDoc(doc, e.name, failFn);
   }
   return count;
 }
@@ -390,34 +437,41 @@ function pluginRootFromArgv(argv) {
 }
 
 if (require.main === module) {
-  PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
-  validateSymlinks(PLUGIN_ROOT);
-  const manifest = validateManifest();
-  if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
-  if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
-  const counts = {
-    agents: validateAgents(),
-    commands: validateCommands(),
-    skills: validateSkills(),
-    rules: validateRules(),
-  };
-  if (manifest) validateMcp(manifest);
-  validateHooksFile();
+  try {
+    PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
+    validateSymlinks(PLUGIN_ROOT);
+    const manifest = validateManifest();
+    if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
+    if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
+    const counts = {
+      agents: validateAgents(),
+      commands: validateCommands(),
+      skills: validateSkills(),
+      rules: validateRules(),
+    };
+    if (manifest) validateMcp(manifest);
+    validateHooksFile();
 
-  console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
-  for (const w of warnings) console.log(`  WARN: ${w}`);
-  for (const f of failures) console.error(`  FAIL: ${f}`);
-  if (failures.length > 0) {
-    console.error(`validate FAILED: ${failures.length} failure(s), ${warnings.length} warning(s)`);
+    console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
+    for (const w of warnings) console.log(`  WARN: ${w}`);
+    for (const f of failures) console.error(`  FAIL: ${f}`);
+    if (failures.length > 0) {
+      console.error(`validate FAILED: ${failures.length} failure(s), ${warnings.length} warning(s)`);
+      process.exit(1);
+    }
+    console.log(`validate OK (${warnings.length} warning(s))`);
+  } catch (err) {
+    const message = err && err.message ? String(err.message).split('\n')[0] : String(err);
+    console.error(message);
     process.exit(1);
   }
-  console.log(`validate OK (${warnings.length} warning(s))`);
 }
 
 module.exports = {
   validateManifest,
   validateRules,
   validateSkills,
+  validateSkillFrontmatterDoc,
   validateSymlinks,
   findBundleSymlinks,
   validateMcp,
