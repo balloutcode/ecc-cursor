@@ -1258,7 +1258,7 @@ function runTests() {
   });
 
   t('run fails closed when SKILL.md is unreadable', () => {
-    if (process.getuid && process.getuid() === 0) return;
+    if (!(process.getuid && process.getuid() === 0)) {
     withBundle({
       demo: validSkill('demo'),
     }, (dir, bundle) => {
@@ -1270,6 +1270,26 @@ function runTests() {
         assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: unreadable SKILL.md (EACCES)');
       } finally {
         fs.chmodSync(md, 0o644);
+      }
+    });
+    }
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const md = path.join(bundle, 'skills', 'demo', 'SKILL.md');
+      const orig = fs.readFileSync;
+      fs.readFileSync = function patchedRead(p, ...rest) {
+        if (String(p) === md) {
+          throw new Error('simulated skill read failure');
+        }
+        return orig.call(fs, p, ...rest);
+      };
+      try {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: unreadable SKILL.md (simulated skill read failure)');
+      } finally {
+        fs.readFileSync = orig;
       }
     });
   });

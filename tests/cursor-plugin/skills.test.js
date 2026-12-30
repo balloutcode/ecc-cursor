@@ -1291,7 +1291,7 @@ function runTests() {
   });
 
   t('validateSkills fails closed when SKILL.md is unreadable', () => {
-    if (process.getuid && process.getuid() === 0) return;
+    if (!(process.getuid && process.getuid() === 0)) {
     const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-eacces-'));
     const md = path.join(tmp, 'skills', 'demo', 'SKILL.md');
     try {
@@ -1304,6 +1304,24 @@ function runTests() {
     } finally {
       try { fs.chmodSync(md, 0o644); } catch { /* ignore */ }
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    }
+    const tmp2 = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-eread-'));
+    const md2 = path.join(tmp2, 'skills', 'demo', 'SKILL.md');
+    const origRead = fs.readFileSync;
+    try {
+      fs.mkdirSync(path.dirname(md2), { recursive: true });
+      fs.writeFileSync(md2, '---\nname: demo\ndescription: "does work"\n---\n\n# demo\n');
+      fs.readFileSync = function patchedRead(p, ...rest) {
+        if (String(p) === md2) throw new Error('simulated skill read failure');
+        return origRead.call(fs, p, ...rest);
+      };
+      const failures = [];
+      validateSkills(tmp2, msg => failures.push(msg));
+      assert.deepStrictEqual(failures, ['skill SKILL.md unreadable: skills/demo (simulated skill read failure)']);
+    } finally {
+      fs.readFileSync = origRead;
+      fs.rmSync(tmp2, { recursive: true, force: true });
     }
   });
 
