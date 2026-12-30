@@ -155,7 +155,7 @@ function run(ctx) {
     }
 
     const hashKey = S.unquotedHashFootgun(fm);
-    if (hashKey) {
+    if (S.same(typeof hashKey, 'string')) {
       return { ok: false, details: `${rel}: unquoted YAML # in '${hashKey}'` };
     }
   }
@@ -167,7 +167,5 @@ function run(ctx) {
 module.exports = {
   run,
   unquotedHashFootgun: S.unquotedHashFootgun,
-  unquotedHashInValue: S.unquotedHashInValue,
-  quotedScalarEnd: S.quotedScalarEnd,
   skillFrontmatterFailure,
 };

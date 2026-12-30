@@ -311,7 +311,7 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
     }
     validateSkillFrontmatterDoc(doc, e.name, failFn);
     const hashKey = S.unquotedHashFootgun(fm);
-    if (hashKey) {
+    if (S.same(typeof hashKey, 'string')) {
       failFn(`skill unquoted YAML # in '${hashKey}': skills/${e.name}`);
     }
   }

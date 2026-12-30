@@ -330,8 +330,9 @@ function runTests() {
     }, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false, outcome.details);
+      assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: invalid YAML frontmatter');
     });
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), null);
   });
 
   t('synthetic: nested block scalars, indicator comments, and indented YAML comments pass hash gates', () => {
@@ -372,7 +373,7 @@ function runTests() {
       });
     }
 
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-#x\n  still #hash'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-#x\n  still #hash'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >- #\n  foo #bar stays'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n\tnote: |-\n\t\tfoo #bar'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n note: |-\n  foo #bar\n other: ok'), null);
@@ -448,19 +449,19 @@ function runTests() {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |-\n  foo #bar stays'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |+\n  foo #bar stays'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n\n  - foo #bar'), 'paths');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n\t- foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n\t- foo #bar'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - ok\n  - foo #bar'), 'paths');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - "foo" # comment'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note: "foo" # comment'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar\n???\npaths:\n  - foo #bar'), 'paths');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  -#bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-\n  foo #bar\n???\npaths:\n  - foo #bar'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  -#bar'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  : foo #bar'), 'metadata');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-foo\n  still #hash'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >-foo\n  still #hash'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: x|\n  foo #bar'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |2+\n  foo #bar stays'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: >2-\n  foo #bar stays'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note:"foo #bar"'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  note:"foo #bar"'), 'metadata');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('!description: fix #123'), null);
   });
 
@@ -517,7 +518,7 @@ function runTests() {
 
   t('synthetic: UTF-8 BOM before a key does not hide an unquoted YAML #', () => {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('\uFEFFdescription: foo #bar'), 'description');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), '\uFEFFdescription');
     expectFail({
       demo: '---\n\uFEFFdescription: foo #bar\nname: demo\n---\n\n# demo\n',
     }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
@@ -574,7 +575,6 @@ function runTests() {
   });
 
   t('synthetic: NBSP before # is not a YAML comment separator', () => {
-    assert.strictEqual(phaseCheck.unquotedHashInValue('foo\u00a0#bar'), false);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: foo\u00a0#bar'), null);
     withBundle({
       demo: '---\nname: demo\ndescription: foo\u00a0#bar\n---\n\n# demo\n',
@@ -640,74 +640,126 @@ function runTests() {
     });
   });
 
-  t('quotedScalarEnd and unquotedHashFootgun helpers', () => {
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"does work" # note'), 10);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("'does work' # note"), 10);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('fix #123'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd(''), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd(null), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('""'), 1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("''"), 1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"say \\"hi\\"" # note'), 11);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("'it''s fine' # note"), 11);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("'a'''"), 4);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"unterminated'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("'unterminated"), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\"'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"ends with slash\\'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('plain'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('fix "quote"'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("fix 'quote'"), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd('"'), -1);
-    assert.strictEqual(phaseCheck.quotedScalarEnd("'"), -1);
+  t('unquotedHashFootgun dual-parse oracle helpers', () => {
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" #note'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "ab"x #y'), 'description');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:#123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "ab"x #y'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:#123'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('A#'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123\rstill'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('\rdescription: fix #123'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('\rdescription: fix #123'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'does work' # note"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "say \\"hi\\"" # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("description: 'it''s fine' # note"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "fix #123"'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work"# note'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" oops # note'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" oops # note'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix "quote" #123'), 'description');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" y #z'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" y #z'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123 bug'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["foo #bar"]'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['foo #bar']"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata: {note: "foo #bar"}'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo #bar]'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["say \\"hi #x\\""]'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['it''s #fine']"), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["a" #b]'), 'paths');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['a' #b]"), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: ["a" #b]'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun("paths: ['a' #b]"), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: see "note"'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [foo "bar"]'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work"'), null);
-    assert.strictEqual(phaseCheck.unquotedHashInValue('fix #123'), true);
-    assert.strictEqual(phaseCheck.unquotedHashInValue('#leading'), true);
-    assert.strictEqual(phaseCheck.unquotedHashInValue('plain'), false);
-    assert.strictEqual(phaseCheck.unquotedHashInValue('["foo #bar"]'), false);
-    assert.strictEqual(phaseCheck.unquotedHashInValue('[foo #bar]'), true);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: #leading'), 'description');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description:fix #123'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('a: fix #123'), 'a');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('Description: fix #123'), 'Description');
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "unterminated # still'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('  description: fix #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "unterminated # still'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('not a key'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description:'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun('description : fix #123'), null);
-    assert.strictEqual(phaseCheck.unquotedHashFootgun(': fix #123'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description : fix #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(': fix #123'), '');
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "does work" # note\r\nname: demo'), null);
     assert.strictEqual(phaseCheck.unquotedHashFootgun('description: fix #123\r\nname: demo'), 'description');
     assert.strictEqual(phaseCheck.unquotedHashFootgun(123), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(null), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(['description: fix #123']), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('- foo #bar'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('42\n# x #y'), null);
     assert.strictEqual(phaseCheck.skillFrontmatterFailure({ name: 'demo', description: 'does work' }, 'demo', 'skills/demo/SKILL.md'), null);
     assert.strictEqual(phaseCheck.skillFrontmatterFailure(null, 'demo', 'skills/demo/SKILL.md'), 'skills/demo/SKILL.md: frontmatter must be a mapping');
     assert.strictEqual(phaseCheck.skillFrontmatterFailure(undefined, 'demo', 'skills/demo/SKILL.md'), 'skills/demo/SKILL.md: frontmatter must be a mapping');
+  });
+
+  t('review-6 F1 F2 F3 hash oracle cases through run()', () => {
+    const caught = [
+      ['description: Use "widget #1" in the UI', 'description'],
+      ['argument-hint: use "foo #bar"', 'argument-hint'],
+      ['description : foo #bar', 'description'],
+      ['description\t: foo #bar', 'description'],
+      ['"description": foo #bar', 'description'],
+      ['? description\n: foo #bar', 'description'],
+      ['argument-hint : bad #oops', 'argument-hint'],
+    ];
+    for (const [fm, key] of caught) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), key, fm);
+      const body = key === 'argument-hint'
+        ? `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`
+        : `---\nname: demo\n${fm}\n---\n\n# demo\n`;
+      expectFail({ demo: body }, `skills/demo/SKILL.md: unquoted YAML # in '${key}'`);
+    }
+    const passed = [
+      'description: "foo #bar"',
+      'paths: ["foo\n  bar #baz"]',
+      'metadata: {note: "foo\n  bar #baz"}',
+      'description: &x "foo\n  bar #baz"',
+      'description: !!str "foo\n  bar #baz"',
+      'description: C# and F#',
+    ];
+    for (const fm of passed) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      const body = fm.startsWith('description:')
+        ? `---\nname: demo\n${fm}\n---\n\n# demo\n`
+        : `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`;
+      withBundle({ demo: body }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+  });
+
+  t('unquotedHashFootgun oracle branches: arrays, sentinels, comments, and nested values', () => {
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: yes #tag'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('disable-model-invocation: true # note'), 'disable-model-invocation');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: foo\t#bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('\uFEFF# comment only\ndescription: foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('name: "x\uE000y"\ndescription: foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: "keep #hash"\nargument-hint: ok'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: # note\n  - foo'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: |\n  foo #bar\nname: demo'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun({}), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(undefined), null);
+    withBundle({
+      demo: '---\nname: demo\ndescription: yes #tag\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
+    });
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\ndisable-model-invocation: true # note\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+      assert.strictEqual(outcome.details, "skills/demo/SKILL.md: unquoted YAML # in 'disable-model-invocation'");
+    });
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\npaths: # note\n  - foo\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
   });
 
   t('synthetic: missing skills dir, plugin root file, sort order, extra type edges', () => {

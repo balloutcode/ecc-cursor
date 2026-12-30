@@ -201,192 +201,123 @@ function sortNames(names) {
   return names.slice().sort();
 }
 
-function quotedScalarEnd(value) {
-  if (value == null) return -1;
-  const quote = value[0];
-  if (notSame(quote, '"') && notSame(quote, "'")) return -1;
-  const n = value.length;
-  if (same(quote, "'")) {
-    let i = 1;
-    while (notSame(i, n)) {
-      if (notSame(value[i], "'")) {
-        i += 1;
-        continue;
-      }
-      const next = i + 1;
-      if (same(value[next], "'")) {
-        i = next + 1;
-        continue;
-      }
-      return i;
-    }
-    return -1;
-  }
-  let i = 1;
-  while (notSame(i, n)) {
-    if (same(value[i], '\\')) {
-      i += 1;
-      if (same(i, n)) return -1;
-      i += 1;
-      continue;
-    }
-    if (same(value[i], '"')) return i;
-    i += 1;
-  }
-  return -1;
+function yamlMapping(value) {
+  return isPlainObject(value) ? value : null;
 }
 
-/**
- * True when `value` has `#` outside closed quotes and the `#` is at the start
- * or preceded by whitespace. Closed `'...'` / `"..."` regions (including inside
- * `[...]` / `{...}`) are skipped; an unclosed quote does not hide a later `#`.
- */
-function unquotedHashInValue(value) {
-  const n = value.length;
-  let i = 0;
-  while (notSame(i, n)) {
-    const end = quotedScalarEnd(value.slice(i));
-    if (end > -1) {
-      i = i + end + 1;
-      continue;
+function loadYamlMapping(text) {
+  try {
+    return yamlMapping(yaml.load(text, { schema: yaml.JSON_SCHEMA }));
+  } catch {
+    return null;
+  }
+}
+
+function pickHashSentinel(fm) {
+  for (let code = 0xE000; code <= 0xE0FF; code += 1) {
+    const ch = String.fromCharCode(code);
+    if (!fm.includes(ch)) return ch;
+  }
+  return null;
+}
+
+function restoreHashSentinel(value, sentinel) {
+  if (same(typeof value, 'string')) return value.split(sentinel).join('#');
+  if (Array.isArray(value)) return value.map(item => restoreHashSentinel(item, sentinel));
+  if (isPlainObject(value)) {
+    const out = {};
+    for (const key of Object.keys(value)) {
+      out[restoreHashSentinel(key, sentinel)] = restoreHashSentinel(value[key], sentinel);
     }
-    if (same(value[i], '#') && (same(i, 0) || same(value[i - 1], ' ') || same(value[i - 1], '\t'))) return true;
-    i += 1;
+    return out;
+  }
+  return value;
+}
+
+function deepEqual(a, b) {
+  if (same(a, b)) return true;
+  if (notSame(typeof a, typeof b)) return false;
+  if (same(a, null) || same(b, null)) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || notSame(a.length, b.length)) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (notSame(typeof a, 'object')) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (notSame(aKeys.length, bKeys.length)) return false;
+  for (const key of aKeys) {
+    if (!hasOwn(b, key) || !deepEqual(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function commentOnlyYamlLine(line) {
+  const text = same(line.charCodeAt(0), 0xFEFF) ? line.slice(1) : line;
+  return /^[ \t]*#/.test(text);
+}
+
+function emptyValueBeforeHash(line, hashIndex) {
+  const before = line.slice(0, hashIndex);
+  const colon = before.indexOf(':');
+  if (same(colon, -1)) return false;
+  return same(before.slice(colon + 1).trim(), '');
+}
+
+function collectionRestructured(base, restored) {
+  for (const key of Object.keys(base)) {
+    const from = base[key];
+    const to = restored[key];
+    if ((Array.isArray(from) || isPlainObject(from))
+      && !Array.isArray(to) && !isPlainObject(to)) {
+      return true;
+    }
   }
   return false;
 }
 
-function stripTrailingYamlComment(value) {
-  const at = value.search(/\s+#/);
-  if (at === -1) return value;
-  return value.slice(0, at);
-}
+/**
+ * Dual-parse oracle: a space/tab-prefixed `#` is a footgun when turning that
+ * `#` into a literal character changes a parsed top-level YAML value.
+ * Legal comments make the candidate throw or leave values unchanged.
+ */
+function unquotedHashFootgun(fm) {
+  if (notSame(typeof fm, 'string') || !/[ \t]#/.test(fm)) return null;
+  const base = loadYamlMapping(fm);
+  if (!base) return null;
+  const sentinel = pickHashSentinel(fm);
+  if (!sentinel) return null;
 
-function isYamlBlockScalarIndicator(value) {
-  const indicator = stripTrailingYamlComment(value).trim();
-  return /^(?:(?:&[^\s]+|![^\s]*)\s+)*[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
-}
-
-function stripLeadingBom(text) {
-  const s = String(text == null ? '' : text);
-  return same(s.charCodeAt(0), 0xFEFF) ? s.slice(1) : s;
-}
-
-function quotedCloseIndex(text, quote, start) {
-  const n = text.length;
-  let i = start;
-  if (same(quote, "'")) {
-    while (notSame(i, n)) {
-      if (notSame(text[i], "'")) {
-        i += 1;
-        continue;
+  let offset = 0;
+  const n = fm.length;
+  while (offset <= n) {
+    let nl = fm.indexOf('\n', offset);
+    if (same(nl, -1)) nl = n;
+    const line = fm.slice(offset, nl);
+    if (!commentOnlyYamlLine(line)) {
+      for (let i = 1; i < line.length; i += 1) {
+        if (notSame(line[i], '#') || (notSame(line[i - 1], ' ') && notSame(line[i - 1], '\t'))) continue;
+        const hashIdx = offset + i;
+        const candidate = fm.slice(0, hashIdx) + sentinel + fm.slice(hashIdx + 1);
+        let alt;
+        try {
+          alt = yaml.load(candidate, { schema: yaml.JSON_SCHEMA });
+        } catch {
+          continue;
+        }
+        if (!yamlMapping(alt)) continue;
+        const restored = restoreHashSentinel(alt, sentinel);
+        if (emptyValueBeforeHash(line, i) && collectionRestructured(base, restored)) continue;
+        for (const key of Object.keys(base)) {
+          if (!deepEqual(base[key], restored[key])) return key;
+        }
       }
-      const next = i + 1;
-      if (same(text[next], "'")) {
-        i = next + 1;
-        continue;
-      }
-      return i;
     }
-    return -1;
-  }
-  while (notSame(i, n)) {
-    if (same(text[i], '\\')) {
-      i += 1;
-      if (same(i, n)) return -1;
-      i += 1;
-      continue;
-    }
-    if (same(text[i], '"')) return i;
-    i += 1;
-  }
-  return -1;
-}
-
-function openQuoteAtEol(value) {
-  if (value == null || same(value, '')) return null;
-  const quote = value[0];
-  if (notSame(quote, '"') && notSame(quote, "'")) return null;
-  if (quotedScalarEnd(value) > -1) return null;
-  return quote;
-}
-
-function afterClosedQuoteFootgun(rest) {
-  const trimmed = String(rest).trim();
-  if (same(trimmed, '') || trimmed.startsWith('#')) return false;
-  return notSame(hashFootgunInValue(trimmed), false);
-}
-
-function hashFootgunInValue(value) {
-  const end = quotedScalarEnd(value);
-  if (end > -1) {
-    const rest = value.slice(end + 1).trim();
-    if (rest.startsWith('#')) return false;
-  }
-  return same(unquotedHashInValue(value), true);
-}
-
-function indentedYamlValue(line) {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('-')) return trimmed.slice(1).trim();
-  return trimmed.slice(trimmed.indexOf(':') + 1).trim();
-}
-
-function leadingYamlIndent(line) {
-  let n = 0;
-  while (n < line.length && (same(line[n], ' ') || same(line[n], '\t'))) n += 1;
-  return n;
-}
-
-function unquotedHashFootgun(frontmatter) {
-  let currentKey = '';
-  let blockScalarIndent = null;
-  let openQuote = null;
-  for (let line of stripLeadingBom(frontmatter).split(/\r?\n/)) {
-    line = stripLeadingBom(line);
-    if (line.indexOf('\r') > -1) continue;
-    if (openQuote) {
-      if (same(line, '')) continue;
-      const closeAt = quotedCloseIndex(line, openQuote, 0);
-      if (same(closeAt, -1)) continue;
-      openQuote = null;
-      if (afterClosedQuoteFootgun(line.slice(closeAt + 1))) return currentKey;
-      continue;
-    }
-    if (same(line, '')) continue;
-    const indent = leadingYamlIndent(line);
-    const trimmed = line.trim();
-    if (blockScalarIndent !== null) {
-      if (same(trimmed, '')) continue;
-      if (indent > blockScalarIndent) continue;
-      blockScalarIndent = null;
-    }
-    if (trimmed.startsWith('#')) continue;
-    if (/^[ \t]/.test(line)) {
-      if (same(currentKey, '')) continue;
-      const indentedValue = indentedYamlValue(line);
-      if (isYamlBlockScalarIndicator(indentedValue)) {
-        blockScalarIndent = indent;
-        continue;
-      }
-      if (notSame(hashFootgunInValue(indentedValue), false)) return currentKey;
-      openQuote = openQuoteAtEol(indentedValue);
-      continue;
-    }
-    if (!/^[A-Za-z][\w-]*:/.test(line)) {
-      currentKey = '';
-      continue;
-    }
-    const colon = line.indexOf(':');
-    const key = line.slice(0, colon);
-    const value = line.slice(colon + 1).trimStart();
-    currentKey = key;
-    if (isYamlBlockScalarIndicator(value)) {
-      blockScalarIndent = indent;
-      continue;
-    }
-    if (notSame(hashFootgunInValue(value), false)) return key;
-    openQuote = openQuoteAtEol(value);
+    if (same(nl, n)) break;
+    offset = nl + 1;
   }
   return null;
 }
@@ -924,8 +855,6 @@ module.exports = {
   sortNames,
   quoteSkillYamlScalar,
   unquoteSkillYamlScalar,
-  quotedScalarEnd,
-  unquotedHashInValue,
   unquotedHashFootgun,
   skillScalarYamlSafe,
   ensureQuotedSkillScalars,

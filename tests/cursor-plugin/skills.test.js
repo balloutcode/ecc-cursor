@@ -29,7 +29,12 @@ const N = require('../../scripts/lib/cursor-plugin/agent-names');
 const { createAgentRefTransform } = require('../../scripts/lib/cursor-plugin/agent-refs');
 const { checkLinks, unresolvedRelativeLinks, missingCommandPaths } = require('../../scripts/cursor-plugin/check-links');
 const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
-const { validateSkills, findBundleSymlinks } = require('../../scripts/cursor-plugin/validate');
+const {
+  validateSkills,
+  findBundleSymlinks,
+  validateSkillFrontmatterDoc,
+  pluginRootFromArgv,
+} = require('../../scripts/cursor-plugin/validate');
 
 function runNode(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -841,7 +846,7 @@ function runTests() {
 
   t('validateSkills catches a UTF-8 BOM before an unquoted YAML # key', () => {
     assert.strictEqual(S.unquotedHashFootgun('\uFEFFdescription: foo #bar'), 'description');
-    assert.strictEqual(S.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), '\uFEFFdescription');
     withValidateSkills({
       demo: '---\n\uFEFFdescription: foo #bar\nname: demo\n---\n\n# demo\n',
     }, failures => {
@@ -892,10 +897,77 @@ function runTests() {
   });
 
   t('validateSkills treats NBSP before # as part of the scalar', () => {
-    assert.strictEqual(S.unquotedHashInValue('foo\u00a0#bar'), false);
     assert.strictEqual(S.unquotedHashFootgun('description: foo\u00a0#bar'), null);
     withValidateSkills({
       demo: '---\nname: demo\ndescription: foo\u00a0#bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+  });
+
+  t('validateSkills catches review-6 F1 F2 F3 hash oracle cases', () => {
+    const caught = [
+      ['description: Use "widget #1" in the UI', 'description'],
+      ['argument-hint: use "foo #bar"', 'argument-hint'],
+      ['description : foo #bar', 'description'],
+      ['description\t: foo #bar', 'description'],
+      ['"description": foo #bar', 'description'],
+      ['? description\n: foo #bar', 'description'],
+      ['argument-hint : bad #oops', 'argument-hint'],
+    ];
+    for (const [fm, key] of caught) {
+      assert.strictEqual(S.unquotedHashFootgun(fm), key, fm);
+      const body = key === 'argument-hint'
+        ? `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`
+        : `---\nname: demo\n${fm}\n---\n\n# demo\n`;
+      withValidateSkills({ demo: body }, failures => {
+        assert.ok(failures.some(msg => msg.includes('unquoted YAML #') && msg.includes(key)), `${fm}: ${failures.join(' | ')}`);
+      });
+    }
+    const passed = [
+      'description: "foo #bar"',
+      'paths: ["foo\n  bar #baz"]',
+      'metadata: {note: "foo\n  bar #baz"}',
+      'description: &x "foo\n  bar #baz"',
+      'description: !!str "foo\n  bar #baz"',
+      'description: C# and F#',
+    ];
+    for (const fm of passed) {
+      assert.strictEqual(S.unquotedHashFootgun(fm), null, fm);
+      const body = fm.startsWith('description:')
+        ? `---\nname: demo\n${fm}\n---\n\n# demo\n`
+        : `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`;
+      withValidateSkills({ demo: body }, failures => {
+        assert.deepStrictEqual(failures, [], `${fm}: ${failures.join(' | ')}`);
+      });
+    }
+  });
+
+  t('validateSkills hash oracle branches for nested arrays, sentinels, and comments', () => {
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - keep\n  - foo #bar'), 'paths');
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: 1\n  b: foo #bar'), 'metadata');
+    assert.strictEqual(S.unquotedHashFootgun('description: yes #tag'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('disable-model-invocation: true # note'), 'disable-model-invocation');
+    assert.strictEqual(S.unquotedHashFootgun('description: foo\t#bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('name: "x\uE000y"\ndescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('paths: # note\n  - foo'), null);
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths:\n  - keep\n  - foo #bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'paths'")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: yes #tag\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'description'")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\ndisable-model-invocation: true # note\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes("unquoted YAML # in 'disable-model-invocation'")), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths: # note\n  - foo\n---\n\n# demo\n',
     }, failures => {
       assert.deepStrictEqual(failures, []);
     });
@@ -977,6 +1049,216 @@ function runTests() {
     assert.strictEqual(err, 'Missing --root value');
     assert.ok(!/^\s*at\s/m.test(r.stderr), r.stderr);
     assert.ok(!String(r.stderr).includes('Error:'), r.stderr);
+  });
+
+  t('skill helper predicates reject edge names, paths, and objects', () => {
+    assert.strictEqual(S.isLowercaseSkillName('a'), true);
+    assert.strictEqual(S.isLowercaseSkillName('1abc'), true);
+    assert.strictEqual(S.isLowercaseSkillName('abc-1'), true);
+    assert.strictEqual(S.isLowercaseSkillName('Abc'), false);
+    assert.strictEqual(S.isLowercaseSkillName('-abc'), false);
+    assert.strictEqual(S.isLowercaseSkillName('abc!'), false);
+    assert.strictEqual(S.isLowercaseSkillName(''), false);
+    assert.strictEqual(S.isLowercaseSkillName(1), false);
+    assert.strictEqual(S.collidesWithBuiltinSlashCommand('Canvas'), true);
+    assert.strictEqual(S.collidesWithBuiltinSlashCommand('not-a-builtin'), false);
+    assert.strictEqual(S.collidesWithBuiltinSlashCommand(''), false);
+    assert.strictEqual(S.collidesWithBuiltinSlashCommand(null), false);
+    assert.strictEqual(S.collidesWithBuiltinSlashCommand(1), false);
+    assert.strictEqual(S.isNonEmptyTrimmedString('x'), true);
+    assert.strictEqual(S.isNonEmptyTrimmedString('  x  '), true);
+    assert.strictEqual(S.isNonEmptyTrimmedString('   '), false);
+    assert.strictEqual(S.isNonEmptyTrimmedString(''), false);
+    assert.strictEqual(S.isNonEmptyTrimmedString(1), false);
+    assert.strictEqual(S.isValidSkillPaths('x'), true);
+    assert.strictEqual(S.isValidSkillPaths('  '), false);
+    assert.strictEqual(S.isValidSkillPaths(['a']), true);
+    assert.strictEqual(S.isValidSkillPaths([]), false);
+    assert.strictEqual(S.isValidSkillPaths(['']), false);
+    assert.strictEqual(S.isValidSkillPaths(['  ']), false);
+    assert.strictEqual(S.isValidSkillPaths([1]), false);
+    assert.strictEqual(S.isValidSkillPaths(''), false);
+    assert.strictEqual(S.isValidSkillPaths(null), false);
+    assert.strictEqual(S.isPlainObject({}), true);
+    assert.strictEqual(S.isPlainObject([]), false);
+    assert.strictEqual(S.isPlainObject(null), false);
+    assert.strictEqual(S.isPlainObject('x'), false);
+    assert.strictEqual(S.same(0, false), false);
+    assert.strictEqual(S.same(1, '1'), false);
+    assert.strictEqual(S.same('a', 'a'), true);
+    assert.strictEqual(S.notSame(0, false), true);
+    assert.strictEqual(S.notSame('a', 'a'), false);
+    assert.strictEqual(S.hasOwn({ a: 1 }, 'a'), true);
+    assert.strictEqual(S.hasOwn(Object.create({ a: 1 }), 'a'), false);
+    assert.deepStrictEqual(S.sortNames(['b', 'a', 'c']), ['a', 'b', 'c']);
+  });
+
+  t('YAML scalar quote, unquote, and ensureQuoted cover escapes and hash comments', () => {
+    assert.strictEqual(S.quoteSkillYamlScalar('a\\b'), '"a\\\\b"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a"b'), '"a\\"b"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\nb'), '"a\\nb"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\rb'), '"a\\rb"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\tb'), '"a\\tb"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\u0001b'), '"a\\u0001b"');
+    assert.strictEqual(S.quoteSkillYamlScalar('a\u2028b'), '"a\\u2028b"');
+    assert.strictEqual(S.unquoteSkillYamlScalar(null), '');
+    assert.strictEqual(S.unquoteSkillYamlScalar(''), '');
+    assert.strictEqual(S.unquoteSkillYamlScalar('  '), '');
+    assert.strictEqual(S.unquoteSkillYamlScalar('"a\\nb"'), 'a\nb');
+    assert.strictEqual(S.unquoteSkillYamlScalar('12'), '12');
+    assert.strictEqual(S.unquoteSkillYamlScalar('[unterminated'), '[unterminated');
+    assert.strictEqual(S.skillScalarYamlSafe('description', '"ok"', 'ok'), true);
+    assert.strictEqual(S.skillScalarYamlSafe('description', 'ok # x', 'ok'), false);
+    assert.strictEqual(S.skillScalarYamlSafe('description', 'other', 'ok'), false);
+    const kept = S.ensureQuotedSkillScalars('name: demo\ndescription: |\n  block\nargument-hint: ""\n');
+    assert.ok(kept.includes('description: |'), kept);
+    assert.ok(!kept.includes('argument-hint:'), kept);
+    const cont = S.ensureQuotedSkillScalars('description: foo\n  continued');
+    assert.strictEqual(cont, 'description: foo\n  continued');
+    const quoted = S.ensureQuotedSkillScalars('description: wait: here');
+    assert.ok(quoted.includes('description: "wait: here"'), quoted);
+    const clean = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: "  "\n', {});
+    assert.ok(clean.dropped.includes('argument-hint'), JSON.stringify(clean));
+    const keptHint = S.sanitizeFrontmatter('name: demo\ndescription: d\nargument-hint: use me\n', {});
+    assert.ok(keptHint.frontmatter.includes('argument-hint: "use me"'), keptHint.frontmatter);
+  });
+
+  t('unquotedHashFootgun nested arrays, objects, comments, and sentinels', () => {
+    assert.strictEqual(S.unquotedHashFootgun('paths:\n  - a\n  - foo #bar'), 'paths');
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  a: keep\n  b: foo #bar'), 'metadata');
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  nest:\n    note: foo #bar'), 'metadata');
+    assert.strictEqual(S.unquotedHashFootgun('description: #leading'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('paths: # note\n  - foo'), null);
+    assert.strictEqual(S.unquotedHashFootgun('metadata: # note\n  note: ok'), null);
+    assert.strictEqual(S.unquotedHashFootgun('\uFEFF  # indented comment\ndescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('description: foo #bar\n'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo'), null);
+    const filled = Array.from({ length: 256 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
+    assert.strictEqual(S.unquotedHashFootgun(`description: foo #bar\nmetadata:\n  note: "${filled}"`), null);
+  });
+
+  t('validateSkillFrontmatterDoc reports exact skill frontmatter failures', () => {
+    const failures = [];
+    const failFn = msg => failures.push(msg);
+    validateSkillFrontmatterDoc(null, 'demo', failFn);
+    validateSkillFrontmatterDoc(['x'], 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', license: 'MIT' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ description: 'does work' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'Demo', description: 'does work' }, 'Demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'other', description: 'does work' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: '   ' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', 'argument-hint': 1 }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', 'argument-hint': '  ' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', 'disable-model-invocation': 'yes' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', 'user-invocable': 'false' }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', paths: [] }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'demo', description: 'does work', metadata: [] }, 'demo', failFn);
+    validateSkillFrontmatterDoc({ name: 'review', description: 'does work' }, 'review', failFn);
+    assert.deepStrictEqual(failures, [
+      'skill frontmatter must be a mapping: skills/demo',
+      'skill frontmatter must be a mapping: skills/demo',
+      "skill with unsupported frontmatter key 'license': skills/demo",
+      'skill without name in frontmatter: skills/demo',
+      'skill name must be lowercase: skills/Demo',
+      'skill folder must be lowercase: skills/Demo',
+      "skill name 'other' != folder 'demo'",
+      'skill without description: skills/demo',
+      'skill argument-hint must be a string: skills/demo',
+      'skill argument-hint must be a non-empty string: skills/demo',
+      'skill disable-model-invocation must be a boolean: skills/demo',
+      'skill user-invocable must be a boolean: skills/demo',
+      'skill paths must be a non-empty string or a non-empty array of non-empty strings: skills/demo',
+      'skill metadata must be a plain object: skills/demo',
+      'skill collides with built-in slash command: skills/review',
+    ]);
+  });
+
+  t('validateSkills reports exact missing, unreadable, mapping, and hash failures', () => {
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\n---\n\n# demo\n',
+    }, (failures, tmp) => {
+      fs.unlinkSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'));
+      failures.length = 0;
+      validateSkills(tmp, msg => failures.push(msg));
+      assert.deepStrictEqual(failures, ['skill without SKILL.md: skills/demo']);
+    });
+    withValidateSkills({
+      other: '# no frontmatter\n',
+    }, failures => {
+      assert.ok(failures.includes('skill without name in frontmatter: skills/other'), failures.join(' | '));
+      assert.ok(failures.includes('skill without description: skills/other'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\n- just a list\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill frontmatter must be a mapping: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "unterminated\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes('skill invalid YAML frontmatter: skills/demo'), failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: fix #123 bug\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.includes("skill unquoted YAML # in 'description': skills/demo"), failures.join(' | '));
+    });
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-noskills-'));
+    try {
+      const failures = [];
+      assert.strictEqual(validateSkills(tmp, msg => failures.push(msg)), 0);
+      assert.deepStrictEqual(failures, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    withValidateSkills({
+      zzz: '---\nname: zzz\ndescription: "does work"\n---\n\n# zzz\n',
+      aaa: '---\nname: aaa\ndescription: "does work"\n---\n\n# aaa\n',
+    }, (failures, tmpDir) => {
+      fs.writeFileSync(path.join(tmpDir, 'skills', 'README.md'), 'nope\n');
+      failures.length = 0;
+      const count = validateSkills(tmpDir, msg => failures.push(msg));
+      assert.strictEqual(count, 2);
+      assert.deepStrictEqual(failures, []);
+    });
+  });
+
+  t('findBundleSymlinks and pluginRootFromArgv cover empty, missing, and flag forms', () => {
+    assert.deepStrictEqual(findBundleSymlinks(''), []);
+    assert.deepStrictEqual(findBundleSymlinks(null), []);
+    const missing = path.join('/tmp', 'ecc-missing-plugin-root-' + Date.now());
+    assert.deepStrictEqual(findBundleSymlinks(missing), []);
+    assert.strictEqual(pluginRootFromArgv([]).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
+    assert.strictEqual(pluginRootFromArgv(null).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
+    const rooted = pluginRootFromArgv(['--root', '/tmp/ecc-root-a']);
+    assert.strictEqual(rooted, path.resolve('/tmp/ecc-root-a'));
+    const eq = pluginRootFromArgv(['--root=/tmp/ecc-root-b']);
+    assert.strictEqual(eq, path.resolve('/tmp/ecc-root-b'));
+    assert.throws(() => pluginRootFromArgv(['--root']), /Missing --root value/);
+    assert.throws(() => pluginRootFromArgv(['--root=']), /Missing --root value/);
+    assert.strictEqual(pluginRootFromArgv(['--other', 'x']).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
+    const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root']);
+    assert.strictEqual(String(r.stderr || '').trim(), 'Missing --root value');
+    const missingReadme = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-noreadme-'));
+    try {
+      fs.cpSync(OUT_ROOT, missingReadme, { recursive: true });
+      fs.unlinkSync(path.join(missingReadme, 'README.md'));
+      const ran = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', missingReadme]);
+      assert.notStrictEqual(ran.status, 0);
+      assert.ok(String(ran.stderr).includes('README.md missing'), ran.stderr);
+    } finally {
+      fs.rmSync(missingReadme, { recursive: true, force: true });
+    }
+    const missingLicense = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-nolicense-'));
+    try {
+      fs.cpSync(OUT_ROOT, missingLicense, { recursive: true });
+      fs.unlinkSync(path.join(missingLicense, 'LICENSE'));
+      const ran = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', missingLicense]);
+      assert.notStrictEqual(ran.status, 0);
+      assert.ok(String(ran.stderr).includes('LICENSE missing'), ran.stderr);
+    } finally {
+      fs.rmSync(missingLicense, { recursive: true, force: true });
+    }
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
