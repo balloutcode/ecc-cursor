@@ -515,6 +515,131 @@ function runTests() {
     }, 'skills/demo/SKILL.md: description must be a non-empty string');
   });
 
+  t('synthetic: UTF-8 BOM before a key does not hide an unquoted YAML #', () => {
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('\uFEFFdescription: foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), 'description');
+    expectFail({
+      demo: '---\n\uFEFFdescription: foo #bar\nname: demo\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
+  });
+
+  t('synthetic: multiline quoted scalars keep # inside quotes and allow a trailing comment', () => {
+    const pass = [
+      'description: "foo\n  bar #baz"',
+      'description: "foo\n  bar" #c',
+      "description: 'foo\n  bar '' #baz'",
+    ];
+    for (const fm of pass) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+    }
+    withBundle({
+      demo: '---\nname: demo\ndescription: "foo\n  bar #baz"\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: '---\nname: demo\ndescription: "foo\n  bar" #c\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    withBundle({
+      demo: "---\nname: demo\ndescription: 'foo\n  bar '' #baz'\n---\n\n# demo\n",
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+    const after = 'description: "foo\n  bar"\nargument-hint: bad #oops';
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(after), 'argument-hint');
+    expectFail({
+      demo: '---\nname: demo\ndescription: "foo\n  bar"\nargument-hint: bad #oops\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'argument-hint'");
+  });
+
+  t('synthetic: block scalars with YAML node properties keep literal #', () => {
+    const pass = [
+      'description: &x |-\n  foo #bar',
+      'description: !!str |-\n  foo #bar',
+    ];
+    for (const fm of pass) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      withBundle({
+        demo: `---\nname: demo\n${fm}\n---\n\n# demo\n`,
+      }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+  });
+
+  t('synthetic: NBSP before # is not a YAML comment separator', () => {
+    assert.strictEqual(phaseCheck.unquotedHashInValue('foo\u00a0#bar'), false);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: foo\u00a0#bar'), null);
+    withBundle({
+      demo: '---\nname: demo\ndescription: foo\u00a0#bar\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, true, outcome.details);
+    });
+  });
+
+  t('synthetic: SKILL.md as a directory fails without throwing EISDIR', () => {
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const skillMd = path.join(bundle, 'skills', 'demo', 'SKILL.md');
+      fs.unlinkSync(skillMd);
+      fs.mkdirSync(skillMd);
+      let outcome;
+      assert.doesNotThrow(() => {
+        outcome = phaseCheck.run({ repoRoot: dir });
+      });
+      assert.strictEqual(outcome.ok, false, outcome && outcome.details);
+      assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: SKILL.md is not a file');
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const skillMd = path.join(bundle, 'skills', 'demo', 'SKILL.md');
+      const orig = fs.lstatSync;
+      fs.lstatSync = function patchedLstat(p, ...rest) {
+        if (String(p) === skillMd) {
+          const err = new Error('simulated skill lstat failure');
+          err.code = 'EIO';
+          throw err;
+        }
+        return orig.call(fs, p, ...rest);
+      };
+      try {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: unreadable SKILL.md (EIO)');
+      } finally {
+        fs.lstatSync = orig;
+      }
+    });
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const skillMd = path.join(bundle, 'skills', 'demo', 'SKILL.md');
+      const orig = fs.lstatSync;
+      fs.lstatSync = function patchedLstat(p, ...rest) {
+        if (String(p) === skillMd) {
+          throw new Error('simulated skill lstat failure');
+        }
+        return orig.call(fs, p, ...rest);
+      };
+      try {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: unreadable SKILL.md (simulated skill lstat failure)');
+      } finally {
+        fs.lstatSync = orig;
+      }
+    });
+  });
+
   t('quotedScalarEnd and unquotedHashFootgun helpers', () => {
     assert.strictEqual(phaseCheck.quotedScalarEnd('"does work" # note'), 10);
     assert.strictEqual(phaseCheck.quotedScalarEnd("'does work' # note"), 10);

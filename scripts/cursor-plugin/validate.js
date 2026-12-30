@@ -285,6 +285,17 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
       failFn(`skill without SKILL.md: skills/${e.name}`);
       continue;
     }
+    let skillStat;
+    try {
+      skillStat = fs.lstatSync(skillFile);
+    } catch (err) {
+      failFn(`skill SKILL.md unreadable: skills/${e.name} (${err.code || err.message})`);
+      continue;
+    }
+    if (!skillStat.isFile()) {
+      failFn(`skill SKILL.md is not a file: skills/${e.name}`);
+      continue;
+    }
     const fm = T.splitFrontmatter(fs.readFileSync(skillFile, 'utf8')).frontmatter;
     if (!fm) {
       failFn(`skill without name in frontmatter: skills/${e.name}`);

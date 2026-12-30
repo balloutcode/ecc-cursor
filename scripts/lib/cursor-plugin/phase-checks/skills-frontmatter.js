@@ -123,6 +123,15 @@ function run(ctx) {
     if (!fs.existsSync(abs)) {
       return { ok: false, details: `${rel}: missing SKILL.md` };
     }
+    let skillStat;
+    try {
+      skillStat = fs.lstatSync(abs);
+    } catch (err) {
+      return { ok: false, details: `${rel}: unreadable SKILL.md (${err.code || err.message})` };
+    }
+    if (!skillStat.isFile()) {
+      return { ok: false, details: `${rel}: SKILL.md is not a file` };
+    }
 
     const content = fs.readFileSync(abs, 'utf8');
     const parts = T.splitFrontmatter(content);

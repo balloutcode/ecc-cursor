@@ -839,6 +839,82 @@ function runTests() {
     assert.strictEqual(S.unquotedHashFootgun('metadata:\n  note: |-\n    foo #bar\n  other: bad #oops'), 'metadata');
   });
 
+  t('validateSkills catches a UTF-8 BOM before an unquoted YAML # key', () => {
+    assert.strictEqual(S.unquotedHashFootgun('\uFEFFdescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo\n\uFEFFdescription: foo #bar'), 'description');
+    withValidateSkills({
+      demo: '---\n\uFEFFdescription: foo #bar\nname: demo\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes('unquoted YAML #') && msg.includes('description')), failures.join(' | '));
+    });
+  });
+
+  t('validateSkills accepts multiline quoted scalars and still flags a later plain #', () => {
+    assert.strictEqual(S.unquotedHashFootgun('description: "foo\n  bar #baz"'), null);
+    assert.strictEqual(S.unquotedHashFootgun('description: "foo\n  bar" #c'), null);
+    assert.strictEqual(S.unquotedHashFootgun("description: 'foo\n  bar '' #baz'"), null);
+    assert.strictEqual(S.unquotedHashFootgun('description: "foo\n  bar"\nargument-hint: bad #oops'), 'argument-hint');
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "foo\n  bar #baz"\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "foo\n  bar" #c\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: "---\nname: demo\ndescription: 'foo\n  bar '' #baz'\n---\n\n# demo\n",
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "foo\n  bar"\nargument-hint: bad #oops\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.some(msg => msg.includes('unquoted YAML #') && msg.includes('argument-hint')), failures.join(' | '));
+    });
+  });
+
+  t('validateSkills accepts block scalars with YAML node properties', () => {
+    assert.strictEqual(S.unquotedHashFootgun('description: &x |-\n  foo #bar'), null);
+    assert.strictEqual(S.unquotedHashFootgun('description: !!str |-\n  foo #bar'), null);
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: &x |-\n  foo #bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: !!str |-\n  foo #bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+  });
+
+  t('validateSkills treats NBSP before # as part of the scalar', () => {
+    assert.strictEqual(S.unquotedHashInValue('foo\u00a0#bar'), false);
+    assert.strictEqual(S.unquotedHashFootgun('description: foo\u00a0#bar'), null);
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: foo\u00a0#bar\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+  });
+
+  t('validateSkills reports SKILL.md as a directory without throwing EISDIR', () => {
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-skillmd-dir-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'skills', 'demo', 'SKILL.md'), { recursive: true });
+      const failures = [];
+      assert.doesNotThrow(() => {
+        validateSkills(tmp, msg => failures.push(msg));
+      });
+      assert.ok(failures.some(msg => msg.includes('SKILL.md is not a file')), failures.join(' | '));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   t('validateSkills rejects unquoted YAML # in description and indented paths', () => {
     withValidateSkills({
       demo: '---\nname: demo\ndescription: fix #123 bug\n---\n\n# demo\n',

@@ -250,7 +250,7 @@ function unquotedHashInValue(value) {
       i = i + end + 1;
       continue;
     }
-    if (same(value[i], '#') && (same(i, 0) || /\s/.test(value[i - 1]))) return true;
+    if (same(value[i], '#') && (same(i, 0) || same(value[i - 1], ' ') || same(value[i - 1], '\t'))) return true;
     i += 1;
   }
   return false;
@@ -264,7 +264,57 @@ function stripTrailingYamlComment(value) {
 
 function isYamlBlockScalarIndicator(value) {
   const indicator = stripTrailingYamlComment(value).trim();
-  return /^[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
+  return /^(?:(?:&[^\s]+|![^\s]*)\s+)*[|>](?:[+-]?\d*|\d[+-])?$/.test(indicator);
+}
+
+function stripLeadingBom(text) {
+  const s = String(text == null ? '' : text);
+  return same(s.charCodeAt(0), 0xFEFF) ? s.slice(1) : s;
+}
+
+function quotedCloseIndex(text, quote, start) {
+  const n = text.length;
+  let i = start;
+  if (same(quote, "'")) {
+    while (notSame(i, n)) {
+      if (notSame(text[i], "'")) {
+        i += 1;
+        continue;
+      }
+      const next = i + 1;
+      if (same(text[next], "'")) {
+        i = next + 1;
+        continue;
+      }
+      return i;
+    }
+    return -1;
+  }
+  while (notSame(i, n)) {
+    if (same(text[i], '\\')) {
+      i += 1;
+      if (same(i, n)) return -1;
+      i += 1;
+      continue;
+    }
+    if (same(text[i], '"')) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+function openQuoteAtEol(value) {
+  if (value == null || same(value, '')) return null;
+  const quote = value[0];
+  if (notSame(quote, '"') && notSame(quote, "'")) return null;
+  if (quotedScalarEnd(value) > -1) return null;
+  return quote;
+}
+
+function afterClosedQuoteFootgun(rest) {
+  const trimmed = String(rest).trim();
+  if (same(trimmed, '') || trimmed.startsWith('#')) return false;
+  return notSame(hashFootgunInValue(trimmed), false);
 }
 
 function hashFootgunInValue(value) {
@@ -291,8 +341,18 @@ function leadingYamlIndent(line) {
 function unquotedHashFootgun(frontmatter) {
   let currentKey = '';
   let blockScalarIndent = null;
-  for (const line of String(frontmatter).split(/\r?\n/)) {
+  let openQuote = null;
+  for (let line of stripLeadingBom(frontmatter).split(/\r?\n/)) {
+    line = stripLeadingBom(line);
     if (line.indexOf('\r') > -1) continue;
+    if (openQuote) {
+      if (same(line, '')) continue;
+      const closeAt = quotedCloseIndex(line, openQuote, 0);
+      if (same(closeAt, -1)) continue;
+      openQuote = null;
+      if (afterClosedQuoteFootgun(line.slice(closeAt + 1))) return currentKey;
+      continue;
+    }
     if (same(line, '')) continue;
     const indent = leadingYamlIndent(line);
     const trimmed = line.trim();
@@ -310,6 +370,7 @@ function unquotedHashFootgun(frontmatter) {
         continue;
       }
       if (notSame(hashFootgunInValue(indentedValue), false)) return currentKey;
+      openQuote = openQuoteAtEol(indentedValue);
       continue;
     }
     if (!/^[A-Za-z][\w-]*:/.test(line)) {
@@ -325,6 +386,7 @@ function unquotedHashFootgun(frontmatter) {
       continue;
     }
     if (notSame(hashFootgunInValue(value), false)) return key;
+    openQuote = openQuoteAtEol(value);
   }
   return null;
 }
