@@ -301,21 +301,77 @@ function commentOnlyYamlLine(line) {
   return /^[ \t]*#/.test(text);
 }
 
-function emptyValueBeforeHash(line, hashIndex) {
-  const before = line.slice(0, hashIndex);
-  const colon = before.indexOf(':');
-  if (same(colon, -1)) return false;
-  return same(before.slice(colon + 1).trim(), '');
+function scanYamlQuote(text, i, quote) {
+  const ch = text[i];
+  if (quote) {
+    if (same(ch, '\\') && same(quote, '"')) return { i: i + 2, quote };
+    if (same(ch, quote)) {
+      if (same(quote, "'") && same(text[i + 1], "'")) return { i: i + 2, quote };
+      return { i: i + 1, quote: '' };
+    }
+    return { i: i + 1, quote };
+  }
+  if (same(ch, '"') || same(ch, "'")) return { i: i + 1, quote: ch };
+  return { i: i + 1, quote: '' };
 }
 
-function collectionRestructured(base, restored) {
-  for (const key of Object.keys(base)) {
-    const from = base[key];
-    const to = restored[key];
-    if ((Array.isArray(from) || isPlainObject(from))
-      && !Array.isArray(to) && !isPlainObject(to)) {
-      return true;
+function skipYamlProps(text, start) {
+  let i = start;
+  while (i < text.length) {
+    while (same(text[i], ' ') || same(text[i], '\t')) i += 1;
+    if (same(text[i], '&') || same(text[i], '!')) {
+      if (same(text[i], '!') && same(text[i + 1], '!')) i += 1;
+      i += 1;
+      if (same(text[i], '<')) {
+        const end = text.indexOf('>', i);
+        i = same(end, -1) ? text.length : end + 1;
+      } else {
+        while (i < text.length && notSame(text[i], ' ') && notSame(text[i], '\t')) i += 1;
+      }
+      continue;
     }
+    break;
+  }
+  return i;
+}
+
+function yamlHashContext(line, hashIndex) {
+  let quote = '';
+  let colon = -1;
+  for (let i = 0; i < hashIndex;) {
+    const at = i;
+    const step = scanYamlQuote(line, i, quote);
+    i = step.i;
+    quote = step.quote;
+    if (!quote && same(line[at], ':') && same(colon, -1) && same(step.quote, '')) colon = at;
+  }
+  if (quote) return '';
+  const before = line.slice(0, hashIndex);
+  const trimmed = before.replace(/[ \t]+$/, '');
+  const last = trimmed[trimmed.length - 1];
+  if (same(last, '[') || same(last, '{') || same(last, ',')) return 'flow';
+  const seq = before.replace(/^[ \t]+/, '');
+  if (same(seq[0], '-') && (same(seq.length, 1) || same(seq[1], ' ') || same(seq[1], '\t'))
+    && same(seq.slice(skipYamlProps(seq, 1)).trim(), '')) return 'seq';
+  if (same(colon, -1)) return '';
+  return same(before.slice(skipYamlProps(before, colon + 1)).trim(), '') ? 'map' : '';
+}
+
+function emptyValueBeforeHash(line, hashIndex) {
+  return Boolean(yamlHashContext(line, hashIndex));
+}
+
+function collectionRestructured(base, restored, seen) {
+  const baseColl = Array.isArray(base) || isPlainObject(base);
+  const restColl = Array.isArray(restored) || isPlainObject(restored);
+  if (baseColl && !restColl) return true;
+  if (!baseColl || !restColl || notSame(Array.isArray(base), Array.isArray(restored))) return false;
+  const walked = seen || new WeakSet();
+  if (walked.has(base)) return false;
+  walked.add(base);
+  const keys = Array.isArray(base) ? base.map((_, i) => i) : Object.keys(base);
+  for (const key of keys) {
+    if (collectionRestructured(base[key], restored[key], walked)) return true;
   }
   return false;
 }
@@ -334,8 +390,11 @@ function unquotedHashFootgun(fm) {
   let offset = 0;
   const n = fm.length;
   while (offset <= n) {
-    let nl = fm.indexOf('\n', offset);
-    if (same(nl, -1)) nl = n;
+    let cr = fm.indexOf('\r', offset);
+    let lf = fm.indexOf('\n', offset);
+    if (same(cr, -1)) cr = n;
+    if (same(lf, -1)) lf = n;
+    const nl = cr < lf ? cr : lf;
     const line = fm.slice(offset, nl);
     if (!commentOnlyYamlLine(line)) {
       for (let i = 1; i < line.length; i += 1) {
@@ -350,14 +409,16 @@ function unquotedHashFootgun(fm) {
         }
         if (!yamlMapping(alt)) continue;
         const restored = restoreHashSentinel(alt, sentinel);
-        if (emptyValueBeforeHash(line, i) && collectionRestructured(base, restored)) continue;
+        const hashCtx = yamlHashContext(line, i);
+        if (hashCtx && (collectionRestructured(base, restored)
+          || same(hashCtx, 'seq') || same(hashCtx, 'flow'))) continue;
         for (const key of Object.keys(base)) {
           if (!deepEqual(base[key], restored[key])) return key;
         }
       }
     }
     if (same(nl, n)) break;
-    offset = nl + 1;
+    offset = same(fm[nl], '\r') && same(fm[nl + 1], '\n') ? nl + 2 : nl + 1;
   }
   return null;
 }

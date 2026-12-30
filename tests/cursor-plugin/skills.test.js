@@ -1164,6 +1164,9 @@ function runTests() {
     assert.strictEqual(S.unquoteSkillYamlScalar('"a\\nb"'), 'a\nb');
     assert.strictEqual(S.unquoteSkillYamlScalar("'it''s'"), "it's");
     assert.strictEqual(S.unquoteSkillYamlScalar('true'), 'true');
+    assert.strictEqual(S.unquoteSkillYamlScalar('True # comment'), 'True');
+    assert.strictEqual(S.unquoteSkillYamlScalar('~ # comment'), '~');
+    assert.strictEqual(S.unquoteSkillYamlScalar('0x10 # comment'), '0x10');
     assert.strictEqual(S.unquoteSkillYamlScalar('12'), '12');
     assert.strictEqual(S.unquoteSkillYamlScalar('[unterminated'), '[unterminated');
     assert.strictEqual(S.skillScalarYamlSafe('description', '"ok"', 'ok'), true);
@@ -1243,6 +1246,65 @@ function runTests() {
     assert.strictEqual(S.skillScalarYamlSafe('description', '  "ok # x"', 'ok # x'), true);
     assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint:'), '');
     assert.strictEqual(S.unquotedHashFootgun('x: 012\ndescription: "ok # inside"'), null);
+    assert.strictEqual(S.unquotedHashFootgun('# comment\rdescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('{ paths: [a,\r#b\n] }'), null);
+    assert.strictEqual(S.unquotedHashFootgun(': #123'), '');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo\n? description\n: #123'), 'description');
+    assert.strictEqual(S.collectionRestructured({ metadata: { tags: ['a'] } }, { metadata: { tags: '# c' } }), true);
+  });
+
+  t('unquotedHashFootgun accepts legal collection comments and still flags scalar truncation', () => {
+    const legal = [
+      'name: demo\ndescription: "does work"\nmetadata:\n  tags: # comment\n    - alpha\n    - beta',
+      'paths: &p # comment\n  - a',
+      'metadata:\n  "a:b": # comment\n    - item',
+      'metadata:\n  \'a:b\': # comment\n    - item',
+      'paths: [\n  "a", # comment\n  "b"\n  ]',
+      'metadata: {\n  a: 1, # comment\n  b: 2\n  }',
+      'paths: !!seq # comment\n  - a',
+      'paths:\n  - # comment\n    a',
+    ];
+    for (const fm of legal) {
+      assert.strictEqual(S.unquotedHashFootgun(fm), null, fm);
+    }
+    assert.strictEqual(S.unquotedHashFootgun('description: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('paths: [a #bar]'), null);
+    assert.strictEqual(S.unquotedHashFootgun('metadata: { a: foo #bar }'), null);
+    assert.strictEqual(S.unquotedHashFootgun(': #123'), '');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo\n? description\n: #123'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('metadata:\n  tags:\n    - foo #bar'), 'metadata');
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags: # comment\n    - alpha\n    - beta\n---\n\n# demo\n',
+    }, failures => {
+      assert.deepStrictEqual(failures, []);
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\npaths: [a #bar]\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.length > 0, failures.join(' | '));
+    });
+    withValidateSkills({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata: { a: foo #bar }\n---\n\n# demo\n',
+    }, failures => {
+      assert.ok(failures.length > 0, failures.join(' | '));
+    });
+  });
+
+  t('validateSkills fails closed when SKILL.md is unreadable', () => {
+    if (process.getuid && process.getuid() === 0) return;
+    const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-eacces-'));
+    const md = path.join(tmp, 'skills', 'demo', 'SKILL.md');
+    try {
+      fs.mkdirSync(path.dirname(md), { recursive: true });
+      fs.writeFileSync(md, '---\nname: demo\ndescription: "does work"\n---\n\n# demo\n');
+      fs.chmodSync(md, 0);
+      const failures = [];
+      validateSkills(tmp, msg => failures.push(msg));
+      assert.deepStrictEqual(failures, ['skill SKILL.md unreadable: skills/demo (EACCES)']);
+    } finally {
+      try { fs.chmodSync(md, 0o644); } catch { /* ignore */ }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   t('validateSkillFrontmatterDoc reports exact skill frontmatter failures', () => {

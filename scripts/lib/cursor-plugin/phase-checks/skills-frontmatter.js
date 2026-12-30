@@ -133,7 +133,12 @@ function run(ctx) {
       return { ok: false, details: `${rel}: SKILL.md is not a file` };
     }
 
-    const content = fs.readFileSync(abs, 'utf8');
+    let content;
+    try {
+      content = fs.readFileSync(abs, 'utf8');
+    } catch (err) {
+      return { ok: false, details: `${rel}: unreadable SKILL.md (${err.code || err.message})` };
+    }
     const parts = T.splitFrontmatter(content);
     const fm = parts.frontmatter;
     if (!fm) {

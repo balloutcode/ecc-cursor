@@ -1040,6 +1040,9 @@ function runTests() {
     assert.strictEqual(S.unquoteSkillYamlScalar('12'), '12');
     assert.strictEqual(S.unquoteSkillYamlScalar('[unterminated'), '[unterminated');
     assert.strictEqual(S.unquoteSkillYamlScalar('true'), 'true');
+    assert.strictEqual(S.unquoteSkillYamlScalar('True # comment'), 'True');
+    assert.strictEqual(S.unquoteSkillYamlScalar('~ # comment'), '~');
+    assert.strictEqual(S.unquoteSkillYamlScalar('0x10 # comment'), '0x10');
     assert.strictEqual(S.skillScalarYamlSafe('description', '"ok"', 'ok'), true);
     assert.strictEqual(S.skillScalarYamlSafe('description', 'ok # x', 'ok'), false);
     assert.strictEqual(S.skillScalarYamlSafe('description', "'ok # x'", 'ok # x'), true);
@@ -1183,6 +1186,12 @@ function runTests() {
     assert.strictEqual(S.emptyValueBeforeHash('   #', 3), false);
     assert.strictEqual(S.emptyValueBeforeHash('k:x #', 4), false);
     assert.strictEqual(S.collectionRestructured({ paths: ['a'] }, { paths: { 0: 'a' } }), false);
+    assert.strictEqual(S.collectionRestructured({ metadata: { tags: ['a'] } }, { metadata: { tags: '# c' } }), true);
+    const cycle = { tags: ['a'] };
+    cycle.self = cycle;
+    const cycleTo = { tags: '# c' };
+    cycleTo.self = cycleTo;
+    assert.strictEqual(S.collectionRestructured(cycle, cycleTo), true);
     assert.strictEqual(S.quoteSkillYamlScalar('a\\b\\c'), '"a\\\\b\\\\c"');
     assert.strictEqual(S.skillScalarYamlSafe('description', 12, '12'), false);
     assert.strictEqual(S.skillScalarYamlSafe('description', '"ok # x"', 'ok # x'), true);
@@ -1195,6 +1204,74 @@ function runTests() {
     assert.strictEqual(S.ensureQuotedSkillScalars('argument-hint:'), '');
     assert.strictEqual(S.ensureQuotedSkillScalars('description: wait: here\r'), 'description: wait: here\r');
     assert.strictEqual(S.unquotedHashFootgun('x: 012\ndescription: "ok # inside"'), null);
+    assert.strictEqual(S.unquotedHashFootgun('# comment\rdescription: foo #bar'), 'description');
+    assert.strictEqual(S.unquotedHashFootgun('{ paths: [a,\r#b\n] }'), null);
+    assert.strictEqual(S.unquotedHashFootgun(': #123'), '');
+    assert.strictEqual(S.unquotedHashFootgun('name: demo\n? description\n: #123'), 'description');
+  });
+
+  t('unquotedHashFootgun accepts legal collection comments and still flags scalar truncation', () => {
+    const legal = [
+      'name: demo\ndescription: "does work"\nmetadata:\n  tags: # comment\n    - alpha\n    - beta',
+      'paths: &p # comment\n  - a',
+      'metadata:\n  "a:b": # comment\n    - item',
+      "metadata:\n  'a:b': # comment\n    - item",
+      'paths: [\n  "a", # comment\n  "b"\n  ]',
+      'metadata: {\n  a: 1, # comment\n  b: 2\n  }',
+      'paths: !!seq # comment\n  - a',
+      'paths:\n  - # comment\n    a',
+    ];
+    for (const fm of legal) {
+      assert.strictEqual(phaseCheck.unquotedHashFootgun(fm), null, fm);
+      const body = fm.startsWith('name:')
+        ? `---\n${fm}\n---\n\n# demo\n`
+        : `---\nname: demo\ndescription: "does work"\n${fm}\n---\n\n# demo\n`;
+      withBundle({ demo: body }, dir => {
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, true, `${fm}: ${outcome.details}`);
+      });
+    }
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('description: foo #bar'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('paths: [a #bar]'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata: { a: foo #bar }'), null);
+    assert.strictEqual(phaseCheck.unquotedHashFootgun(': #123'), '');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('name: demo\n? description\n: #123'), 'description');
+    assert.strictEqual(phaseCheck.unquotedHashFootgun('metadata:\n  tags:\n    - foo #bar'), 'metadata');
+    expectFail({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata:\n  tags:\n    - foo #bar\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'metadata'");
+    expectFail({
+      demo: '---\nname: demo\ndescription: foo #bar\n---\n\n# demo\n',
+    }, "skills/demo/SKILL.md: unquoted YAML # in 'description'");
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\npaths: [a #bar]\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+    });
+    withBundle({
+      demo: '---\nname: demo\ndescription: "does work"\nmetadata: { a: foo #bar }\n---\n\n# demo\n',
+    }, dir => {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.details);
+    });
+  });
+
+  t('run fails closed when SKILL.md is unreadable', () => {
+    if (process.getuid && process.getuid() === 0) return;
+    withBundle({
+      demo: validSkill('demo'),
+    }, (dir, bundle) => {
+      const md = path.join(bundle, 'skills', 'demo', 'SKILL.md');
+      try {
+        fs.chmodSync(md, 0);
+        const outcome = phaseCheck.run({ repoRoot: dir });
+        assert.strictEqual(outcome.ok, false, outcome.details);
+        assert.strictEqual(outcome.details, 'skills/demo/SKILL.md: unreadable SKILL.md (EACCES)');
+      } finally {
+        fs.chmodSync(md, 0o644);
+      }
+    });
   });
 
   t('mutation: validateSkills, inherited keys, symlink order, and CLI output', () => {
