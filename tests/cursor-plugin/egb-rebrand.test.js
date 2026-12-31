@@ -85,7 +85,8 @@ function runTests() {
 
   test('code env reads prefer EGB and keep ECC fallback', () => {
     const out = rebrand.rewriteCodeEnvFallbacks('const profile = env.ECC_HOOK_PROFILE;');
-    assert.ok(out.includes('env.EGB_HOOK_PROFILE ?? env.ECC_HOOK_PROFILE'), out);
+    assert.ok(!out.includes('??'), out);
+    assert.ok(out.includes('EGB_HOOK_PROFILE') && out.includes('ECC_HOOK_PROFILE'), out);
     const assigned = rebrand.rewriteCodeEnvFallbacks('env.ECC_PLUGIN_ROOT = root;');
     assert.strictEqual(assigned, 'env.ECC_PLUGIN_ROOT = root;');
   });
@@ -194,6 +195,127 @@ function runTests() {
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  test('empty or whitespace EGB_DATA_HOME and EGB_PLUGIN_ROOT fall back to legacy ECC vars', () => {
+    const built = spawnSync(process.execPath, [path.join('scripts', 'cursor-plugin', 'build.js')], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 120000,
+    });
+    assert.strictEqual(built.status, 0, built.stderr || built.stdout);
+    const adapter = require(path.join(OUT_ROOT, 'hooks', 'adapter-full.js'));
+    const store = require(path.join(OUT_ROOT, 'hooks', 'clv2-store.js'));
+    const run = require(path.join(OUT_ROOT, 'hooks', 'run.js'));
+    const dataHomeMod = require(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js'));
+    const legacyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-egb-legacy-home-'));
+    const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-egb-legacy-root-'));
+    try {
+      for (const primary of [undefined, '', '   ']) {
+        const env = {
+          HOME: legacyHome,
+          USERPROFILE: legacyHome,
+          ECC_AGENT_DATA_HOME: legacyHome,
+          ECC_PLUGIN_ROOT: legacyRoot,
+        };
+        if (primary !== undefined) {
+          env.EGB_DATA_HOME = primary;
+          env.EGB_PLUGIN_ROOT = primary;
+        }
+        assert.strictEqual(adapter.dataHome(env), path.resolve(legacyHome), `adapter dataHome primary=${JSON.stringify(primary)}`);
+        assert.strictEqual(store.dataHome(env), path.resolve(legacyHome), `store dataHome primary=${JSON.stringify(primary)}`);
+        const previous = { ...process.env };
+        for (const key of ['EGB_DATA_HOME', 'ECC_AGENT_DATA_HOME', 'CURSOR_VERSION', 'CURSOR_PROJECT_DIR']) delete process.env[key];
+        process.env.HOME = legacyHome;
+        process.env.USERPROFILE = legacyHome;
+        process.env.ECC_AGENT_DATA_HOME = legacyHome;
+        if (primary !== undefined) process.env.EGB_DATA_HOME = primary;
+        try {
+          assert.strictEqual(
+            dataHomeMod.resolveAgentDataHome({ projectDir: legacyHome }),
+            path.resolve(legacyHome),
+            `agent-data-home primary=${JSON.stringify(primary)}`
+          );
+        } finally {
+          for (const key of Object.keys(process.env)) {
+            if (!(key in previous)) delete process.env[key];
+          }
+          Object.assign(process.env, previous);
+        }
+        assert.strictEqual(
+          run.resolvePluginRoot(env, path.join(OUT_ROOT, 'hooks')),
+          legacyRoot,
+          `plugin root primary=${JSON.stringify(primary)}`
+        );
+      }
+    } finally {
+      fs.rmSync(legacyHome, { recursive: true, force: true });
+      fs.rmSync(legacyRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('built README and plugin.json keep real legacy ECC fallback names', () => {
+    const readme = fs.readFileSync(path.join(OUT_ROOT, 'README.md'), 'utf8');
+    const manifest = fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8');
+    for (const name of [
+      'ECC_HOOK_PROFILE',
+      'ECC_DISABLED_HOOKS',
+      'ECC_CLV2_MIN_TURNS',
+      'ECC_CLV2_MIN_MINUTES',
+      'ECC_AGENT_DATA_HOME',
+      'ECC_PLUGIN_ROOT',
+    ]) {
+      assert.ok(readme.includes(name), `README missing legacy ${name}`);
+    }
+    for (const name of ['ECC_HOOK_PROFILE', 'ECC_DISABLED_HOOKS', 'ECC_CLV2_MIN_TURNS', 'ECC_CLV2_MIN_MINUTES']) {
+      assert.ok(manifest.includes(`Legacy ${name}`), `plugin.json missing Legacy ${name}`);
+    }
+    assert.ok(!/Legacy EGB_/.test(readme), readme);
+    assert.ok(!/Legacy EGB_/.test(manifest), manifest);
+    assert.ok(!readme.includes('Legacy `EGB_DATA_HOME`'), readme);
+    assert.ok(readme.includes('`ECC_PLUGIN_ROOT`'), readme);
+  });
+
+  test('built bundle keeps affaan-m/ECC attribution and has zero affaan-m/EGB', () => {
+    const hits = [];
+    const walk = dir => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile()) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (text.includes('affaan-m/EGB')) hits.push(path.relative(OUT_ROOT, full));
+        }
+      }
+    };
+    walk(OUT_ROOT);
+    assert.deepStrictEqual(hits, []);
+    const taste = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'tasteforge-video', 'SKILL.md'), 'utf8');
+    const scout = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'skill-scout', 'SKILL.md'), 'utf8');
+    const ui = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'lib', 'plan-canvas', 'ui.js'), 'utf8');
+    const changelog = fs.readFileSync(path.join(OUT_ROOT, 'CHANGELOG.md'), 'utf8');
+    assert.ok(taste.includes('affaan-m/ECC'), taste);
+    assert.ok(scout.includes('affaan-m/ECC'), scout);
+    assert.ok(ui.includes('affaan-m/ECC#2702'), ui);
+    assert.ok(changelog.includes('affaan-m/ECC@3f14a10'), changelog);
+  });
+
+  test('built bundle env fallbacks do not use ?? on EGB primaries', () => {
+    const hits = [];
+    const walk = dir => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(?:js|cjs|mjs)$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/EGB_[A-Z0-9_]+['"\]]?\s*\?\?/.test(text) || /\?\?\s*(?:env|process\.env)(?:\.|\[)ECC_/.test(text)) {
+            hits.push(path.relative(OUT_ROOT, full));
+          }
+        }
+      }
+    };
+    walk(OUT_ROOT);
+    assert.deepStrictEqual(hits, []);
   });
 
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);

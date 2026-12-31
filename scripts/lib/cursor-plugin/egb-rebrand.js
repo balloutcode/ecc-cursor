@@ -124,6 +124,7 @@ function shield(text, shielded) {
     return key;
   };
   out = out.replace(URL_RE, match => hold(match));
+  out = out.replace(/\b[A-Za-z0-9_.-]+\/ECC(?:[#@][^\s)`'"\]]*)?/g, match => hold(match));
   out = out.replace(/\bnpx ecc-universal ecc\b/g, match => hold(match));
   out = out.replace(/--package ecc-universal ecc\b/g, match => hold(match));
   out = out.replace(/`ecc(?:\s[^`]*)?`/g, match => hold(match));
@@ -144,6 +145,7 @@ function rewriteBrandText(text, options = {}) {
   const shielded = [];
   let out = shield(text, shielded);
   const code = Boolean(options.code);
+  const preserveLegacyEnvDocs = Boolean(options.preserveLegacyEnvDocs);
 
   const pluginRootHold = [];
   const holdRoot = value => {
@@ -176,12 +178,12 @@ function rewriteBrandText(text, options = {}) {
   out = out.replace(/\becc(?=[A-Z])/g, 'egb');
   out = out.replace(/\bEcc(?=[A-Z])/g, 'Egb');
 
-  if (!code) {
+  if (!code && !preserveLegacyEnvDocs) {
     out = out.replace(/\bECC_AGENT_DATA_HOME\b/g, 'EGB_DATA_HOME');
     out = out.replace(/\bECC_([A-Z0-9_]+)\b/g, 'EGB_$1');
     out = out.replace(/process\.env\.EGB_([A-Z0-9_]+)(?![A-Z0-9_])(?!\s*\|\|\s*process\.env\.ECC_)(?!\s*=)/g, (match, name) => {
-      if (name === 'DATA_HOME') return 'process.env.EGB_DATA_HOME||process.env.ECC_AGENT_DATA_HOME';
-      return `process.env.EGB_${name}||process.env.ECC_${name}`;
+      const legacy = name === 'DATA_HOME' ? 'ECC_AGENT_DATA_HOME' : `ECC_${name}`;
+      return `((process.env.EGB_${name} != null && String(process.env.EGB_${name}).trim() !== '') ? process.env.EGB_${name} : process.env.${legacy})`;
     });
   }
 
@@ -197,27 +199,48 @@ function rewriteBrandText(text, options = {}) {
   return out.replace(/\u0000EGBROOT(\d+)\u0000/g, (_, index) => pluginRootHold[Number(index)]);
 }
 
+function primaryEnvName(legacyName) {
+  return legacyName === 'ECC_AGENT_DATA_HOME' ? 'EGB_DATA_HOME' : legacyName.replace(/^ECC_/, 'EGB_');
+}
+
 function envFallbackExpr(objectExpr, legacyName) {
-  const primary = legacyName === 'ECC_AGENT_DATA_HOME' ? 'EGB_DATA_HOME' : legacyName.replace(/^ECC_/, 'EGB_');
-  return `(${objectExpr}.${primary} ?? ${objectExpr}.${legacyName})`;
+  const primary = `${objectExpr}.${primaryEnvName(legacyName)}`;
+  const legacy = `${objectExpr}.${legacyName}`;
+  return `((${primary} != null && String(${primary}).trim() !== '') ? ${primary} : ${legacy})`;
+}
+
+function envIndexFallbackExpr(primary, legacy) {
+  const primaryExpr = `process.env['${primary}']`;
+  const legacyExpr = `process.env['${legacy}']`;
+  return `((${primaryExpr} != null && String(${primaryExpr}).trim() !== '') ? ${primaryExpr} : ${legacyExpr})`;
 }
 
 function rewriteCodeEnvFallbacks(text) {
   let out = String(text);
   out = out.replace(/\b(process\.env|env|ctx\.env)\.(ECC_[A-Z0-9_]+)\b(?!\s*=)/g, (match, obj, name, offset, source) => {
-    const before = source.slice(Math.max(0, offset - 48), offset);
-    if (before.includes('??') || before.includes(`${name.replace(/^ECC_/, 'EGB_')}`)) return match;
+    const before = source.slice(Math.max(0, offset - 80), offset);
+    if (before.includes('??') || before.includes(primaryEnvName(name))) return match;
     return envFallbackExpr(obj, name);
   });
   out = out.replace(/process\.env\[['"](ECC_[A-Z0-9_]+)['"]\]/g, (match, name) => {
-    const primary = name === 'ECC_AGENT_DATA_HOME' ? 'EGB_DATA_HOME' : name.replace(/^ECC_/, 'EGB_');
-    return `(process.env['${primary}'] ?? process.env['${name}'])`;
+    return envIndexFallbackExpr(primaryEnvName(name), name);
   });
-  out = out.replace(/os\.environ\.get\(\s*['"](ECC_[A-Z0-9_]+)['"]/g, (match, name) => {
-    const primary = name === 'ECC_AGENT_DATA_HOME' ? 'EGB_DATA_HOME' : name.replace(/^ECC_/, 'EGB_');
-    return `(os.environ.get('${primary}') or os.environ.get('${name}')`;
+  out = out.replace(/os\.environ\.get\(\s*['"](ECC_[A-Z0-9_]+)['"]\s*\)/g, (match, name) => {
+    const primary = primaryEnvName(name);
+    return `((str(os.environ.get('${primary}') or '').strip() and os.environ.get('${primary}')) or os.environ.get('${name}'))`;
   });
   return out;
+}
+
+function isDualAwareRuntime(rel) {
+  return rel === 'hooks/adapter-full.js'
+    || rel === 'hooks/clv2-store.js'
+    || rel === 'hooks/run.js'
+    || rel === 'hooks/clv2-gate.js';
+}
+
+function preservesLegacyEnvDocs(rel) {
+  return rel === 'README.md' || rel === 'CHANGELOG.md' || rel === '.cursor-plugin/plugin.json';
 }
 
 function patchAgentDataHome(text) {
@@ -245,12 +268,12 @@ function patchAgentDataHome(text) {
   if (!out.includes('LEGACY_AGENT_DATA_HOME_ENV')) {
     out = out.replace(
       'const fromEnv = expandHomePath(process.env[AGENT_DATA_HOME_ENV]);',
-      'const fromEnv = expandHomePath(process.env[AGENT_DATA_HOME_ENV] ?? process.env[LEGACY_AGENT_DATA_HOME_ENV]);'
+      'const fromEnv = expandHomePath((process.env[AGENT_DATA_HOME_ENV] != null && String(process.env[AGENT_DATA_HOME_ENV]).trim() !== "") ? process.env[AGENT_DATA_HOME_ENV] : process.env[LEGACY_AGENT_DATA_HOME_ENV]);'
     );
   } else if (!out.includes('process.env[LEGACY_AGENT_DATA_HOME_ENV]')) {
     out = out.replace(
       /const fromEnv = expandHomePath\([^)]+\);/,
-      'const fromEnv = expandHomePath(process.env[AGENT_DATA_HOME_ENV] ?? process.env[LEGACY_AGENT_DATA_HOME_ENV]);'
+      'const fromEnv = expandHomePath((process.env[AGENT_DATA_HOME_ENV] != null && String(process.env[AGENT_DATA_HOME_ENV]).trim() !== "") ? process.env[AGENT_DATA_HOME_ENV] : process.env[LEGACY_AGENT_DATA_HOME_ENV]);'
     );
   }
   out = out.replace(
@@ -314,8 +337,10 @@ function rewriteFrontmatterName(content, rel) {
 
 function rewriteFileContent(rel, content) {
   const code = CODE_EXT_RE.test(rel);
-  let out = rewriteBrandText(content, { code });
-  if (code) out = rewriteCodeEnvFallbacks(out);
+  let out = preservesLegacyEnvDocs(rel)
+    ? content
+    : rewriteBrandText(content, { code });
+  if (code && !isDualAwareRuntime(rel)) out = rewriteCodeEnvFallbacks(out);
   if (rel === 'scripts/lib/agent-data-home.js' || rel.endsWith('/agent-data-home.js')) {
     out = patchAgentDataHome(out);
   }

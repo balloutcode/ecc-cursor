@@ -497,7 +497,7 @@ function runTests() {
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
   });
 
-  const SESSION_HOME_LINE = "if (!(process.env.EGB_DATA_HOME||process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.EGB_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
+  const SESSION_HOME_LINE = "if (!(((process.env.EGB_DATA_HOME != null && String(process.env.EGB_DATA_HOME).trim() !== '') ? process.env.EGB_DATA_HOME : process.env.ECC_AGENT_DATA_HOME)||'').trim()) process.env.EGB_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
 
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
