@@ -170,7 +170,34 @@ function loadPhaseScope(repo, phase) {
   }
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/run-guard.js --mode preflight|postflight [options]
+
+Preflight / postflight guard for cursor-plugin harness runs.
+
+Options:
+  --mode <name>           preflight or postflight
+  --expect-head <sha>     Expected HEAD sha
+  --branch <name>         Expected branch
+  --base <ref>            Diff base (required for postflight)
+  --phase <id>            Phase profile (default: harness)
+  --tmp-dir <path>        Temp directory to scan
+  --repo <path>           Repo root (default: cwd)
+  --allow-phase-change    Allow phases/current.json to change
+  -h, --help              Show this help
+
+Examples:
+  node scripts/cursor-plugin/run-guard.js --mode preflight
+  node scripts/cursor-plugin/run-guard.js --mode postflight --base origin/main --phase packaging
+`);
+}
+
 function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
   const args = parseArgs(process.argv);
   if (args.mode !== 'preflight' && args.mode !== 'postflight') usage('Missing or invalid --mode (expected preflight|postflight)');
   if (args.expectHead && !SHA40.test(args.expectHead)) usage(`Invalid --expect-head (expected 40-hex): ${args.expectHead}`);

@@ -33,6 +33,10 @@ function usage(exitCode = 1) {
 Compares <base>...HEAD plus the working tree against cursor-plugin/maps/scope.json.
 Exit 1 when any changed path is OUT OF SCOPE. Guard-file changes are reported
 but do not fail the process.
+
+Examples:
+  node scripts/cursor-plugin/scope-guard.js --base origin/main
+  node scripts/cursor-plugin/scope-guard.js --base HEAD
 `);
   process.exit(exitCode);
 }

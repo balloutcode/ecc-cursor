@@ -3656,6 +3656,13 @@
       "note": "The encoder is local to this script."
     },
     {
+      "id": "ck-encode-example-path",
+      "file": "skills/ck/commands/shared.mjs",
+      "match": "  // \"/Users/sree/dev/my app\" -> \"-Users-sree-dev-my-app\"",
+      "replace": "  // \"/opt/demo/my app\" -> \"-opt-demo-my-app\"",
+      "note": "Drop the hardcoded macOS home path from the encoder example."
+    },
+    {
       "id": "clv-detect-comment-1",
       "file": "skills/continuous-learning-v2/scripts/detect-project.sh",
       "match": "  # 1. Try CLAUDE_PROJECT_DIR env var (explicit override)",

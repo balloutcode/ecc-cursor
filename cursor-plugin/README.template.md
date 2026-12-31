@@ -22,7 +22,7 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
   then Restart Grok Build, or run Developer: Reload Window. That program is a fork tool; it is not
   part of the installed plugin.
 - From GitHub (release branch): Customize -> Plugins -> From GitHub Repository
-  -> `https://github.com/balloutcode/ecc-cursor` (phase 8).
+  -> `https://github.com/balloutcode/ecc-cursor`.
 
 ## Requirements
 

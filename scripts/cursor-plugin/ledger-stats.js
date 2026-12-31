@@ -116,6 +116,10 @@ Read-only analytics over review-ledger.json.
   --top <N>         Hotspot limit, integer >= 1 (default: 10)
   --fail-on-open    Exit 1 if any selected entry has status === 'open'
   -h, --help        Show this help
+
+Examples:
+  node scripts/cursor-plugin/ledger-stats.js
+  node scripts/cursor-plugin/ledger-stats.js --phase packaging --format json
 `);
 }
 

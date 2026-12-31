@@ -54,6 +54,10 @@ Options:
   --json         JSON report on stdout; with --list, prints only JSON
   --list         List changed paths (omitted when --json is set)
   -h, --help     Show help
+
+Examples:
+  node scripts/cursor-plugin/bundle-diff.js --base origin/main
+  node scripts/cursor-plugin/bundle-diff.js --base origin/main --list
 `);
 }
 

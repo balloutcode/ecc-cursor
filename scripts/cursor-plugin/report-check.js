@@ -65,7 +65,31 @@ function porcelainClean(repo) {
   return paths.every(p => isIgnoredBuildPath(p));
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/report-check.js --report <path|-> --base <ref>
+
+Check an agent report against git and the review ledger.
+
+Options:
+  --report <path|->  Report markdown file, or - for stdin
+  --base <ref>       Diff base
+  --repo <path>      Repo root (default: cwd)
+  --ledger <path>    review-ledger.json
+  --allow-empty      Allow an empty report
+  -h, --help         Show this help
+
+Examples:
+  node scripts/cursor-plugin/report-check.js --report /tmp/ecc-report.md --base origin/main
+  node scripts/cursor-plugin/report-check.js --report - --base origin/main --allow-empty
+`);
+}
+
 function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
   const args = parseArgs(process.argv);
   if (!args.report) usage('Missing required --report <path|->');
   if (!args.base) usage('Missing required --base <ref>');

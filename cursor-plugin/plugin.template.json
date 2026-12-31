@@ -19,11 +19,48 @@
     "workflows"
   ],
   "category": "developer-tools",
+  "tags": [
+    "agents",
+    "skills",
+    "commands",
+    "rules",
+    "hooks",
+    "tdd",
+    "code-review",
+    "memory"
+  ],
   "logo": "assets/logo.svg",
   "rules": "./rules/",
   "agents": "./agents/",
   "skills": "./skills/",
   "commands": "./commands/",
   "hooks": "./hooks/hooks.json",
-  "mcpServers": "./mcp.json"
+  "mcpServers": "./mcp.json",
+  "variables": {
+    "type": "object",
+    "properties": {
+      "ECC_HOOK_PROFILE": {
+        "type": "string",
+        "title": "Hook profile",
+        "description": "Hook profile used by plugin hooks: minimal, standard, or strict.",
+        "enum": ["minimal", "standard", "strict"],
+        "default": "standard"
+      },
+      "ECC_DISABLED_HOOKS": {
+        "type": "string",
+        "title": "Disabled hooks",
+        "description": "Comma-separated hook ids to disable."
+      },
+      "ECC_CLV2_MIN_TURNS": {
+        "type": "string",
+        "title": "CLv2 minimum turns",
+        "description": "Minimum conversation turns before CLv2 extraction on stop."
+      },
+      "ECC_CLV2_MIN_MINUTES": {
+        "type": "string",
+        "title": "CLv2 minimum minutes",
+        "description": "Minimum minutes between CLv2 extractions."
+      }
+    }
+  }
 }

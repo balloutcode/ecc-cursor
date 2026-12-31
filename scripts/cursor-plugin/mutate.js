@@ -365,8 +365,34 @@ function main() {
   }
 }
 
+function printHelp() {
+  process.stdout.write(`Usage: node scripts/cursor-plugin/mutate.js --base <ref> --files <paths> --tests <files>
+
+Run mutation tests against changed cursor-plugin scripts.
+
+Options:
+  --base <ref>     Diff base
+  --files <paths>  Comma-separated files to mutate
+  --tests <files>  Comma-separated test files
+  --list           List mutants without running tests
+  --only <ops>     Restrict mutation operators
+  --allow <file>   Equivalent-mutant allowlist
+  -h, --help       Show this help
+
+Examples:
+  node scripts/cursor-plugin/mutate.js --base origin/main --files scripts/cursor-plugin/validate.js --tests tests/cursor-plugin/packaging.test.js
+  node scripts/cursor-plugin/mutate.js --base origin/main --files scripts/lib/cursor-plugin/plugin-schema.js --list
+`);
+}
+
 function runMain() {
-  const args = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exitCode = 0;
+    return;
+  }
+  const args = parseArgs(argv);
   const cwd = process.cwd();
   reapMutateTemps();
   for (let i = 0; i < args.files.length; i = i + 1) {
