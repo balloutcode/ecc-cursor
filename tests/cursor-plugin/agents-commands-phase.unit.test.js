@@ -768,6 +768,13 @@ t('broken ecc refs in command description and agent body fail', () => {
 });
 
 
+t('broken ecc refs in agent description fail', () => {
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: uses ecc-missing-agent\nmodel: inherit\n---\n\n# ecc-demo\n' },
+  }, "agents/ecc-demo.md: broken subagent reference 'ecc-missing-agent'");
+});
+
+
 after(() => {
   for (const dir of temps) {
     try { fs.chmodSync(dir, 0o755); } catch { /* ignore */ }

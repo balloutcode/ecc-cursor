@@ -164,6 +164,8 @@ function inspectAgent(file, text, agentNames, skillNames, commandNames, failures
   }
   if (typeof doc.description !== 'string' || !doc.description.trim()) {
     fail(failures, `${file.rel}: description must be a non-empty string`);
+  } else {
+    scanBrokenRefs(doc.description, file.rel, agentNames, skillNames, commandNames, failures);
   }
   if (typeof doc.model !== 'string' || doc.model !== 'inherit') {
     fail(failures, `${file.rel}: model must be 'inherit'`);

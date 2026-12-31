@@ -56,39 +56,39 @@
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:171:44",
+    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:173:44",
     "proof": "doc is a YAML mapping object at this point, so doc is truthy and (doc || empty string) is doc."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:171:84",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:173:84",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string boolean."
   },
   {
-    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:174:44",
+    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:176:44",
     "proof": "doc is a YAML mapping object at this point, so doc is truthy and (doc || empty string) is doc."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:174:94",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:176:94",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string boolean."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:193:14",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:195:14",
     "proof": "loadFrontmatter returns null or an object, never undefined. For those values === null and == null agree."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:195:58",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:197:58",
     "proof": "unknownKeys returns only true or false, so === false and == false agree."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:196:23",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:198:23",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:198:23",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:200:23",
     "proof": "This comparison runs only after name is a string, and file.stem is always a string, so !== and != agree."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:201:30",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:203:30",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
@@ -100,15 +100,15 @@
     "proof": "scanBrokenRefs receives a string body or description, so text || empty string is text."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/agents-commands.js:245:7",
+    "id": "stmt:scripts/lib/cursor-plugin/agents-commands.js:247:7",
     "proof": "lstat of a symlink reports isDirectory false, so dropping continue still skips the entry at the non-directory check and does not add the skill name."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:265:14",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:267:14",
     "proof": "readMd returns null or a string, never undefined. For those values !== null and != null agree."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:269:14",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:271:14",
     "proof": "readMd returns null or a string, never undefined. For those values !== null and != null agree."
   },
   {
@@ -328,15 +328,15 @@
     "proof": "scanTokenRefs reaches this guard only when the built command set does not contain name. commandRenamedToSkill is then true only if the ecc-prefixed command exists, which also makes commandRenamedAway true, so keeping only the second operand continues on the same tokens."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:168:24",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:170:24",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:168:50",
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:170:50",
     "proof": "The typeof guard already requires model to be a string, and for strings !== and != agree with the string inherit."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:168:7:2",
+    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:170:7:2",
     "proof": "A non-string model is never strictly equal to the string inherit, so dropping the typeof operand still rejects YAML arrays and other non-strings."
   },
   {
