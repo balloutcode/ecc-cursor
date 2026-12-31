@@ -896,6 +896,54 @@ t('single-quoted spawn examples are ignored and contractions stay intact', () =>
 });
 
 
+t('quoted agent names are nested spawns and quoted example phrases stay examples', () => {
+  assert.equal(nesting.isSpawnInstruction("Use 'ecc-other'"), true);
+  assert.equal(nesting.isSpawnInstruction("Launch 'ecc-other' now"), true);
+  assert.equal(nesting.isSpawnInstruction('Use "ecc-other"'), true);
+  assert.deepEqual(nesting.findNestedSpawns("Use 'ecc-other'\n"), ["Use 'ecc-other'"]);
+  assert.deepEqual(nesting.findNestedSpawns("Launch 'ecc-other' now\n"), ["Launch 'ecc-other' now"]);
+  assert.deepEqual(nesting.findNestedSpawns('Use "ecc-other"\n'), ['Use "ecc-other"']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use 'ecc-other'\n"),
+    "Ask the parent agent to use 'ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Launch 'ecc-other' now\n"),
+    "Ask the parent agent to launch 'ecc-other' now\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use "ecc-other"\n'),
+    'Ask the parent agent to use "ecc-other"\n'
+  );
+  const dq = '"Next step: run ecc-demo"\n';
+  const sq = "'Next step: run ecc-demo'\n";
+  assert.deepEqual(nesting.findNestedSpawns(dq), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(dq), dq);
+  assert.deepEqual(nesting.findNestedSpawns(sq), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(sq), sq);
+  const contraction = "Don't wait: Use `ecc-other` because it's faster.\n";
+  assert.deepEqual(nesting.findNestedSpawns(contraction), ["Don't wait: Use `ecc-other` because it's faster."]);
+});
+
+
+t('body-leading horizontal rule still scans nested spawns', () => {
+  const hr = '---\nname: ecc-demo\ndescription: demo\n---\n---\nUse ecc-other\n---\n';
+  assert.deepEqual(nesting.findNestedSpawns(hr), ['Use ecc-other']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(hr),
+    '---\nname: ecc-demo\ndescription: demo\n---\n---\nAsk the parent agent to use ecc-other\n---\n'
+  );
+  inspectExact({
+    agents: { 'ecc-demo': hr },
+  }, 'agents/ecc-demo.md: nested subagent spawn: Use ecc-other');
+  inspectExact({
+    agents: {
+      'ecc-demo': '---\nname: ecc-demo\ndescription: demo\nmodel: inherit\n---\n---\nUse ecc-other\n---\n',
+    },
+  }, 'agents/ecc-demo.md: nested subagent spawn: Use ecc-other');
+});
+
+
 after(() => {
   for (const dir of temps) {
     try { fs.chmodSync(dir, 0o755); } catch { /* ignore */ }

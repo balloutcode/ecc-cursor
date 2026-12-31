@@ -18,7 +18,7 @@ const T = require('./transforms');
 
 const AGENT = 'ecc-[a-z0-9-]+';
 const SPAWN_AGENT_RE = new RegExp(
-  `\\b(?:use|launch|invoke|spawn|run|call|ask)\\s+(?:only\\s+)?(?:both agents|the\\s+|a\\s+)?[\`']?${AGENT}\\b`,
+  `\\b(?:use|launch|invoke|spawn|run|call|ask)\\s+(?:only\\s+)?(?:both agents|the\\s+|a\\s+)?[\`'\"]?${AGENT}\\b`,
   'i'
 );
 const HANDOFF_RE = new RegExp(
@@ -46,7 +46,10 @@ function isSpawnInstruction(text) {
 function isQuotedOutputExample(line) {
   const raw = String(line || '');
   if (!isSpawnInstruction(raw)) return false;
-  return !isSpawnInstruction(raw.replace(/"[^"]*"/g, ' ').replace(/(^|[^A-Za-z0-9])'[^']*'(?![A-Za-z0-9])/g, '$1 '));
+  const stripped = raw
+    .replace(/"[^"]*"/g, (span) => (/\s/.test(span) ? ' ' : span))
+    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match));
+  return !isSpawnInstruction(stripped);
 }
 
 function scanPlan(markdown) {
@@ -54,7 +57,6 @@ function scanPlan(markdown) {
   const rewriteLines = new Set();
   let skipSection = false;
   for (const block of segmentMarkdown(bodyOf(markdown))) {
-    if (block.type === 'frontmatter') continue;
     if (block.type === 'heading') {
       skipSection = /recommended tools/i.test(block.text);
       continue;

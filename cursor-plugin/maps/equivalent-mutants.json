@@ -176,35 +176,27 @@
     "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with the later regex checks."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:57:9:2",
-    "proof": "bodyOf returns text with no opening frontmatter block: either the body after the closing fence, or the original markdown when splitFrontmatter found no frontmatter. The frontmatter continue therefore never runs."
-  },
-  {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:57:20",
-    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string frontmatter."
-  },
-  {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:58:20",
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:60:20",
     "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string heading."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:66:17",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:68:17",
     "proof": "segmentMarkdown stores block.lines as strings, so line.trim and String(line).trim are the same."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:80:12",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:82:12",
     "proof": "rewriteLine receives strings from body.split, so String(line) is line."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:84:15",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:86:15",
     "proof": "rewriteLine receives strings from body.split, so String(line) is line."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:93:16:3",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:95:16:3",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input text, so always taking parts.body rewrites the same lines."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:93:16:1",
+    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:95:16:1",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input text, so always taking parts.body rewrites the same lines."
   },
   {
@@ -364,27 +356,27 @@
     "proof": "The early return runs only for non-spawn lines, and scanPlan already skips those lines with the later isSpawnInstruction check."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:49:42:3",
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:50:14:3",
     "proof": "A spawn instruction inside quotes is never the empty quoted string, and empty quotes outside a spawn do not create or hide an ecc spawn token."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:49:67:8",
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:51:14:8",
     "proof": "A spawn instruction inside single quotes is never the empty quoted string, and empty single quotes outside a spawn do not create or hide an ecc spawn token."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:62:35",
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:64:35",
     "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string fence."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:63:23",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:65:23",
     "proof": "An extra loop index reads an undefined line. String(undefined || empty) is empty, which is not a spawn instruction, so find and rewrite stay the same."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:78:7:4",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:80:7:4",
     "proof": "rewriteNestedAgentSpawns calls rewriteLine only for lines already recorded as spawn instructions, so the non-spawn guard never returns early on those calls."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:78:34",
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:80:34",
     "proof": "rewriteNestedAgentSpawns calls rewriteLine only for spawn-instruction lines, so the non-spawn return line path is unused."
   },
   {
