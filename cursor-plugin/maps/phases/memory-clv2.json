@@ -13,7 +13,9 @@
       "hooks/**",
       ".cursor-plugin/plugin.json",
       "README.md",
-      "skills/ck/commands/shared.mjs"
+      "skills/ck/commands/shared.mjs",
+      "skills/flox-environments/SKILL.md",
+      "skills/continuous-learning-v2/scripts/migrate-homunculus.sh"
     ]
   },
   "acceptance": "Phase 7 memory/CLv2: native Node store, stop gating, sessionStart injection, preCompact checkpoints, and instinct CLI ship under hooks/; memory-clv2 phase-check reports store, gate, and CLI files."

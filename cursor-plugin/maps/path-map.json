@@ -1773,6 +1773,12 @@
         "match": "[Flox Claude Code plugin](https://github.com/flox/flox-skills)",
         "replace": "[Flox skills](https://github.com/flox/flox-skills)",
         "note": "The link is the Flox skills repository, not a Grok Build plugin."
+      },
+      {
+        "id": "flox-home-placeholder",
+        "match": "PROJECT_DIR = \"/home/alice/projects/myapp\"",
+        "replace": "PROJECT_DIR = \"/home/user/projects/myapp\"",
+        "note": "Doc example uses the placeholder home /home/user, not a real username."
       }
     ],
     "platform-factory": [
@@ -4133,6 +4139,13 @@
       "match": "echo \"Exit all Claude Code sessions, then re-run.\" >&2",
       "replace": "echo \"Stop the running observer-loop.sh process, then re-run.\" >&2",
       "note": "The check is for observer-loop.sh (phase 7), not Grok Build chat sessions."
+    },
+    {
+      "id": "clv-migrate-home-examples",
+      "file": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
+      "match": "  # the path (e.g. /home/user.name, /home/c++dev, /home/user (work)) would make",
+      "replace": "  # the path (e.g. /home/user, /home/example, /home/user (work)) would make",
+      "note": "Keep the escaping note without non-placeholder Linux home examples."
     }
   ],
   "ruleOverrides": {

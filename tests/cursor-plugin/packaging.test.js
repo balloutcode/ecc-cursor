@@ -130,6 +130,17 @@ function runTests() {
     assert.strictEqual(outcome.ok, true, outcome.details);
   });
 
+  test('placeholder Linux home /home/user/example is allowed', () => {
+    const dir = cloneBundle('linuxplaceholder');
+    try {
+      fs.appendFileSync(path.join(dir, 'README.md'), '\nexample /home/user/example\n');
+      const inspected = packaging.inspectBundle({ repoRoot: REPO_ROOT, pluginRoot: dir });
+      assert.strictEqual(inspected.ok, true, inspected.errors.join('; '));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('review-plugin-submission fails on injected hygiene violations', () => {
     const cases = [
       {
@@ -152,6 +163,13 @@ function runTests() {
           fs.appendFileSync(path.join(dir, 'README.md'), '\nleaked /Users/alice/secret-project\n');
         },
         needle: /hardcoded user-machine path|\/Users\/alice/,
+      },
+      {
+        label: 'linuxhome',
+        mutate(dir) {
+          fs.appendFileSync(path.join(dir, 'README.md'), '\nleaked /home/ubuntu/secret-project\n');
+        },
+        needle: /hardcoded user-machine path|\/home\/ubuntu/,
       },
       {
         label: 'unknown-key',

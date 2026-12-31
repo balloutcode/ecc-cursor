@@ -19,6 +19,7 @@ const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
 const SECRET_VALUE = /ghp_[A-Za-z0-9]|github_pat_[A-Za-z0-9]|npm_[A-Za-z0-9]|sk-[A-Za-z0-9]|xox[baprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]+|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/;
 const PLACEHOLDER_USER = /^(?:name|user|username|example|yourname|you)$/i;
 const HOME_UNIX_RE = /\/Users\/([A-Za-z][A-Za-z0-9._-]*)/g;
+const HOME_LINUX_RE = /\/home\/([A-Za-z][A-Za-z0-9._-]*)/g;
 const HOME_BOX_RE = /\/home\/box(?:\/|$|[^A-Za-z0-9._-])/;
 const HOME_WIN_RE = /[A-Za-z]:\\+Users\\+([A-Za-z][A-Za-z0-9._-]*)/g;
 const FORBIDDEN_BASENAMES = new Set(['.DS_Store', 'Thumbs.db', '.env', 'node_modules', '.git']);
@@ -86,7 +87,14 @@ function hardcodedPathHits(text) {
   while ((match = HOME_UNIX_RE.exec(text)) !== null) {
     if (!PLACEHOLDER_USER.test(match[1])) hits.push(match[0]);
   }
-  if (HOME_BOX_RE.test(text)) hits.push('/home/box');
+  HOME_LINUX_RE.lastIndex = 0;
+  while ((match = HOME_LINUX_RE.exec(text)) !== null) {
+    if (PLACEHOLDER_USER.test(match[1])) continue;
+    // DaVinci Resolve ships its Linux scripting modules under the resolve account home.
+    if (match[1] === 'resolve' && text.includes('/home/resolve/Developer/Scripting/Modules')) continue;
+    hits.push(match[0]);
+  }
+  if (HOME_BOX_RE.test(text) && !hits.includes('/home/box')) hits.push('/home/box');
   HOME_WIN_RE.lastIndex = 0;
   while ((match = HOME_WIN_RE.exec(text)) !== null) {
     if (!PLACEHOLDER_USER.test(match[1])) hits.push(match[0]);

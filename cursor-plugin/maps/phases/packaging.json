@@ -11,7 +11,9 @@
     "paths": [
       ".cursor-plugin/plugin.json",
       "README.md",
-      "skills/ck/commands/shared.mjs"
+      "skills/ck/commands/shared.mjs",
+      "skills/flox-environments/SKILL.md",
+      "skills/continuous-learning-v2/scripts/migrate-homunculus.sh"
     ]
   },
   "acceptance": "Phase 8 packaging: built plugin.json validates against the official plugin.schema.json (additionalProperties false), marketplace metadata and variables are present, the bundle is hygienic and reproducible, MCP templates ship no secrets, and review-plugin-submission passes."
