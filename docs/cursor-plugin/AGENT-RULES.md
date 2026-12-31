@@ -35,6 +35,9 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 - Do not commit `yarn.lock`. If `npm ci` dirty it, restore with
   `git checkout -- yarn.lock`.
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
+  This no-merge rule applies to impl, fix, and review agents. A dedicated
+  post-review `# Role: merge` agent dispatched by the owner's orchestrator is
+  explicitly authorized to perform `--no-ff` merges to `origin/main`.
 - A branch diff stays within ~500 lines; split it when the change is larger.
   Phase `harness-6` (+~2100 lines: one mutation runner, library, and tests,
   not divisible into working halves) is agreed as a single tool. A named

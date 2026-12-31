@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { findGitBypass, classifyRmCommand, findDevServer } = require('./shell-parse');
+const clv2 = require('./clv2-gate');
 
 const VALID_PROFILES = new Set(['minimal', 'standard', 'strict']);
 const SECRET_PATTERNS = [
@@ -377,7 +378,7 @@ function latestSessionSummary(env) {
   }
 }
 
-function handleSessionStart(ctx) {
+function handleSessionStart(ctx, enabled) {
   const envOut = {
     ECC_AGENT_DATA_HOME: dataHome(ctx.env),
     ECC_PLUGIN_ROOT: ctx.pluginRoot || '',
@@ -388,6 +389,14 @@ function handleSessionStart(ctx) {
   ];
   const summary = latestSessionSummary(ctx.env);
   if (summary) chunks.push(`Previous session summary:\n${summary}`);
+  if (enabled && enabled.has('session:clv2-memory')) {
+    try {
+      const block = clv2.sessionStartContext(ctx);
+      if (block) chunks.push(block);
+    } catch {
+      // CLv2 injection is best-effort
+    }
+  }
   const warnings = detectDoubleLoad(ctx.projectDir, ctx.env);
   if (warnings.length) {
     chunks.push(`Double-load warning:\n- ${warnings.join('\n- ')}\nRemove the legacy copy or disable third-party ECC hooks.`);
@@ -401,10 +410,12 @@ function handleSessionStart(ctx) {
   } catch {
     // state write is best-effort
   }
-  return { stdout: { env: envOut, additional_context: chunks.join('\n\n') } };
+  let additional = chunks.join('\n\n');
+  if (additional.length > 4000) additional = `${additional.slice(0, 3999)}…`;
+  return { stdout: { env: envOut, additional_context: additional } };
 }
 
-function handleStop(ctx) {
+function handleStop(ctx, enabled) {
   try {
     if (seenGeneration(ctx.env, ctx.payload, 'stop-seen')) {
       return { stdout: {} };
@@ -438,10 +449,17 @@ function handleStop(ctx) {
   } catch {
     // fail open
   }
+  if (enabled && enabled.has('stop:clv2-extract')) {
+    try {
+      clv2.onStop(ctx);
+    } catch {
+      // fail open; never emit followup_message
+    }
+  }
   return { stdout: {} };
 }
 
-function handlePreCompact(ctx) {
+function handlePreCompact(ctx, enabled) {
   try {
     writeDataJson(ctx.env, ['hooks', 'pre-compact.json'], {
       conversation_id: conversationKey(ctx.payload),
@@ -450,6 +468,13 @@ function handlePreCompact(ctx) {
     });
   } catch {
     // observe only
+  }
+  if (enabled && enabled.has('pre:compact:clv2')) {
+    try {
+      clv2.onPreCompact(ctx);
+    } catch {
+      // fail open
+    }
   }
   return { stdout: {} };
 }
@@ -523,8 +548,9 @@ function handlePreToolUse(ctx, enabled) {
         generation_id: generationKey(ctx.payload),
         tool_name: tool,
       });
+      clv2.observe(ctx);
     } catch {
-      // phase 7 foundation
+      // fail open
     }
   }
   return allow();
@@ -644,9 +670,9 @@ function dispatch(ctx) {
     return { stdout: {} };
   }
 
-  if (event === 'sessionStart') return handleSessionStart(ctx);
-  if (event === 'stop') return handleStop(ctx);
-  if (event === 'preCompact') return handlePreCompact(ctx);
+  if (event === 'sessionStart') return handleSessionStart(ctx, enabled);
+  if (event === 'stop') return handleStop(ctx, enabled);
+  if (event === 'preCompact') return handlePreCompact(ctx, enabled);
   if (event === 'sessionEnd') return handleSessionEnd(ctx);
   if (event === 'beforeShellExecution') return permissionResult(handleBeforeShell(ctx, enabled));
   if (event === 'preToolUse') return permissionResult(handlePreToolUse(ctx, enabled));
@@ -661,7 +687,21 @@ function dispatch(ctx) {
     return permissionResult(allow());
   }
   if (event === 'afterFileEdit' || (event === 'postToolUse' && /Write|Edit/i.test(payload.tool_name || ''))) {
+    if (enabled.has('post:observe:continuous-learning')) {
+      try {
+        clv2.observe(ctx);
+      } catch {
+        // fail open
+      }
+    }
     return handleAfterFileEdit(ctx, enabled);
+  }
+  if (event === 'postToolUse' && enabled.has('post:observe:continuous-learning')) {
+    try {
+      clv2.observe(ctx);
+    } catch {
+      // fail open
+    }
   }
   if (event === 'afterAgentResponse' && enabled.has('post:skill:track')) {
     try {
