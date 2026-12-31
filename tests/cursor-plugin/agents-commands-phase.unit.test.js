@@ -2,6 +2,7 @@
 
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/agents-commands');
@@ -814,6 +815,86 @@ t('phase check surfaces agents dir symlink and EACCES before empty counts', () =
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.equal(outcome.ok, false);
       assert.equal(outcome.details, 'agents/: unreadable (EACCES)');
+    } finally {
+      fs.chmodSync(path.join(bundle, 'agents'), 0o755);
+    }
+  });
+});
+
+
+function seedValidateRoot(bundle) {
+  fs.mkdirSync(path.join(bundle, '.cursor-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(bundle, 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, '.cursor-plugin', 'plugin.json'), JSON.stringify({
+    name: 'ecc-cursor',
+    author: { name: 'ECC' },
+    rules: 'rules',
+    agents: 'agents',
+    skills: 'skills',
+    commands: 'commands',
+  }));
+  fs.writeFileSync(path.join(bundle, 'README.md'), '# ecc\n');
+  fs.writeFileSync(path.join(bundle, 'LICENSE'), 'MIT\n');
+}
+
+
+t('validate CLI reports leftover $ARGUMENTS in commands', () => {
+  withBundle({
+    commands: { notes: validCommand('notes', '', '# notes\nUse $ARGUMENTS here.\n') },
+    mutate: (_d, bundle) => seedValidateRoot(bundle),
+  }, (_d, bundle) => {
+    const r = spawnSync(process.execPath, [
+      path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js'),
+      '--root',
+      bundle,
+    ], { encoding: 'utf8', cwd: REPO_ROOT });
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(r.status, 1, text);
+    assert.match(text, / {2}FAIL: command still contains \$ARGUMENTS: commands\/notes\.md/);
+  });
+});
+
+
+t('validate CLI chmod 000 agent command and agents dir emit FAIL EACCES', () => {
+  if (process.getuid && process.getuid() === 0) return;
+  const validateJs = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js');
+  const runCli = bundle => spawnSync(process.execPath, [validateJs, '--root', bundle], {
+    encoding: 'utf8',
+    cwd: REPO_ROOT,
+  });
+  const assertFailClosed = (r, needle) => {
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(r.status, 1, text);
+    assert.match(text, new RegExp(` {2}FAIL: ${needle}`));
+    assert.doesNotMatch(text, /^EACCES: permission denied/m);
+  };
+  withBundle({
+    agents: { 'ecc-architect': validAgent('ecc-architect') },
+  }, (_d, bundle) => {
+    const agent = path.join(bundle, 'agents', 'ecc-architect.md');
+    fs.chmodSync(agent, 0);
+    try {
+      assertFailClosed(runCli(bundle), 'agents/ecc-architect\\.md: unreadable \\(EACCES\\)');
+    } finally {
+      fs.chmodSync(agent, 0o644);
+    }
+  });
+  withBundle({
+    commands: { 'ecc-plan': validCommand('ecc-plan') },
+  }, (_d, bundle) => {
+    const cmd = path.join(bundle, 'commands', 'ecc-plan.md');
+    fs.chmodSync(cmd, 0);
+    try {
+      assertFailClosed(runCli(bundle), 'commands/ecc-plan\\.md: unreadable \\(EACCES\\)');
+    } finally {
+      fs.chmodSync(cmd, 0o644);
+    }
+  });
+  withBundle({
+    mutate: (_d, bundle) => fs.chmodSync(path.join(bundle, 'agents'), 0),
+  }, (_d, bundle) => {
+    try {
+      assertFailClosed(runCli(bundle), 'agents/: unreadable \\(EACCES\\)');
     } finally {
       fs.chmodSync(path.join(bundle, 'agents'), 0o755);
     }

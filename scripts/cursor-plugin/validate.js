@@ -97,10 +97,14 @@ function listMd(dir, ext) {
   if (!fs.existsSync(dir)) return [];
   const out = [];
   const walk = d => {
+    try {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) walk(full);
       else if (e.isFile() && e.name.endsWith(ext)) out.push(full);
+    }
+    } catch {
+      return;
     }
   };
   walk(dir);
@@ -166,8 +170,19 @@ function inspectFailureFor(msg, prefixes) {
 function validateAgents() {
   const result = AC.inspectPlugin(PLUGIN_ROOT);
   for (const msg of result.failures.filter(item => inspectFailureFor(item, ['agents']))) fail(msg);
-  for (const file of listMd(path.join(PLUGIN_ROOT, 'agents'), '.md')) {
-    const content = fs.readFileSync(file, 'utf8');
+  let files = [];
+  try {
+    files = listMd(path.join(PLUGIN_ROOT, 'agents'), '.md');
+  } catch {
+    files = [];
+  }
+  for (const file of files) {
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
     const rel = path.relative(PLUGIN_ROOT, file);
     if (T.hasForbiddenModel(content)) {
       fail(`agent with Claude model id: ${rel} (must be 'model: inherit')`);
@@ -179,8 +194,19 @@ function validateAgents() {
 function validateCommands() {
   const result = AC.inspectPlugin(PLUGIN_ROOT);
   for (const msg of result.failures.filter(item => inspectFailureFor(item, ['commands', 'skills']))) fail(msg);
-  for (const file of listMd(path.join(PLUGIN_ROOT, 'commands'), '.md')) {
-    const content = fs.readFileSync(file, 'utf8');
+  let files = [];
+  try {
+    files = listMd(path.join(PLUGIN_ROOT, 'commands'), '.md');
+  } catch {
+    files = [];
+  }
+  for (const file of files) {
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
     const rel = path.relative(PLUGIN_ROOT, file);
     if (content.includes('$ARGUMENTS')) fail(`command still contains $ARGUMENTS: ${rel}`);
     if (content.includes('codeagent-wrapper')) fail(`command still contains codeagent-wrapper: ${rel}`);

@@ -244,7 +244,7 @@
     "proof": "The slash rewriter lookahead rejects a match when the next character is a word character, slash, hyphen, or a dot followed by a word character. Every kept name is kebab-case, so a shorter built-in that prefixes a longer token cannot win, and JavaScript alternation backtracking yields the same rewrite without the length sort."
   },
   {
-    "id": "eq:scripts/cursor-plugin/validate.js:162:9",
+    "id": "eq:scripts/cursor-plugin/validate.js:166:9",
     "proof": "inspectFailureFor is called with string failure messages and string prefixes, so === and == agree on the exact-prefix comparison."
   },
   {
