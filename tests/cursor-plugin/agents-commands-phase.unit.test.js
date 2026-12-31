@@ -396,6 +396,21 @@ t('inspectPlugin reports exact content and frontmatter failures', () => {
   }, "agents/ecc-demo.md: unquoted YAML # in 'description'");
   inspectExact({
     agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: x\nmodel: inherit\nconstructor: 1\n---\n\n# x\n' },
+  }, "agents/ecc-demo.md: unsupported frontmatter key 'constructor'");
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: x\nmodel: inherit\nprototype: 1\n---\n\n# x\n' },
+  }, "agents/ecc-demo.md: unsupported frontmatter key 'prototype'");
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: x\nmodel: inherit\n__proto__: {a: 1}\n---\n\n# x\n' },
+  }, "agents/ecc-demo.md: unsupported frontmatter key '__proto__'");
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: [\nconstructor: 1\n---\n\n# x\n' },
+  }, "agents/ecc-demo.md: unsupported frontmatter key 'constructor'");
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: [\nprototype: 1\n---\n\n# x\n' },
+  }, "agents/ecc-demo.md: unsupported frontmatter key 'prototype'");
+  inspectExact({
+    agents: { 'ecc-demo': '---\nname: [\n__proto__: 1\n---\n\n# x\n' },
   }, "agents/ecc-demo.md: unsupported frontmatter key '__proto__'");
   inspectExact({
     commands: { notes: '---\nname: notes\ndescription: x\nfoo: 1\n---\n\n# x\n' },
@@ -772,6 +787,28 @@ t('broken ecc refs in agent description fail', () => {
   inspectExact({
     agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: uses ecc-missing-agent\nmodel: inherit\n---\n\n# ecc-demo\n' },
   }, "agents/ecc-demo.md: broken subagent reference 'ecc-missing-agent'");
+});
+
+
+t('phase check surfaces agents dir symlink and EACCES before empty counts', () => {
+  runExact({
+    mutate: (_d, bundle) => {
+      fs.rmSync(path.join(bundle, 'agents'), { recursive: true, force: true });
+      fs.symlinkSync(path.join(bundle, 'commands'), path.join(bundle, 'agents'));
+    },
+  }, 'agents: symlink');
+  if (process.getuid && process.getuid() === 0) return;
+  withBundle({
+    mutate: (_d, bundle) => fs.chmodSync(path.join(bundle, 'agents'), 0),
+  }, (dir, bundle) => {
+    try {
+      const outcome = phaseCheck.run({ repoRoot: dir });
+      assert.equal(outcome.ok, false);
+      assert.equal(outcome.details, 'agents/: unreadable (EACCES)');
+    } finally {
+      fs.chmodSync(path.join(bundle, 'agents'), 0o755);
+    }
+  });
 });
 
 

@@ -357,7 +357,7 @@ t('mutation edges: kebab, ecc tokens, bom, yaml, and sort order', () => {
 t('mutation edges: nesting case, lists, and missing frontmatter', () => {
   assert.equal(nesting.isSpawnInstruction('USE ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('Hand Off To ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('PARENT AGENT use ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('PARENT AGENT use ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('HAS BEEN INVOKED ecc-other'), false);
   assert.equal(nesting.isSpawnInstruction('should be invoked'), false);
   assert.equal(
@@ -836,6 +836,63 @@ t('quoted spawn examples need global quote stripping and a bounded class', () =>
     nesting.rewriteNestedAgentSpawns(mixed),
     'See "notes" then ask the parent agent to Use ecc-other and "more"\n'
   );
+});
+
+
+t('parent-agent mention after a spawn is still a nested spawn', () => {
+  const spawn = 'Use `ecc-other` so the parent agent can continue.\n';
+  assert.equal(nesting.isSpawnInstruction('Use `ecc-other` so the parent agent can continue.'), true);
+  assert.deepEqual(nesting.findNestedSpawns(spawn), ['Use `ecc-other` so the parent agent can continue.']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(spawn),
+    'Ask the parent agent to use `ecc-other` so the parent agent can continue.\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('Ask the parent agent to run `ecc-other`.'), false);
+  assert.deepEqual(nesting.findNestedSpawns('Ask the parent agent to run `ecc-other`.\n'), []);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Ask the parent agent to run `ecc-other`.\n'),
+    'Ask the parent agent to run `ecc-other`.\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('the parent agent should invoke both agents'), false);
+  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked by the parent agent'), false);
+  assert.equal(nesting.isSpawnInstruction('ASK THE PARENT AGENT to run `ecc-other`.'), false);
+  assert.equal(nesting.isSpawnInstruction('Tell the parent agent to run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Have the parent agent run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Instruct the parent agent to run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Let the parent agent run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Return to the parent agent and run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('askthe parent agent to use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('ask theparent agent to use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('return tothe parent agent and use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('return to theparent agent and use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('theparent agent should use ecc-other'), true);
+});
+
+
+t('single-quoted spawn examples are ignored and contractions stay intact', () => {
+  const quoted = "- 'Next step: run ecc-demo'\n";
+  assert.deepEqual(nesting.findNestedSpawns(quoted), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(quoted), quoted);
+  const contraction = "Don't wait: Use `ecc-other` because it's faster.\n";
+  assert.equal(nesting.isSpawnInstruction("Don't wait: Use `ecc-other` because it's faster."), true);
+  assert.deepEqual(nesting.findNestedSpawns(contraction), ["Don't wait: Use `ecc-other` because it's faster."]);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(contraction),
+    "Don't wait: ask the parent agent to Use `ecc-other` because it's faster.\n"
+  );
+  const closed = "Don't wait: Use `ecc-other`, it's fine.\n";
+  assert.deepEqual(nesting.findNestedSpawns(closed), ["Don't wait: Use `ecc-other`, it's fine."]);
+  const two = "'run ecc-other' then 'use ecc-other'\n";
+  assert.deepEqual(nesting.findNestedSpawns(two), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(two), two);
+  const mixed = "See 'notes' then Use ecc-other and 'more'\n";
+  assert.deepEqual(nesting.findNestedSpawns(mixed), ["See 'notes' then Use ecc-other and 'more'"]);
+  assert.deepEqual(nesting.findNestedSpawns("Please 'run ecc-demo'now\n"), ["Please 'run ecc-demo'now"]);
+  assert.deepEqual(nesting.findNestedSpawns("Please 'run ecc-demo'2\n"), ["Please 'run ecc-demo'2"]);
+  assert.deepEqual(nesting.findNestedSpawns("Please 'run ecc-demo'X\n"), ["Please 'run ecc-demo'X"]);
+  assert.deepEqual(nesting.findNestedSpawns("1'Next step: run ecc-demo'\n"), ["1'Next step: run ecc-demo'"]);
+  assert.deepEqual(nesting.findNestedSpawns("A'Next step: run ecc-demo'\n"), ["A'Next step: run ecc-demo'"]);
+  assert.deepEqual(nesting.findNestedSpawns("a'Next step: run ecc-demo'\n"), ["a'Next step: run ecc-demo'"]);
 });
 
 

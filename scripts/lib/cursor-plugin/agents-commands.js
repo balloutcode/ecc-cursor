@@ -101,8 +101,9 @@ function loadFrontmatter(text, rel, failures) {
     fail(failures, `${rel}: missing or empty YAML frontmatter`);
     return null;
   }
-  if (/(?:^|\n)(?:__proto__|constructor|prototype)\s*:/.test(fm)) {
-    fail(failures, `${rel}: unsupported frontmatter key '__proto__'`);
+  const protoKey = (/(?:^|\n)(__proto__|constructor|prototype)\s*:/.exec(fm) || [])[1];
+  if (protoKey) {
+    fail(failures, `${rel}: unsupported frontmatter key '${protoKey}'`);
     return null;
   }
   let doc;

@@ -32,14 +32,14 @@ function run(ctx) {
     return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
   }
   const result = inspectPlugin(root);
+  if (result.failures.length) {
+    return { ok: false, details: result.failures[0] };
+  }
   if (result.counts.agents === 0) {
     return { ok: false, details: 'no built agents under build/cursor-plugin/ecc-cursor/agents' };
   }
   if (result.counts.commands === 0) {
     return { ok: false, details: 'no built commands under build/cursor-plugin/ecc-cursor/commands' };
-  }
-  if (result.failures.length) {
-    return { ok: false, details: result.failures[0] };
   }
   return {
     ok: true,

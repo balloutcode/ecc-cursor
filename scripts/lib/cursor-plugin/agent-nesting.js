@@ -28,7 +28,7 @@ const HANDOFF_RE = new RegExp(
 const BOTH_INVOKE_RE = /\b(?:invoke both agents|both agents should be invoked)\b/i;
 const SHOULD_INVOKE_RE = /\bshould be invoked\b/i;
 const AGENT_RE = new RegExp(`\\b${AGENT}\\b`);
-const PARENT_RE = /\bparent agent\b/i;
+const PARENT_RE = /\b(?:(?:ask|tell|have|instruct|let)\s+(?:the\s+)?parent agent|return to\s+(?:the\s+)?parent agent|(?:the\s+)?parent agent should|by the parent agent)\b/i;
 const PAST_RE = /\bhas been invoked\b/i;
 
 function bodyOf(markdown) {
@@ -46,7 +46,7 @@ function isSpawnInstruction(text) {
 function isQuotedOutputExample(line) {
   const raw = String(line || '');
   if (!isSpawnInstruction(raw)) return false;
-  return !isSpawnInstruction(raw.replace(/"[^"]*"/g, ' '));
+  return !isSpawnInstruction(raw.replace(/"[^"]*"/g, ' ').replace(/(^|[^A-Za-z0-9])'[^']*'(?![A-Za-z0-9])/g, '$1 '));
 }
 
 function scanPlan(markdown) {
