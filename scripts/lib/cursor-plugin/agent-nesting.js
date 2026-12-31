@@ -49,13 +49,19 @@ function isSpawnInstruction(text) {
   return SHOULD_INVOKE_RE.test(s) && AGENT_RE.test(s);
 }
 
+function stripQuotedExamples(line) {
+  return String(line)
+    .replace(/"[^"]*"/g, (span) => (/\s/.test(span) ? ' ' : span))
+    .replace(/`[^`]*`/g, (span) => (/\s/.test(span) ? ' ' : span))
+    .replace(/“[^”]*”/g, (span) => (/\s/.test(span) ? ' ' : span))
+    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match))
+    .replace(/(^|[^A-Za-z0-9])(‘[^’]*’)(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match));
+}
+
 function isQuotedOutputExample(line) {
   const raw = String(line || '');
   if (!isSpawnInstruction(raw)) return false;
-  const stripped = raw
-    .replace(/"[^"]*"/g, (span) => (/\s/.test(span) ? ' ' : span))
-    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match));
-  return !isSpawnInstruction(stripped);
+  return !isSpawnInstruction(stripQuotedExamples(raw));
 }
 
 function scanPlan(markdown, options) {
@@ -84,17 +90,22 @@ function findNestedSpawns(markdown, options) {
 
 function maskQuotedExamples(line) {
   const spans = [];
+  const maskSpan = (span) => {
+    if (!/\s/.test(span)) return span;
+    spans.push(span);
+    return `\u0000${spans.length - 1}\u0000`;
+  };
+  const maskBounded = (match, pre, quoted) => {
+    if (!/\s/.test(quoted)) return match;
+    spans.push(quoted);
+    return `${pre}\u0000${spans.length - 1}\u0000`;
+  };
   const masked = String(line)
-    .replace(/"[^"]*"/g, (span) => {
-      if (!/\s/.test(span)) return span;
-      spans.push(span);
-      return `\u0000${spans.length - 1}\u0000`;
-    })
-    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => {
-      if (!/\s/.test(quoted)) return match;
-      spans.push(quoted);
-      return `${pre}\u0000${spans.length - 1}\u0000`;
-    });
+    .replace(/"[^"]*"/g, maskSpan)
+    .replace(/`[^`]*`/g, maskSpan)
+    .replace(/“[^”]*”/g, maskSpan)
+    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, maskBounded)
+    .replace(/(^|[^A-Za-z0-9])(‘[^’]*’)(?![A-Za-z0-9])/g, maskBounded);
   return { masked, spans };
 }
 

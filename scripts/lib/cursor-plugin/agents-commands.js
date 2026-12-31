@@ -257,6 +257,12 @@ function listSkillNames(root, failures) {
 }
 
 function inspectPlugin(root) {
+  if (typeof root !== 'string' || !root.trim()) {
+    return {
+      counts: { agents: 0, commands: 0, skills: 0 },
+      failures: ['plugin root must be a non-empty path'],
+    };
+  }
   const failures = [];
   const skillNames = listSkillNames(root, failures);
   const agentFiles = listTopMd(root, 'agents', failures);

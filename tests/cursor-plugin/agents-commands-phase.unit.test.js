@@ -151,6 +151,15 @@ t('run rejects empty repoRoot', () => {
 });
 
 
+t('inspectPlugin fails closed on empty or whitespace pluginRoot', () => {
+  for (const root of ['', '   ', null, undefined, 12]) {
+    const result = inspectPlugin(root);
+    assert.deepEqual(result.counts, { agents: 0, commands: 0, skills: 0 });
+    assert.deepEqual(result.failures, ['plugin root must be a non-empty path']);
+  }
+});
+
+
 t('missing plugin root fails', () => {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
   temps.push(dir);
