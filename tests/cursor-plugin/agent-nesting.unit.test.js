@@ -869,6 +869,28 @@ t('review 10: per-match parent checks, past tense, and should-be-invoked rewrite
 });
 
 
+t('quoted multi-word examples keep both interior slice edges', () => {
+  const trailing = 'Use "ecc-other x"\n';
+  assert.equal(nesting.isSpawnInstruction('Use "ecc-other x"'), true);
+  assert.deepEqual(nesting.findNestedSpawns(trailing), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(trailing), trailing);
+  const leading = 'Use "a ecc-other"\n';
+  assert.deepEqual(nesting.findNestedSpawns(leading), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(leading), leading);
+  const leadToken = '"a run ecc-other"\n';
+  assert.equal(nesting.isSpawnInstruction('"a run ecc-other"'), true);
+  assert.deepEqual(nesting.findNestedSpawns(leadToken), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(leadToken), leadToken);
+  const edge = '"a ecc-other" should be invoked\n';
+  assert.equal(nesting.isSpawnInstruction('"a ecc-other" should be invoked'), true);
+  assert.deepEqual(nesting.findNestedSpawns(edge), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(edge), edge);
+  const trail = '"ecc-other x" should be invoked\n';
+  assert.deepEqual(nesting.findNestedSpawns(trail), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(trail), trail);
+});
+
+
 t('mutation kill: parent lead-in spaces, should suffix, and two should-hits', () => {
   assert.equal(nesting.isSpawnInstruction('Ask the parent agentto run ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('the parent agentshould use ecc-other'), true);

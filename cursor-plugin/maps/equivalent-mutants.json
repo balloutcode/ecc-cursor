@@ -356,14 +356,6 @@
     "proof": "Quoted-example regex callbacks pass the matched span string, so String(span) is span."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:44",
-    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra leading interior character still leaves two non-space tokens, so multi-word classification is unchanged."
-  },
-  {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:48",
-    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra trailing interior character still leaves two non-space tokens, so multi-word classification is unchanged."
-  },
-  {
     "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:104:10",
     "proof": "isQuotedOutputExample passes raw after String(line || empty), so stripQuotedExamples always receives a string and String(line) is line."
   },

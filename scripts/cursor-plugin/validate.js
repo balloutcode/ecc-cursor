@@ -273,10 +273,24 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
   const skillsRoot = path.join(pluginRoot, 'skills');
   if (!fs.existsSync(skillsRoot)) return 0;
-  for (const e of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+  let skillEntries;
+  try {
+    skillEntries = fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    failFn(`skills/: unreadable (${err.code || err.message})`);
+    return 0;
+  }
+  for (const e of skillEntries) {
     if (!e.isDirectory()) continue;
     count += 1;
-    const skillFile = path.join(skillsRoot, e.name, 'SKILL.md');
+    const skillDir = path.join(skillsRoot, e.name);
+    const skillFile = path.join(skillDir, 'SKILL.md');
+    try {
+      fs.readdirSync(skillDir);
+    } catch (err) {
+      failFn(`skills/${e.name}: unreadable (${err.code || err.message})`);
+      continue;
+    }
     if (!fs.existsSync(skillFile)) {
       failFn(`skill without SKILL.md: skills/${e.name}`);
       continue;
@@ -329,8 +343,14 @@ function validateRules(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   };
   for (const file of listMd(rulesRoot, '.mdc', onUnreadable)) {
     count += 1;
-    const content = fs.readFileSync(file, 'utf8');
     const rel = path.relative(pluginRoot, file);
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      failFn(`${rel}: unreadable (${err.code || err.message})`);
+      continue;
+    }
     const fm = T.splitFrontmatter(content).frontmatter;
     if (!fm) {
       failFn(`rule without frontmatter: ${rel}`);
