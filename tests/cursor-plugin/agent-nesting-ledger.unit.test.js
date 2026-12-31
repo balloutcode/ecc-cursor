@@ -273,6 +273,13 @@ t('nesting detector and rewriter exact strings', () => {
   const rewritten = nesting.rewriteNestedAgentSpawns(`${validAgent('ecc-demo')}Use \`ecc-other\` next.\n`);
   assert.match(rewritten, /^---\nname: ecc-demo\n/);
   assert.equal(nesting.findNestedSpawns(rewritten).length, 0);
+  const fmDoc = '---\nname: ecc-demo\ndescription: reviews code\nmodel: inherit\n---\n\n# ecc-demo\nUse `ecc-other` next.\n';
+  const fmRewritten = nesting.rewriteNestedAgentSpawns(fmDoc);
+  assert.equal(
+    fmRewritten,
+    '---\nname: ecc-demo\ndescription: reviews code\nmodel: inherit\n---\n\n# ecc-demo\nAsk the parent agent to use `ecc-other` next.\n'
+  );
+  assert.equal(fmRewritten.endsWith('Ask the parent agent to use `ecc-other` next.\n'), true);
   assert.equal(nesting.rewriteNestedAgentSpawns(null), '');
 });
 

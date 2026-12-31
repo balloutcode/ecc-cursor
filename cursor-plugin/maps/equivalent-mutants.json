@@ -132,10 +132,6 @@
     "proof": "counts.commands is a number, so === 0 and == 0 agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:35:43:1",
-    "proof": "When splitFrontmatter sees an empty string it reports no frontmatter, and bodyOf then returns String(markdown || empty). scanBlocks skips frontmatter blocks, and the non-frontmatter blocks of the full document match the body, so the scanned lines stay the same."
-  },
-  {
     "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:35:43:2",
     "proof": "markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
   },
@@ -144,24 +140,8 @@
     "proof": "markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:35:52",
-    "proof": "markdown && empty string is empty for every markdown value. splitFrontmatter of empty string has no frontmatter, and the unchanged fallback still returns the original markdown, so the scanned lines stay the same."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:36:10:1",
-    "proof": "scanBlocks skips frontmatter blocks. Returning the full markdown or the body therefore scans the same non-frontmatter lines, because those blocks match the body splitFrontmatter returns."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:36:10:2",
-    "proof": "When frontmatter is absent, splitFrontmatter body equals the input. When it is present, scanBlocks skips the frontmatter block, so returning the full markdown scans the same body lines."
-  },
-  {
     "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:36:10:3",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input, so always returning parts.body returns the same text bodyOf already returns."
-  },
-  {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:36:10:1",
-    "proof": "When frontmatter is absent, the fallback already returns the input. When it is present, scanBlocks skips the frontmatter block, so returning the full markdown scans the same body lines."
   },
   {
     "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:36:10:2",
