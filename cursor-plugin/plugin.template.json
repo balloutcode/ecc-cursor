@@ -2,7 +2,7 @@
   "name": "ecc-cursor",
   "displayName": "ECC for Grok Build",
   "version": "0.1.0",
-  "description": "Production-ready agents, skills, commands, rules, and memory workflows from ECC, packaged as a native Grok Build plugin. Hooks arrive in phase 6.",
+  "description": "Production-ready agents, skills, commands, rules, hooks, and memory workflows from ECC, packaged as a native Grok Build plugin.",
   "author": {
     "name": "balloutcode"
   },
