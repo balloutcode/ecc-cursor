@@ -94,8 +94,43 @@ function splitShellCommands(command) {
       continue;
     }
     if (quote) {
-      if (ch === quote) quote = null;
-      else token += ch;
+      if (ch === quote) {
+        quote = null;
+        hasToken = true;
+        continue;
+      }
+      if (quote === '"' && ch === '`') {
+        let inner = '';
+        i += 1;
+        while (i < text.length && text[i] !== '`') {
+          if (text[i] === '\\' && i + 1 < text.length) {
+            inner += text[i + 1];
+            i += 2;
+            continue;
+          }
+          inner += text[i];
+          i += 1;
+        }
+        if (inner) nested.push(inner);
+        hasToken = true;
+        continue;
+      }
+      if (quote === '"' && ch === '$' && text[i + 1] === '(') {
+        let depth = 1;
+        let inner = '';
+        i += 2;
+        while (i < text.length && depth > 0) {
+          if (text[i] === '(') depth += 1;
+          else if (text[i] === ')') depth -= 1;
+          if (depth > 0) inner += text[i];
+          i += 1;
+        }
+        i -= 1;
+        if (inner) nested.push(inner);
+        hasToken = true;
+        continue;
+      }
+      token += ch;
       hasToken = true;
       continue;
     }
@@ -133,6 +168,20 @@ function splitShellCommands(command) {
       }
       i -= 1;
       if (inner) nested.push(inner);
+      continue;
+    }
+    if (ch === '$' && text[i + 1] === '{') {
+      token += '${';
+      hasToken = true;
+      i += 2;
+      let depth = 1;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '{') depth += 1;
+        else if (text[i] === '}') depth -= 1;
+        token += text[i];
+        i += 1;
+      }
+      i -= 1;
       continue;
     }
     if (ch === '#' && !hasToken && token === '' && (i === 0 || /\s/.test(text[i - 1]))) {
@@ -229,9 +278,45 @@ function unwrapCommand(tokens, depth = 0) {
   if (i >= tokens.length) return [];
   const bin = binaryName(tokens[i]);
   if (bin === 'env') {
-    i = skipFlagValues(tokens, i + 1, ENV_VALUE_FLAGS);
+    i += 1;
+    while (i < tokens.length && tokens[i].startsWith('-') && tokens[i] !== '-') {
+      const tok = tokens[i];
+      if (tok === '--') {
+        i += 1;
+        break;
+      }
+      if (tok === '-S' || tok === '--split-string') {
+        const script = tokens[i + 1] || '';
+        const nested = [];
+        for (const inner of splitShellCommands(script)) nested.push(...unwrapCommand(inner, depth + 1));
+        return nested;
+      }
+      if (tok.startsWith('--split-string=')) {
+        const script = tok.slice('--split-string='.length);
+        const nested = [];
+        for (const inner of splitShellCommands(script)) nested.push(...unwrapCommand(inner, depth + 1));
+        return nested;
+      }
+      if (tok.startsWith('-S') && tok.length > 2) {
+        const script = tok.slice(2);
+        const nested = [];
+        for (const inner of splitShellCommands(script)) nested.push(...unwrapCommand(inner, depth + 1));
+        return nested;
+      }
+      if (ENV_VALUE_FLAGS.has(tok)) {
+        i += 2;
+        continue;
+      }
+      i += 1;
+    }
     i = skipAssignments(tokens, i);
     return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  if (bin === 'eval') {
+    const script = tokens.slice(i + 1).join(' ');
+    const nested = [];
+    for (const inner of splitShellCommands(script)) nested.push(...unwrapCommand(inner, depth + 1));
+    return nested;
   }
   if (bin === 'sudo') {
     i = skipFlagValues(tokens, i + 1, SUDO_VALUE_FLAGS);

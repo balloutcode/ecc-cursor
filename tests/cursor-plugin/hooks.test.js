@@ -664,6 +664,48 @@ function runTests() {
     });
   });
 
+  t('double-quoted command substitutions are parsed and single quotes stay literal', () => {
+    withTempHome(home => {
+      const blocked = [
+        'OUT="$(git commit --no-verify -m x)"',
+        'echo "$(rm -rf /)"',
+        'echo "$(npm run dev)"',
+      ];
+      for (const command of blocked) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-dq-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+      const allowed = runHook('beforeShellExecution', shellPayload("'$(git commit --no-verify)'", 'g-sq'), {}, home);
+      assert.strictEqual(allowed.status, 0, allowed.stdout);
+      assertPermission(allowed, 'allow');
+    });
+  });
+
+  t('parameter expansion braces do not split ${HOME} rm paths', () => {
+    withTempHome(home => {
+      for (const command of ['rm -rf ${HOME}', 'rm -rf ${HOME}/', 'rm -rf ${HOME}/*']) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-home-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+    });
+  });
+
+  t('env -S, env --split-string, and eval unwrap nested git bypasses', () => {
+    withTempHome(home => {
+      for (const command of [
+        'env -S "git commit --no-verify -m x"',
+        'env --split-string="git commit --no-verify -m x"',
+        'eval "git commit --no-verify -m x"',
+      ]) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-eval-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+    });
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed > 0 ? 1 : 0);
 }
