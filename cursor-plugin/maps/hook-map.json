@@ -92,7 +92,7 @@
   ],
   "impossible": [
     { "id": "stop:cost-tracker", "reason": "Stop cache-token contract does not match Grok Build stop fields status/loop_count/transcript_path; deferred with cost-tracking skill" },
-    { "id": "clv2-daemon", "reason": "CLv2 background daemon is phase 7 and is not supported on win32" },
+    { "id": "clv2-daemon", "reason": "CLv2 background daemon is not supported on win32" },
     { "id": "ecc-statusline", "reason": "statusline is not a plugin hook surface in the Agents Window" }
   ]
 }

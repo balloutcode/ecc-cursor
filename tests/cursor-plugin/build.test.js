@@ -311,12 +311,12 @@ function runTests() {
     assert.ok(!observer.includes('observer.enabled'), 'start-observer still mentions observer.enabled');
     assert.ok(!observer.includes('Usage:'), 'start-observer still prints usage');
     assert.ok(!observer.includes('/loop'), 'start-observer names /loop');
-    assert.ok(observer.includes('analysis is manual until phase 7'), 'start-observer does not say analysis is manual');
+    assert.ok(observer.includes('background daemon is not running'), 'start-observer does not say the background daemon is stopped');
     const loop = read('skills/continuous-learning-v2/agents/observer-loop.sh');
-    assert.ok(loop.includes('The loop script exits until phase 7.'), 'observer-loop comment drifted');
+    assert.ok(loop.includes('The loop script exits.'), 'observer-loop comment drifted');
     assert.ok(!loop.includes('/loop'), 'observer-loop names /loop');
     const hookify = read('commands/hookify-help.md');
-    assert.ok(hookify.includes('`block` is enforced by plugin hooks'), 'hookify dropped the hook enforcement line');
+    assert.ok(hookify.includes('`block` is not evaluated by `hooks/adapter-full.js`'), 'hookify dropped the adapter evaluation line');
     assert.ok(hookify.includes('followup_message'), 'hookify dropped followup_message');
     assert.ok(!hookify.includes('no deny for shell or file actions'), 'hookify still denies shell and file actions');
     const docker = read('skills/docker-patterns/SKILL.md');
@@ -332,7 +332,8 @@ function runTests() {
       const block = audit.slice(audit.indexOf(`id: '${id}'`), audit.indexOf(`id: '${id}'`) + 500);
       assert.ok(block.includes('pass: true'), `${id} does not pass`);
       assert.ok(block.includes('points: 0'), `${id} still awards points`);
-      assert.ok(block.includes('Do not create a hooks file. Plugin hook registration is phase 6.'), `${id} fix drifted`);
+      assert.ok(block.includes('Plugin hooks ship in hooks/hooks.json.'), `${id} fix drifted`);
+      assert.ok(!block.includes('Do not create a hooks file'), `${id} still forbids a hooks file`);
     }
     const route = read('commands/model-route.md');
     assert.ok(!/\bhaiku\b/i.test(route) && !/\bsonnet\b/i.test(route) && !/\bopus\b/i.test(route), 'model-route still names Claude tiers');
@@ -379,7 +380,7 @@ function runTests() {
     assert.ok(!(pluginManifest.keywords || []).includes('hooks'), 'plugin keywords still list hooks');
     const memorySkill = audit.slice(audit.indexOf("id: 'memory-learning-skill'"), audit.indexOf("id: 'memory-learning-skill'") + 500);
     assert.ok(memorySkill.includes('points: 0'), 'memory-learning-skill still awards points for skill presence');
-    assert.ok(memorySkill.includes('phase 7'), 'memory-learning-skill does not name phase 7');
+    assert.ok(memorySkill.includes('~/.cursor/ecc/memory/'), 'memory-learning-skill does not name the CLv2 memory path');
     const modelRouteCheck = audit.slice(audit.indexOf("id: 'cost-model-route-command'"), audit.indexOf("id: 'cost-model-route-command'") + 450);
     assert.ok(modelRouteCheck.includes('keeps the session model'), 'cost-model-route-command description drifted');
     assert.ok(!modelRouteCheck.includes('complexity-aware routing'), 'cost-model-route-command still claims routing');
@@ -393,7 +394,7 @@ function runTests() {
     assert.ok(loopStart.includes('2. Select loop pattern.'), 'loop-start still mentions model tier strategy');
     assert.ok(loopStart.includes('Hook profiles are set with ECC_HOOK_PROFILE'), 'loop-start still omits hook profile guidance');
     const tsStyle = read('rules/typescript-coding-style.mdc');
-    assert.ok(tsStyle.includes('Hook-based detection is phase 6; check manually'), 'typescript-coding-style still points at active hooks');
+    assert.ok(tsStyle.includes('Check TypeScript issues manually'), 'typescript-coding-style still points at active hooks');
     assert.ok(!tsStyle.includes('See hooks for automatic detection'), 'typescript-coding-style still claims automatic hook detection');
     const blueprint = read('skills/blueprint/SKILL.md');
     assert.ok(!/model tier assignments/.test(blueprint), 'blueprint example still assigns model tiers');
@@ -511,7 +512,7 @@ function runTests() {
       guardrails[1].includes('https://docs.grok.com/build/agents-window/hooks'),
       'guardrails fix lacks docs.grok.com hooks link'
     );
-    assert.ok(guardrails[1].includes('phase 6'), 'guardrails fix does not keep plugin hooks in phase 6');
+    assert.ok(guardrails[1].includes('hooks/hooks.json'), 'guardrails fix does not name shipped plugin hooks');
     const instructions = consumer.match(/id: 'consumer-instructions'[\s\S]*?pass: ([^\n]+)[\s\S]*?fix: '([^']+)'/);
     assert.ok(instructions, 'consumer-instructions missing');
     assert.ok(instructions[1].includes("fileExists(rootDir, 'AGENTS.md')"), 'instructions pass omits AGENTS.md');

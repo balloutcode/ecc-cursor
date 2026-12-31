@@ -156,6 +156,7 @@ function runTests() {
   });
 
   test('built bundle has no stale phase 6/7 inactive claims', () => {
+    const stale = /until phase [67]|is phase [67]|registration is phase 6|has no hooks\/hooks\.json|does not ship hooks\/hooks\.json|hooks\/hooks\.json`? is not in this build|not registered until phase 6|not active in this build/i;
     const hits = [];
     const walk = dir => {
       for (const name of fs.readdirSync(dir)) {
@@ -164,14 +165,22 @@ function runTests() {
         if (st.isDirectory()) walk(full);
         else if (st.isFile()) {
           const text = fs.readFileSync(full, 'utf8');
-          if (text.includes('not active until phase 6') || text.includes('not active until phase 7')) {
-            hits.push(path.relative(OUT_ROOT, full));
-          }
+          if (stale.test(text)) hits.push(path.relative(OUT_ROOT, full));
         }
       }
     };
     walk(OUT_ROOT);
     assert.deepStrictEqual(hits, []);
+  });
+
+  test('docs-reliability-review fails when a bundle file claims hooks/hooks.json is missing', () => {
+    withTemp('hooks-missing', dir => {
+      fs.cpSync(OUT_ROOT, dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, 'README.md'), '\nThis build has no hooks/hooks.json\n');
+      const outcome = release.inspectDocs({ repoRoot: REPO_ROOT, pluginRoot: dir });
+      assert.strictEqual(outcome.ok, false, outcome.errors.join('; '));
+      assert.ok(outcome.errors.some(msg => /stale phase claim/.test(msg)), outcome.errors.join('; '));
+    });
   });
 
   test('live smoke check of built hooks/run.js and hooks/clv2-cli.js', () => {

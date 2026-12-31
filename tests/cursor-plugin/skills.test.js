@@ -261,7 +261,8 @@ function runTests() {
     ).frontmatter;
     const doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
     assert.strictEqual(typeof doc.description, 'string');
-    assert.ok(doc.description.includes('phase 7:'), doc.description);
+    assert.ok(doc.description.includes('~/.cursor/ecc/memory/'), doc.description);
+    assert.ok(!/until phase [67]|phase 7:/.test(doc.description), doc.description);
   });
 
   // 4. .claude/ only on allowlisted lines

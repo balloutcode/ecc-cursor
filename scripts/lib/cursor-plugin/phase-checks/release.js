@@ -35,7 +35,7 @@ const CLAUDE_HOOK_EVENTS = new Set([
   'Notification',
 ]);
 const CAMEL_EVENT_RE = /\b((?:session|pre|post|before|after|subagent|workspace)[A-Z][A-Za-z0-9]*)\b/g;
-const STALE_PHASE_RE = /not active until phase [67]/;
+const STALE_PHASE_RE = /until phase [67]|is phase [67]|registration is phase 6|has no hooks\/hooks\.json|does not ship hooks\/hooks\.json|hooks\/hooks\.json`? is not in this build|not registered until phase 6|not active in this build/i;
 const CODE_EXT_RE = /\.(js|mjs|json)$/i;
 
 function readText(file) {
