@@ -1,8 +1,15 @@
 'use strict';
 
 /**
- * 2-level subagent guard: the main agent may launch a direct subagent.
- * A built agents/*.md body must not instruct that subagent to spawn another.
+ * Grok Build nesting (https://docs.grok.com/build/agents-window/subagents):
+ * the main agent and its direct subagents may launch subagents, but a
+ * subagent launched by another subagent cannot launch further ones
+ * (main agent → direct subagent → grandchild subagent).
+ *
+ * Defensive EGB plugin policy: every built agents/*.md body is rewritten so
+ * it asks the parent agent to launch another ecc-* subagent instead of
+ * instructing a nested spawn. That keeps each ecc-* subagent safe even when
+ * another subagent invoked it at depth 2.
  * Commands run on the main agent, so launch language there is allowed.
  */
 
@@ -11,7 +18,7 @@ const T = require('./transforms');
 
 const AGENT = 'ecc-[a-z0-9-]+';
 const SPAWN_AGENT_RE = new RegExp(
-  `\\b(?:use|launch|invoke|spawn|run)\\s+(?:only\\s+)?(?:both agents|the\\s+)?[\`']?${AGENT}\\b`,
+  `\\b(?:use|launch|invoke|spawn|run|call|ask)\\s+(?:only\\s+)?(?:both agents|the\\s+|a\\s+)?[\`']?${AGENT}\\b`,
   'i'
 );
 const HANDOFF_RE = new RegExp(
@@ -36,25 +43,35 @@ function isSpawnInstruction(text) {
   return SHOULD_INVOKE_RE.test(s) && AGENT_RE.test(s);
 }
 
-function scanBlocks(markdown) {
+function isQuotedOutputExample(line) {
+  const raw = String(line || '');
+  if (!isSpawnInstruction(raw)) return false;
+  return !isSpawnInstruction(raw.replace(/"[^"]*"/g, ' '));
+}
+
+function scanPlan(markdown) {
   const hits = [];
-  let skip = false;
+  const rewriteLines = new Set();
+  let skipSection = false;
   for (const block of segmentMarkdown(bodyOf(markdown))) {
     if (block.type === 'frontmatter') continue;
     if (block.type === 'heading') {
-      skip = /recommended tools/i.test(block.text);
+      skipSection = /recommended tools/i.test(block.text);
       continue;
     }
-    if (skip) continue;
-    for (const line of block.lines) {
-      if (isSpawnInstruction(line)) hits.push(String(line).trim());
+    if (skipSection || block.type === 'fence') continue;
+    for (let i = 0; i < block.lines.length; i += 1) {
+      const line = block.lines[i];
+      if (isQuotedOutputExample(line) || !isSpawnInstruction(line)) continue;
+      hits.push(String(line).trim());
+      rewriteLines.add(block.startLine + i);
     }
   }
-  return hits;
+  return { hits, rewriteLines };
 }
 
 function findNestedSpawns(markdown) {
-  return scanBlocks(markdown);
+  return scanPlan(markdown).hits;
 }
 
 function rewriteLine(line) {
@@ -65,7 +82,7 @@ function rewriteLine(line) {
       .replace(/\bshould be invoked\b/i, 'should be invoked by the parent agent');
   }
   const out = String(line)
-    .replace(/\b(use|launch|invoke|spawn|run)\b/gi, 'ask the parent agent to $1')
+    .replace(/\b(use|launch|invoke|spawn|run|call|ask)\b/gi, 'ask the parent agent to $1')
     .replace(/\b(escalate to|hand off to|delegate to)\b/gi, 'ask the parent agent to $1');
   return out.replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
 }
@@ -74,7 +91,10 @@ function rewriteNestedAgentSpawns(markdown) {
   const text = String(markdown || '');
   const parts = T.splitFrontmatter(text);
   const body = parts.frontmatter ? parts.body : text;
-  const rewritten = body.split('\n').map(rewriteLine).join('\n');
+  const { rewriteLines } = scanPlan(text);
+  const rewritten = body.split('\n').map((line, idx) => (
+    rewriteLines.has(idx + 1) ? rewriteLine(line) : line
+  )).join('\n');
   if (!parts.frontmatter) return rewritten;
   return `---\n${parts.frontmatter}\n---\n${rewritten}`;
 }

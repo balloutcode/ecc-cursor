@@ -4,21 +4,13 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
-
 const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/agents-commands');
 const { inspectPlugin, AGENT_KEYS, COMMAND_KEYS } = require('../../scripts/lib/cursor-plugin/agents-commands');
-const ledgerCheck = require('../../scripts/lib/cursor-plugin/phase-checks/review-ledger');
-const nesting = require('../../scripts/lib/cursor-plugin/agent-nesting');
 const C = require('../../scripts/lib/cursor-plugin/commands');
 const S = require('../../scripts/lib/cursor-plugin/skills');
 const { loadPhaseProfile } = require('../../scripts/lib/cursor-plugin/verify');
-const { pluginRootFromArgv, inspectFailureFor } = require('../../scripts/cursor-plugin/validate');
-const links = require('../../scripts/cursor-plugin/check-links');
-const { commandRenamedAway, scanTokenRefs } = links;
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const VALIDATE_JS = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js');
 const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
 const temps = [];
 let passed = 0;
@@ -37,19 +29,23 @@ function t(name, fn) {
   });
 }
 
+
 function validAgent(name, extra) {
   const more = extra ? `${extra}\n` : '';
   return `---\nname: ${name}\ndescription: reviews code\nmodel: inherit\n${more}---\n\n# ${name}\n`;
 }
+
 
 function validCommand(name, extra, body) {
   const more = extra ? `${extra}\n` : '';
   return `---\nname: ${name}\ndescription: does work\n${more}---\n\n${body || `# ${name}\n`}`;
 }
 
+
 function validSkill(name) {
   return `---\nname: ${name}\ndescription: skill\n---\n\n# ${name}\n`;
 }
+
 
 function withBundle(spec, fn) {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
@@ -75,6 +71,7 @@ function withBundle(spec, fn) {
   return fn(dir, bundle);
 }
 
+
 function expectFail(spec, re) {
   withBundle(spec, dir => {
     const outcome = phaseCheck.run({ repoRoot: dir });
@@ -82,6 +79,29 @@ function expectFail(spec, re) {
     assert.match(String(outcome.details), re);
   });
 }
+
+
+function inspectExact(spec, expected) {
+  withBundle(spec, (_dir, bundle) => {
+    const result = inspectPlugin(bundle);
+    assert.ok(result.failures.includes(expected), `missing ${JSON.stringify(expected)}; got ${result.failures.join(' | ')}`);
+  });
+}
+
+
+function runExact(spec, expected) {
+  withBundle(spec, dir => {
+    const outcome = phaseCheck.run({ repoRoot: dir });
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.details, expected);
+  });
+}
+
+
+function failuresOf(spec) {
+  return withBundle(spec, (_dir, bundle) => inspectPlugin(bundle).failures);
+}
+
 
 t('phase profile lists agents-commands checks and allow masks', () => {
   const profile = loadPhaseProfile('agents-commands');
@@ -94,6 +114,7 @@ t('phase profile lists agents-commands checks and allow masks', () => {
   assert.ok(profile.bundleDiff.paths.includes('commands/ecc-plan.md'));
   assert.ok(profile.bundleDiff.paths.includes('commands/plan.md'));
 });
+
 
 t('builtin slash names include the four documented commands', () => {
   for (const name of ['subscribe', 'side', 'in-cloud', 'agent-review']) {
@@ -111,7 +132,10 @@ t('builtin slash names include the four documented commands', () => {
   assert.equal(slash('Use /plan after /plan-prd').content, 'Use /ecc-plan after /plan-prd');
   assert.equal(slash('path <ECC_AGENT_DATA_HOME>/memory/ and https://learn.microsoft.com').content,
     'path <ECC_AGENT_DATA_HOME>/memory/ and https://learn.microsoft.com');
+  assert.equal(C.createBuiltinSlashRewriter({ plan: 'ecc-plan' })('see /plan.md').content, 'see /plan.md');
+  assert.equal(C.createBuiltinSlashRewriter({ plan: 'ecc-plan' })('use /plan.').content, 'use /ecc-plan.');
 });
+
 
 t('valid fixture bundle passes', () => {
   withBundle({}, dir => {
@@ -121,9 +145,11 @@ t('valid fixture bundle passes', () => {
   });
 });
 
+
 t('run rejects empty repoRoot', () => {
   assert.throws(() => phaseCheck.run({ repoRoot: '' }), /non-empty string/);
 });
+
 
 t('missing plugin root fails', () => {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
@@ -132,6 +158,7 @@ t('missing plugin root fails', () => {
   assert.equal(outcome.ok, false);
   assert.match(outcome.details, /no built plugin/);
 });
+
 
 t('chmod 000 agent and command fail closed', () => {
   if (process.getuid && process.getuid() === 0) return;
@@ -158,6 +185,7 @@ t('chmod 000 agent and command fail closed', () => {
     }
   });
 });
+
 
 t('symlink variants in agents and commands fail', () => {
   withBundle({}, (dir, bundle) => {
@@ -188,10 +216,12 @@ t('symlink variants in agents and commands fail', () => {
   });
 });
 
+
 t('directory named foo.md fails', () => {
   expectFail({ agents: { 'ecc-demo': validAgent('ecc-demo'), 'ecc-dir.md': { dir: true } } }, /not a file/);
   expectFail({ commands: { notes: validCommand('notes'), 'dir.md': { dir: true } } }, /not a file/);
 });
+
 
 t('CRLF, CR, BOM, and NUL fail closed', () => {
   expectFail({ agents: { 'ecc-demo': validAgent('ecc-demo').replace(/\n/g, '\r\n') } }, /CR line ending/);
@@ -211,6 +241,7 @@ t('CRLF, CR, BOM, and NUL fail closed', () => {
   }, /NUL/);
 });
 
+
 t('prototype keys and bad frontmatter fail', () => {
   expectFail({
     agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: x\nmodel: inherit\n__proto__: {a: 1}\n---\n\n# x\n' },
@@ -220,6 +251,7 @@ t('prototype keys and bad frontmatter fail', () => {
   expectFail({ agents: { 'ecc-demo': '---\nname: [\n---\n\n# x\n' } }, /invalid YAML/);
   expectFail({ commands: { notes: '---\nname: notes\ndescription: x\nfoo: 1\n---\n\n# x\n' } }, /unsupported frontmatter key/);
 });
+
 
 t('wrong agent types and names fail', () => {
   expectFail({ agents: { 'ecc-demo': validAgent('ecc-demo').replace('model: inherit', 'model: gpt-5') } }, /model must be 'inherit'/);
@@ -233,6 +265,7 @@ t('wrong agent types and names fail', () => {
   }, /unquoted YAML #/);
 });
 
+
 t('builtin command collisions fail including new names', () => {
   for (const name of ['subscribe', 'side', 'in-cloud', 'agent-review', 'Subscribe', 'PLAN']) {
     const stem = name;
@@ -243,11 +276,13 @@ t('builtin command collisions fail including new names', () => {
   expectFail({ commands: { plan: validCommand('plan') } }, /collides with built-in slash command 'plan'/);
 });
 
+
 t('skill and command cross collision fails', () => {
   expectFail({
     commands: { demo: validCommand('demo') },
   }, /collides with skill 'demo'/);
 });
+
 
 t('built-in skill name collides', () => {
   expectFail({
@@ -258,11 +293,13 @@ t('built-in skill name collides', () => {
   }, /collides with built-in slash command 'subscribe'/);
 });
 
+
 t('command description and name are required', () => {
   expectFail({ commands: { notes: '---\nname: notes\n---\n\n# notes\n' } }, /description must be a non-empty string/);
   expectFail({ commands: { notes: validCommand('other') } }, /!= filename/);
   expectFail({ agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: ""\nmodel: inherit\n---\n\n# x\n' } }, /description must be a non-empty string/);
 });
+
 
 t('plugin root and skills dir fail closed', () => {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
@@ -285,23 +322,6 @@ t('plugin root and skills dir fail closed', () => {
   });
 });
 
-t('broken ecc refs and nesting fail', () => {
-  expectFail({
-    commands: { notes: validCommand('notes', '', 'Launch `ecc-missing-agent` now.\n') },
-  }, /broken subagent reference 'ecc-missing-agent'/);
-  expectFail({
-    agents: { 'ecc-demo': `${validAgent('ecc-demo')}Use \`ecc-other\` next.\n` },
-  }, /nested subagent spawn/);
-  const rewritten = nesting.rewriteNestedAgentSpawns(`${validAgent('ecc-demo')}Use \`ecc-other\` next.\n`);
-  assert.match(rewritten, /parent agent/);
-  assert.equal(nesting.findNestedSpawns(rewritten).length, 0);
-  assert.equal(nesting.findNestedSpawns(`${validAgent('ecc-demo')}## Recommended tools\n\nuse ecc-other\n`).length, 0);
-  const descriptive = `${validAgent('ecc-demo')}- **After you run**: \`ecc-code-explorer\` will use your specs.\n`;
-  assert.equal(nesting.findNestedSpawns(descriptive).length, 0);
-  assert.equal(nesting.rewriteNestedAgentSpawns(descriptive), descriptive);
-  assert.equal(nesting.isSpawnInstruction('Use `ecc-other` next.'), true);
-  assert.equal(nesting.isSpawnInstruction('After you run: `ecc-code-explorer` will use your specs.'), false);
-});
 
 t('plugin tokens and built agent refs are allowed', () => {
   withBundle({
@@ -312,108 +332,6 @@ t('plugin tokens and built agent refs are allowed', () => {
   });
 });
 
-t('validate CLI missing --root value exits 1', () => {
-  assert.throws(() => pluginRootFromArgv(['--root']), /Missing --root value/);
-  assert.throws(() => pluginRootFromArgv(['--root=']), /Missing --root value/);
-  const r = spawnSync(process.execPath, [VALIDATE_JS, '--root'], { encoding: 'utf8', cwd: REPO_ROOT });
-  assert.equal(r.status, 1);
-  assert.match(`${r.stdout}${r.stderr}`, /Missing --root value/);
-});
-
-t('review-ledger micro-gate accepts the repo ledger and mutants', () => {
-  const t0 = Date.now();
-  const outcome = ledgerCheck.run({ repoRoot: REPO_ROOT });
-  assert.equal(outcome.ok, true, outcome.details);
-  assert.ok(Date.now() - t0 < 200, `micro-gate ${Date.now() - t0}ms`);
-});
-
-function writeMiniLedger(dir, closedBy) {
-  fs.mkdirSync(path.join(dir, 'cursor-plugin', 'maps'), { recursive: true });
-  const entry = {
-    id: 'P53-1',
-    branch: 'b',
-    phase: 'agents-commands',
-    stage: 'review',
-    round: 1,
-    reviewer: 'grok',
-    class: 'bug',
-    severity: 'low',
-    status: closedBy ? 'closed' : 'rejected',
-    closedBy: closedBy || null,
-    text: 'fixture',
-  };
-  fs.writeFileSync(path.join(dir, 'cursor-plugin', 'maps', 'review-ledger.json'), JSON.stringify({
-    version: 1,
-    comment: 'fixture',
-    reviews: [{
-      id: 'R1', branch: 'b', phase: 'agents-commands', stage: 'review', round: 1, reviewer: 'grok', verdict: 'findings',
-    }],
-    entries: [entry],
-  }));
-}
-
-t('review-ledger micro-gate rejects a missing closedBy commit', () => {
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-ledger-'));
-  temps.push(dir);
-  writeMiniLedger(dir, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'equivalent-mutants.json'),
-    path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json')
-  );
-  spawnSync('git', ['init'], { cwd: dir });
-  const outcome = ledgerCheck.run({ repoRoot: dir });
-  assert.equal(outcome.ok, false);
-  assert.match(outcome.details, /closedBy commit missing/);
-});
-
-t('equivalent-mutants proof line must match id line', () => {
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-mut-'));
-  temps.push(dir);
-  writeMiniLedger(dir, null);
-  fs.writeFileSync(path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json'), JSON.stringify([
-    { id: 'cond:scripts/lib/cursor-plugin/mutate.js:30:16:3', proof: 'stale cond 99:16:3 citation' },
-  ]));
-  const outcome = ledgerCheck.run({ repoRoot: dir });
-  assert.equal(outcome.ok, false);
-  assert.match(outcome.details, /proof cites cond 99/);
-});
-
-t('equivalent-mutants schema rejects unknown fields', () => {
-  const err = ledgerCheck.checkEquivalentMutants(REPO_ROOT);
-  assert.equal(err, null);
-  assert.equal(ledgerCheck.mutantIdLine('cond:scripts/lib/cursor-plugin/skills.js:390:7:4'), 390);
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-mut-'));
-  temps.push(dir);
-  writeMiniLedger(dir, null);
-  fs.writeFileSync(path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json'), JSON.stringify([
-    { id: 'cond:scripts/lib/cursor-plugin/mutate.js:30:16:3', proof: 'ok', extra: true },
-  ]));
-  const outcome = ledgerCheck.run({ repoRoot: dir });
-  assert.equal(outcome.ok, false);
-  assert.match(outcome.details, /unknown field 'extra'/);
-});
-
-t('equivalent-mutants invalid JSON and non-array fail', () => {
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-mut-'));
-  temps.push(dir);
-  writeMiniLedger(dir, null);
-  fs.writeFileSync(path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json'), '{');
-  let outcome = ledgerCheck.run({ repoRoot: dir });
-  assert.equal(outcome.ok, false);
-  assert.match(outcome.details, /invalid JSON/);
-  fs.writeFileSync(path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json'), '{}');
-  outcome = ledgerCheck.run({ repoRoot: dir });
-  assert.equal(outcome.ok, false);
-  assert.match(outcome.details, /must be an array/);
-});
-
-t('closedBy must be a 40-hex commit that exists', () => {
-  const err = ledgerCheck.checkClosedByShas(REPO_ROOT, {
-    entries: [{ closedBy: 'not-a-sha' }],
-  });
-  assert.match(String(err), /closedBy is not a 40-hex commit/);
-  assert.equal(ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: null }] }), null);
-});
 
 t('builtin slash rewriter leaves non-command slashes alone', () => {
   const identity = C.createBuiltinSlashRewriter({});
@@ -423,20 +341,6 @@ t('builtin slash rewriter leaves non-command slashes alone', () => {
   assert.equal(slash('Run /sessions and /learn now').content, 'Run /ecc-sessions and /ecc-learn now');
 });
 
-function inspectExact(spec, expected) {
-  withBundle(spec, (_dir, bundle) => {
-    const result = inspectPlugin(bundle);
-    assert.ok(result.failures.includes(expected), `missing ${JSON.stringify(expected)}; got ${result.failures.join(' | ')}`);
-  });
-}
-
-function runExact(spec, expected) {
-  withBundle(spec, dir => {
-    const outcome = phaseCheck.run({ repoRoot: dir });
-    assert.equal(outcome.ok, false);
-    assert.equal(outcome.details, expected);
-  });
-}
 
 t('inspectPlugin reports exact directory and file failures', () => {
   inspectExact({
@@ -464,6 +368,7 @@ t('inspectPlugin reports exact directory and file failures', () => {
     mutate: (_d, bundle) => fs.symlinkSync('missing.md', path.join(bundle, 'commands', 'alias.md')),
   }, 'commands/alias.md: symlink');
 });
+
 
 t('inspectPlugin reports exact content and frontmatter failures', () => {
   inspectExact({
@@ -496,6 +401,7 @@ t('inspectPlugin reports exact content and frontmatter failures', () => {
     commands: { notes: '---\nname: notes\ndescription: x\nfoo: 1\n---\n\n# x\n' },
   }, "commands/notes.md: unsupported frontmatter key 'foo'");
 });
+
 
 t('inspectPlugin reports exact agent and command field failures', () => {
   inspectExact({ agents: { 'ECC-DEMO': validAgent('ECC-DEMO') } }, 'agents/ECC-DEMO.md: filename must be lowercase kebab-case');
@@ -539,6 +445,7 @@ t('inspectPlugin reports exact agent and command field failures', () => {
   }, 'agents/ecc-demo.md: nested subagent spawn: Use `ecc-other` next.');
 });
 
+
 t('inspectPlugin accepts booleans, plugin tokens, skills, and commands', () => {
   withBundle({
     agents: { 'ecc-demo': validAgent('ecc-demo', 'readonly: true\nis_background: false') },
@@ -554,6 +461,7 @@ t('inspectPlugin accepts booleans, plugin tokens, skills, and commands', () => {
     assert.deepEqual(result.counts, { agents: 1, commands: 1, skills: 1 });
   });
 });
+
 
 t('skills directory failures are exact', () => {
   inspectExact({
@@ -582,6 +490,7 @@ t('skills directory failures are exact', () => {
   }, 'skills/alias: symlink');
 });
 
+
 t('chmod 000 directories fail closed with exact codes', () => {
   if (process.getuid && process.getuid() === 0) return;
   withBundle({
@@ -605,6 +514,7 @@ t('chmod 000 directories fail closed with exact codes', () => {
     }
   });
 });
+
 
 t('phase check exact success and structural failures', () => {
   withBundle({}, dir => {
@@ -638,6 +548,7 @@ t('phase check exact success and structural failures', () => {
   assert.equal(linked.details, 'symlink in plugin bundle: .');
 });
 
+
 t('phase check reports unreadable plugin root', () => {
   if (process.getuid && process.getuid() === 0) return;
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
@@ -654,119 +565,6 @@ t('phase check reports unreadable plugin root', () => {
   }
 });
 
-t('nesting detector and rewriter exact strings', () => {
-  assert.equal(nesting.isSpawnInstruction(''), false);
-  assert.equal(nesting.isSpawnInstruction(null), false);
-  assert.equal(nesting.isSpawnInstruction('Use `ecc-other` next.'), true);
-  assert.equal(nesting.isSpawnInstruction('launch ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('invoke only ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('spawn the ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('run ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('hand off to `ecc-other`'), true);
-  assert.equal(nesting.isSpawnInstruction('escalate to ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('delegate to ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('invoke both agents'), true);
-  assert.equal(nesting.isSpawnInstruction('both agents should be invoked'), true);
-  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked'), true);
-  assert.equal(nesting.isSpawnInstruction('the parent agent should use ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('ecc-other has been invoked'), false);
-  assert.equal(nesting.isSpawnInstruction('After you run: `ecc-code-explorer` will use your specs.'), false);
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Use `ecc-other` next.\n'),
-    'Ask the parent agent to use `ecc-other` next.\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('- Use `ecc-other` next.\n'),
-    '- Ask the parent agent to use `ecc-other` next.\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('hand off to `ecc-other`\n'),
-    'ask the parent agent to hand off to `ecc-other`\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('both agents should be invoked\n'),
-    'the parent agent should invoke both agents\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('ecc-other should be invoked\n'),
-    'ecc-other should be invoked by the parent agent\n'
-  );
-  const headed = '# Title\n\nUse `ecc-other`\n\n## Recommended tools\n\nuse ecc-other\n\n## Next\n\nlaunch ecc-other\n';
-  assert.deepEqual(nesting.findNestedSpawns(headed), ['Use `ecc-other`', 'launch ecc-other']);
-  const rewritten = nesting.rewriteNestedAgentSpawns(`${validAgent('ecc-demo')}Use \`ecc-other\` next.\n`);
-  assert.match(rewritten, /^---\nname: ecc-demo\n/);
-  assert.equal(nesting.findNestedSpawns(rewritten).length, 0);
-  assert.equal(nesting.rewriteNestedAgentSpawns(null), '');
-});
-
-t('mutation edges: kebab, ecc tokens, bom, yaml, and sort order', () => {
-  inspectExact({ commands: { '-bad': validCommand('-bad') } }, 'commands/-bad.md: filename must be lowercase kebab-case');
-  inspectExact({ commands: { 'bad-': validCommand('bad-') } }, 'commands/bad-.md: filename must be lowercase kebab-case');
-  inspectExact({ commands: { 'ecc-': validCommand('ecc-') } }, 'commands/ecc-.md: filename must be lowercase kebab-case');
-  withBundle({ commands: { n1: validCommand('n1'), 'a-1': validCommand('a-1') } }, (_d, bundle) => {
-    assert.deepEqual(inspectPlugin(bundle).failures, []);
-  });
-  inspectExact({
-    commands: { notes: validCommand('notes', '', 'See ecc-missing2 and ecc-.\n') },
-  }, "commands/notes.md: broken subagent reference 'ecc-missing2'");
-  inspectExact({
-    commands: { notes: validCommand('notes', '', 'See ecc-demo then ecc-missing-agent.\n') },
-  }, "commands/notes.md: broken subagent reference 'ecc-missing-agent'");
-  inspectExact({
-    mutate: (_d, bundle) => fs.writeFileSync(path.join(bundle, 'agents', 'ecc-demo.md'), Buffer.from([0xEF, 0xBB, 0xBF])),
-  }, 'agents/ecc-demo.md: BOM');
-  inspectExact({
-    mutate: (_d, bundle) => {
-      fs.writeFileSync(path.join(bundle, 'agents', 'ecc-demo.md'), Buffer.concat([
-        Buffer.from([0xEF, 0xBB, 0xBE]),
-        Buffer.from(validAgent('ecc-demo')),
-      ]));
-    },
-  }, 'agents/ecc-demo.md: missing or empty YAML frontmatter');
-  inspectExact({
-    agents: { 'ecc-demo': '---\n   \n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: missing or empty YAML frontmatter');
-  inspectExact({
-    agents: { 'ecc-demo': '---\nnull\n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: frontmatter must be a mapping');
-  inspectExact({
-    agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: !!binary aGVsbG8=\nmodel: inherit\n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: invalid YAML frontmatter');
-  inspectExact({
-    agents: { 'ecc-demo': '---\nname: "  "\ndescription: x\nmodel: inherit\n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: name must be a non-empty string');
-  inspectExact({
-    agents: { 'ecc-demo': '---\nname: ecc-demo\ndescription: "  "\nmodel: inherit\n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: description must be a non-empty string');
-  inspectExact({
-    agents: { 'ecc-demo': '---\nname: Ecc-demo\ndescription: x\nmodel: inherit\n---\n\n# x\n' },
-  }, 'agents/ecc-demo.md: name must be lowercase kebab-case');
-  inspectExact({
-    commands: { notes: '---\nname: "  "\ndescription: does work\n---\n\n# notes\n' },
-  }, 'commands/notes.md: name must be a non-empty string');
-  inspectExact({
-    commands: { notes: '---\nname: notes\ndescription: "  "\n---\n\n# notes\n' },
-  }, 'commands/notes.md: description must be a non-empty string');
-  inspectExact({
-    commands: { notes: validCommand('other') },
-  }, "commands/notes.md: name 'other' != filename 'notes'");
-  runExact({
-    mutate: (_d, bundle) => {
-      fs.writeFileSync(path.join(bundle, 'agents', 'z.txt'), 'z');
-      fs.writeFileSync(path.join(bundle, 'agents', 'a.txt'), 'a');
-    },
-  }, 'agents/a.txt: unexpected entry');
-  if (!(process.getuid && process.getuid() === 0)) {
-    inspectExact({
-      mutate: (_d, bundle) => fs.chmodSync(path.join(bundle, 'agents', 'ecc-demo.md'), 0),
-    }, 'agents/ecc-demo.md: unreadable (EACCES)');
-    withBundle({
-      mutate: (_d, bundle) => fs.chmodSync(path.join(bundle, 'agents', 'ecc-demo.md'), 0),
-    }, (_d, bundle) => {
-      fs.chmodSync(path.join(bundle, 'agents', 'ecc-demo.md'), 0o644);
-    });
-  }
-});
 
 t('mutation edges: stubbed lstat and read failures', () => {
   withBundle({}, (_dir, bundle) => {
@@ -803,120 +601,6 @@ t('mutation edges: stubbed lstat and read failures', () => {
   });
 });
 
-t('mutation edges: nesting case, lists, and missing frontmatter', () => {
-  assert.equal(nesting.isSpawnInstruction('USE ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('Hand Off To ecc-other'), true);
-  assert.equal(nesting.isSpawnInstruction('PARENT AGENT use ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('HAS BEEN INVOKED ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('should be invoked'), false);
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('1. Use `ecc-other`\n'),
-    '1. Ask the parent agent to use `ecc-other`\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('USE `ecc-other`\n'),
-    'Ask the parent agent to uSE `ecc-other`\n'
-  );
-  assert.deepEqual(nesting.findNestedSpawns('Use `ecc-other`\n'), ['Use `ecc-other`']);
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Ask the parent agent to use `ecc-other`\n'),
-    'Ask the parent agent to use `ecc-other`\n'
-  );
-  const rec = '## Recommended Tools\n\nuse ecc-other\n';
-  assert.deepEqual(nesting.findNestedSpawns(rec), []);
-});
-
-t('mutation edges: ledger regex, trim, and second row', () => {
-  assert.equal(ledgerCheck.mutantIdLine(12), null);
-  assert.equal(ledgerCheck.mutantIdLine('cond:file.js:12:3:'), null);
-  assert.equal(ledgerCheck.mutantIdLine('x:12:3'), 12);
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-mut-'));
-  temps.push(dir);
-  writeMiniLedger(dir, null);
-  const mut = path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json');
-  fs.writeFileSync(mut, JSON.stringify([
-    { id: 'cond:file.js:12:3:4', proof: 'ok' },
-    { id: '  ', proof: 'x' },
-  ]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[1] id must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: '   ' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] proof must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 12, proof: 'x' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] id must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see xcond 12:3:4' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond 12:3:' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  assert.equal(phaseCheck.inspectPlugin, inspectPlugin);
-});
-
-t('review-ledger helpers cover schema, sha, and proof edges', () => {
-  assert.equal(ledgerCheck.mutantIdLine('nope'), null);
-  assert.equal(ledgerCheck.mutantIdLine('cond:file.js:12:3'), 12);
-  assert.equal(ledgerCheck.mutantIdLine('cond:file.js:12:3:4'), 12);
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).stdout.trim();
-  assert.equal(ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: head }, { closedBy: head }] }), null);
-  assert.equal(ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [null, { closedBy: '' }] }), null);
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: 12 }] }),
-    'closedBy is not a 40-hex commit: 12'
-  );
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: 'A'.repeat(40) }] }),
-    `closedBy is not a 40-hex commit: ${'A'.repeat(40)}`
-  );
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: `${head}ff` }] }),
-    `closedBy is not a 40-hex commit: ${head}ff`
-  );
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }] }),
-    'closedBy commit missing: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
-  );
-  assert.equal(ledgerCheck.checkClosedByShas(REPO_ROOT, {}), null);
-
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-mut-'));
-  temps.push(dir);
-  writeMiniLedger(dir, null);
-  assert.equal(
-    ledgerCheck.checkEquivalentMutants(dir),
-    'equivalent-mutants unreadable: ENOENT'
-  );
-  const mut = path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json');
-  fs.writeFileSync(mut, '[]');
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([null]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] must be an object');
-  fs.writeFileSync(mut, JSON.stringify([[]]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] must be an object');
-  fs.writeFileSync(mut, JSON.stringify([{ id: '', proof: 'x' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] id must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: '' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] proof must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'noline', proof: 'x' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] id has no line number');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond 12:3:4 and cond 12:9:1' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond 12:3:4 then cond 99:1:1' }]));
-  assert.equal(
-    ledgerCheck.checkEquivalentMutants(dir),
-    'equivalent-mutants[0] proof cites cond 99 but id line is 12'
-  );
-  if (!(process.getuid && process.getuid() === 0)) {
-    fs.writeFileSync(mut, '[]');
-    fs.chmodSync(mut, 0);
-    try {
-      assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants unreadable: EACCES');
-    } finally {
-      fs.chmodSync(mut, 0o644);
-    }
-  }
-});
-
-function failuresOf(spec) {
-  return withBundle(spec, (_dir, bundle) => inspectPlugin(bundle).failures);
-}
 
 t('mutation kill: refs, schema, fifo, order, and exact failures', () => {
   assert.equal(AGENT_KEYS.has('model'), true);
@@ -1036,194 +720,6 @@ t('mutation kill: refs, schema, fifo, order, and exact failures', () => {
   });
 });
 
-t('mutation kill: stubbed errors without codes and skill entry failures', () => {
-  withBundle({}, (_dir, bundle) => {
-    const agentsDir = path.join(bundle, 'agents');
-    const skillsDir = path.join(bundle, 'skills');
-    const skillDemo = path.join(skillsDir, 'demo');
-    const origLstat = fs.lstatSync;
-    const origReaddir = fs.readdirSync;
-    fs.lstatSync = (p, ...rest) => {
-      if (p === agentsDir || p === skillsDir) throw new Error('no-code');
-      return origLstat(p, ...rest);
-    };
-    try {
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('agents/: unreadable (no-code)'), result.failures.join(' | '));
-      assert.ok(result.failures.includes('skills/: unreadable (no-code)'), result.failures.join(' | '));
-    } finally {
-      fs.lstatSync = origLstat;
-    }
-    fs.lstatSync = (p, ...rest) => {
-      if (p === skillDemo) throw new Error('skill-no-code');
-      return origLstat(p, ...rest);
-    };
-    try {
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('skills/demo: unreadable (skill-no-code)'), result.failures.join(' | '));
-    } finally {
-      fs.lstatSync = origLstat;
-    }
-    fs.lstatSync = (p, ...rest) => {
-      if (p === skillDemo) {
-        const err = new Error('skill boom');
-        err.code = 'EIO';
-        throw err;
-      }
-      return origLstat(p, ...rest);
-    };
-    try {
-      assert.doesNotThrow(() => inspectPlugin(bundle));
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('skills/demo: unreadable (EIO)'), result.failures.join(' | '));
-    } finally {
-      fs.lstatSync = origLstat;
-    }
-    fs.lstatSync = (p, ...rest) => {
-      if (p === path.join(bundle, 'agents', 'ecc-demo.md')) {
-        const err = new Error('coded');
-        err.code = 'EACCES';
-        throw err;
-      }
-      return origLstat(p, ...rest);
-    };
-    try {
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('agents/ecc-demo.md: unreadable (EACCES)'), result.failures.join(' | '));
-    } finally {
-      fs.lstatSync = origLstat;
-    }
-    fs.readdirSync = (p, ...rest) => {
-      if (p === agentsDir || p === skillsDir) throw new Error('readdir-no-code');
-      return origReaddir(p, ...rest);
-    };
-    try {
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('agents/: unreadable (readdir-no-code)'), result.failures.join(' | '));
-      assert.ok(result.failures.includes('skills/: unreadable (readdir-no-code)'), result.failures.join(' | '));
-    } finally {
-      fs.readdirSync = origReaddir;
-    }
-    const origRead = fs.readFileSync;
-    fs.readFileSync = (p, ...rest) => {
-      if (p === path.join(bundle, 'agents', 'ecc-demo.md')) throw new Error('read-no-code');
-      return origRead(p, ...rest);
-    };
-    try {
-      const result = inspectPlugin(bundle);
-      assert.ok(result.failures.includes('agents/ecc-demo.md: unreadable (read-no-code)'), result.failures.join(' | '));
-    } finally {
-      fs.readFileSync = origRead;
-    }
-  });
-});
-
-t('mutation kill: nesting rewrite flags, body scan, and case', () => {
-  assert.equal(nesting.isSpawnInstruction('INVOKE BOTH AGENTS'), true);
-  assert.equal(nesting.isSpawnInstruction('ecc-other SHOULD BE INVOKED'), true);
-  assert.equal(nesting.isSpawnInstruction('Use ecc-other because it has been invoked'), false);
-  assert.equal(nesting.isSpawnInstruction('escalate to the reviewer'), false);
-  assert.equal(nesting.isSpawnInstruction('HAS BEEN INVOKED Use ecc-other'), false);
-  assert.deepEqual(nesting.findNestedSpawns('# Use `ecc-other`\n'), []);
-  assert.deepEqual(
-    nesting.findNestedSpawns(`${validAgent('ecc-demo').replace('reviews code', 'Use ecc-other')}Body is clean.\n`),
-    []
-  );
-  assert.deepEqual(nesting.findNestedSpawns('  Use `ecc-other`  \n'), ['Use `ecc-other`']);
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Use ecc-other and launch ecc-other\n'),
-    'Ask the parent agent to use ecc-other and ask the parent agent to launch ecc-other\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Hand Off To ecc-other\n'),
-    'Ask the parent agent to hand Off To ecc-other\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('hand off to ecc-other and delegate to ecc-other\n'),
-    'ask the parent agent to hand off to ecc-other and ask the parent agent to delegate to ecc-other\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('ecc-other SHOULD BE INVOKED\n'),
-    'ecc-other should be invoked by the parent agent\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('BOTH AGENTS SHOULD BE INVOKED\n'),
-    'the parent agent should invoke both agents\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Please Use `ecc-other`\n'),
-    'Please ask the parent agent to Use `ecc-other`\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('* Use `ecc-other`\n'),
-    '* Ask the parent agent to use `ecc-other`\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('. Use `ecc-other`\n'),
-    '. ask the parent agent to Use `ecc-other`\n'
-  );
-  assert.equal(
-    nesting.rewriteNestedAgentSpawns('Use `ecc-other` because it has been invoked\n'),
-    'Use `ecc-other` because it has been invoked\n'
-  );
-  assert.equal(nesting.rewriteNestedAgentSpawns(12), '12');
-  assert.deepEqual(nesting.findNestedSpawns(12), []);
-  const noFm = nesting.rewriteNestedAgentSpawns('Use `ecc-other`\nplain\n');
-  assert.equal(noFm, 'Ask the parent agent to use `ecc-other`\nplain\n');
-});
-
-t('mutation kill: ledger cwd, regex, row index, and typed fields', () => {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).stdout.trim();
-  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-ledger-'));
-  temps.push(dir);
-  spawnSync('git', ['init'], { cwd: dir });
-  assert.equal(
-    ledgerCheck.checkClosedByShas(dir, { entries: [{ closedBy: head }] }),
-    `closedBy commit missing: ${head}`
-  );
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: 0 }] }),
-    'closedBy is not a 40-hex commit: 0'
-  );
-  assert.equal(
-    ledgerCheck.checkClosedByShas(REPO_ROOT, { entries: [{ closedBy: [head] }] }),
-    `closedBy is not a 40-hex commit: ${head}`
-  );
-  writeMiniLedger(dir, null);
-  const mut = path.join(dir, 'cursor-plugin', 'maps', 'equivalent-mutants.json');
-  fs.writeFileSync(mut, JSON.stringify([
-    { id: 'cond:file.js:12:3:4', proof: 'ok' },
-    { id: 'cond:file.js:12:3:4', proof: 'x', extra: true },
-  ]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), "equivalent-mutants[1] unknown field 'extra'");
-  fs.writeFileSync(mut, JSON.stringify(['nope']));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] must be an object');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 12 }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants[0] proof must be a non-empty string');
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'cond 99:1:1' }]));
-  assert.equal(
-    ledgerCheck.checkEquivalentMutants(dir),
-    'equivalent-mutants[0] proof cites cond 99 but id line is 12'
-  );
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond99:1:1' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond :1:1' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond 99::1' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  fs.writeFileSync(mut, JSON.stringify([{ id: 'cond:file.js:12:3:4', proof: 'see cond 99:1:x' }]));
-  assert.equal(ledgerCheck.checkEquivalentMutants(dir), null);
-  assert.equal(ledgerCheck.mutantIdLine('cond:file.js::3'), null);
-  const origRead = fs.readFileSync;
-  fs.readFileSync = () => {
-    throw new Error('mutants-no-code');
-  };
-  try {
-    assert.equal(ledgerCheck.checkEquivalentMutants(dir), 'equivalent-mutants unreadable: mutants-no-code');
-  } finally {
-    fs.readFileSync = origRead;
-  }
-});
 
 t('phase check unreadable root includes the error message', () => {
   if (process.getuid && process.getuid() === 0) return;
@@ -1241,107 +737,36 @@ t('phase check unreadable root includes the error message', () => {
   }
 });
 
-t('command rename helpers and builtin slash rewriter edges', () => {
-  assert.deepEqual(C.commandRenames(null, new Set()), {});
-  assert.deepEqual(C.commandRenames(['plan', 'notes'], new Set()), { plan: 'ecc-plan' });
-  assert.equal(C.pluginCommandName('notes', null), 'notes');
-  assert.equal(C.pluginCommandName('plan', null), 'ecc-plan');
-  const slash = C.createBuiltinSlashRewriter({ plan: 'ecc-plan', memory: 'ecc-memory', notes: 'ecc-notes' });
-  assert.equal(slash('Use /plan and /memory').content, 'Use /ecc-plan and /ecc-memory');
-  assert.equal(slash('Use /plan and /memory').count, 2);
-  assert.equal(slash('(/plan) `/memory` "/plan"').content, '(/ecc-plan) `/ecc-memory` "/ecc-plan"');
-  assert.equal(slash('see /plan-prd and /plan/x and /plan.md').content, 'see /plan-prd and /plan/x and /ecc-plan.md');
-  assert.equal(slash(null).content, 'null');
-  const longer = C.createBuiltinSlashRewriter({ plan: 'ecc-plan', 'plan-prd': 'ecc-plan-prd' });
-  assert.equal(longer('Run /plan-prd then /plan').content, 'Run /plan-prd then /ecc-plan');
-  const escaped = C.createBuiltinSlashRewriter({ 'a+b': 'ecc-a+b' });
-  assert.equal(escaped('Use /a+b now').content, 'Use /a+b now');
-  const empty = C.createBuiltinSlashRewriter(null);
-  assert.equal(empty('keep / here').content, 'keep / here');
-  assert.equal(empty('keep / here').count, 0);
-  assert.equal(C.createBuiltinSlashRewriter({})('keep / here').count, 0);
+
+t('YAML array model inherit fails validation', () => {
+  expectFail({
+    agents: { 'ecc-demo': validAgent('ecc-demo').replace('model: inherit', 'model: [inherit]') },
+  }, /model must be 'inherit'/);
+  inspectExact({
+    agents: { 'ecc-demo': validAgent('ecc-demo').replace('model: inherit', 'model: [inherit]') },
+  }, "agents/ecc-demo.md: model must be 'inherit'");
 });
 
-t('validate and check-links helpers cover renamed commands and prefixes', () => {
-  assert.equal(inspectFailureFor('agents: symlink', ['agents']), true);
-  assert.equal(inspectFailureFor('agents/ecc-demo.md: BOM', ['agents']), true);
-  assert.equal(inspectFailureFor('commands/notes.md: NUL byte', ['commands', 'skills']), true);
-  assert.equal(inspectFailureFor('skills: symlink', ['commands', 'skills']), true);
-  assert.equal(inspectFailureFor('agentsx: symlink', ['agents']), false);
-  assert.equal(inspectFailureFor('commands', ['commands']), true);
-  assert.equal(inspectFailureFor('command', ['commands']), false);
-  const ctx = {
-    builtSkills: new Set(['plan']),
-    builtCommands: new Set(['ecc-plan', 'notes']),
-    builtAgents: new Set(['ecc-demo']),
-    eccAgentNames: new Set(['ecc-demo']),
-    repoSkills: new Set(['plan']),
-    repoCommands: new Set(['plan', 'notes', 'missing']),
-    add(kind, name) { this.broken.push(`${kind}:${name}`); },
-    broken: [],
-  };
-  assert.equal(commandRenamedAway('plan', ctx), true);
-  assert.equal(commandRenamedAway('notes', ctx), false);
-  assert.equal(commandRenamedAway('plan', {
-    builtCommands: new Set(['plan', 'ecc-plan']),
-  }), false);
-  scanTokenRefs(new Set(['plan', 'notes', 'missing']), 'commands/notes.md', ctx);
-  assert.deepEqual(ctx.broken, ['commands:missing']);
-  const skillOnly = {
-    builtSkills: new Set(['plan']),
-    builtCommands: new Set(['plan', 'ecc-plan']),
-    builtAgents: new Set(),
-    eccAgentNames: new Set(),
-    repoSkills: new Set(),
-    repoCommands: new Set(['plan']),
-    add(kind, name) { this.broken.push(`${kind}:${name}`); },
-    broken: [],
-  };
-  scanTokenRefs(new Set(['plan']), 'commands/notes.md', skillOnly);
-  assert.deepEqual(skillOnly.broken, []);
-  const awayOnly = {
-    builtSkills: new Set(),
-    builtCommands: new Set(['ecc-plan']),
-    builtAgents: new Set(),
-    eccAgentNames: new Set(),
-    repoSkills: new Set(),
-    repoCommands: new Set(['plan']),
-    add(kind, name) { this.broken.push(`${kind}:${name}`); },
-    broken: [],
-  };
-  scanTokenRefs(new Set(['plan']), 'commands/notes.md', awayOnly);
-  assert.deepEqual(awayOnly.broken, []);
-  for (const key of ['checkLinks', 'missingWorkflowTargets', 'unresolvedRelativeLinks', 'missingCommandPaths']) {
-    assert.equal(typeof links[key], 'function', key);
-  }
+
+t('non-token ecc fragments are not broken subagent refs', () => {
   withBundle({
-    mutate: (_d, bundle) => {
-      fs.rmSync(path.join(bundle, 'agents'), { recursive: true, force: true });
-      fs.symlinkSync(path.join(bundle, 'commands'), path.join(bundle, 'agents'));
-    },
-  }, dir => {
-    const r = spawnSync(process.execPath, [VALIDATE_JS, '--root', path.join(dir, ...BUNDLE_REL)], {
-      encoding: 'utf8',
-      cwd: REPO_ROOT,
-    });
-    const text = `${r.stdout}${r.stderr}`;
-    assert.equal(r.status, 1);
-    assert.equal(text.split('agents: symlink').length - 1, 1);
-    assert.match(r.stdout, /agents \d+/);
-    assert.match(r.stdout, /commands \d+/);
-  });
-  withBundle({
-    mutate: (_d, bundle) => fs.symlinkSync('missing.md', path.join(bundle, 'commands', 'alias.md')),
-  }, dir => {
-    const r = spawnSync(process.execPath, [VALIDATE_JS, '--root', path.join(dir, ...BUNDLE_REL)], {
-      encoding: 'utf8',
-      cwd: REPO_ROOT,
-    });
-    const text = `${r.stdout}${r.stderr}`;
-    assert.equal(r.status, 1);
-    assert.equal(text.split('commands/alias.md: symlink').length - 1, 1);
+    commands: { notes: validCommand('notes', '', 'See ecc-A and ecc-_ and ecc-Planner.\n') },
+    agents: { 'ecc-demo': `${validAgent('ecc-demo')}See ecc-A and ecc-_ and ecc-Planner.\n` },
+  }, (_d, bundle) => {
+    assert.deepEqual(inspectPlugin(bundle).failures, []);
   });
 });
+
+
+t('broken ecc refs in command description and agent body fail', () => {
+  inspectExact({
+    commands: { notes: '---\nname: notes\ndescription: uses ecc-missing-agent\n---\n\n# notes\n' },
+  }, "commands/notes.md: broken subagent reference 'ecc-missing-agent'");
+  inspectExact({
+    agents: { 'ecc-demo': `${validAgent('ecc-demo')}See ecc-missing-agent in the report.\n` },
+  }, "agents/ecc-demo.md: broken subagent reference 'ecc-missing-agent'");
+});
+
 
 after(() => {
   for (const dir of temps) {

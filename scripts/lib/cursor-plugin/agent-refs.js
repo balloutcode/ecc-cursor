@@ -182,4 +182,14 @@ function createAgentRefTransform(nameMap) {
   };
 }
 
-module.exports = { createAgentRefTransform };
+/** Stale skill-shaped alias used as an agent name in mle-reviewer. */
+function rewriteDocsLookupAlias(content) {
+  const src = String(content || '');
+  const next = src.split('`documentation-lookup`').join('`ecc-docs-lookup`');
+  return {
+    content: next,
+    replacements: next === src ? 0 : src.split('`documentation-lookup`').length - 1,
+  };
+}
+
+module.exports = { createAgentRefTransform, rewriteDocsLookupAlias };

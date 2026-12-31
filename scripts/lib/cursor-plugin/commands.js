@@ -47,7 +47,7 @@ function createBuiltinSlashRewriter(renames) {
   if (entries.length === 0) return content => ({ content, count: 0 });
   const map = Object.fromEntries(entries);
   const names = entries.map(([stem]) => stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
-  const re = new RegExp(`(^|[\\s\`"(])/((?:${names.join('|')}))(?![\\w/-])`, 'g');
+  const re = new RegExp(`(^|[\\s\`"(])/((?:${names.join('|')}))(?![\\w/-]|\\.\\w)`, 'g');
   return content => {
     let count = 0;
     const out = String(content).replace(re, (match, lead, name) => {

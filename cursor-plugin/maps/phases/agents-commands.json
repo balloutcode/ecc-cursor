@@ -48,5 +48,5 @@
       "skills/tdd-workflow/SKILL.md"
     ]
   },
-  "acceptance": "Phase 5.3 agents and commands: subagent frontmatter allowlist, command YAML, 0 built-in slash-command collisions, ecc-* subagent references, and the 2-level nesting guard."
+  "acceptance": "Phase 5.3 agents and commands: subagent frontmatter allowlist, command YAML, 0 built-in slash-command collisions, ecc-* subagent references, and a defensive nesting policy. Grok Build allows main agent → direct subagent → grandchild subagent, and forbids a depth-2 subagent from launching further ones; built agents/*.md therefore ask the parent agent to launch another ecc-* subagent."
 }

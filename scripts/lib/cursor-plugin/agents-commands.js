@@ -134,13 +134,26 @@ function unknownKeys(doc, allow, rel, failures) {
   return true;
 }
 
-function inspectAgent(file, text, failures) {
+function allowedEccToken(token, agentNames, skillNames, commandNames) {
+  return agentNames.has(token) || skillNames.has(token) || commandNames.has(token) || PLUGIN_TOKENS.has(token);
+}
+
+function scanBrokenRefs(text, rel, agentNames, skillNames, commandNames, failures) {
+  const tokens = String(text || '').match(ECC_RE) || [];
+  for (const token of tokens) {
+    if (allowedEccToken(token, agentNames, skillNames, commandNames)) continue;
+    fail(failures, `${rel}: broken subagent reference '${token}'`);
+    break;
+  }
+}
+
+function inspectAgent(file, text, agentNames, skillNames, commandNames, failures) {
   if (!KEBAB_RE.test(file.stem)) {
     fail(failures, `${file.rel}: filename must be lowercase kebab-case`);
   }
   const loaded = loadFrontmatter(text, file.rel, failures);
   if (loaded === null) return;
-  const { doc } = loaded;
+  const { doc, body } = loaded;
   if (unknownKeys(doc, AGENT_KEYS, file.rel, failures) === false) return;
   if (typeof doc.name !== 'string' || !doc.name.trim()) {
     fail(failures, `${file.rel}: name must be a non-empty string`);
@@ -152,7 +165,9 @@ function inspectAgent(file, text, failures) {
   if (typeof doc.description !== 'string' || !doc.description.trim()) {
     fail(failures, `${file.rel}: description must be a non-empty string`);
   }
-  if (doc.model !== 'inherit') fail(failures, `${file.rel}: model must be 'inherit'`);
+  if (typeof doc.model !== 'string' || doc.model !== 'inherit') {
+    fail(failures, `${file.rel}: model must be 'inherit'`);
+  }
   if (Object.prototype.hasOwnProperty.call(doc, 'readonly') && typeof doc.readonly !== 'boolean') {
     fail(failures, `${file.rel}: readonly must be a boolean`);
   }
@@ -161,6 +176,7 @@ function inspectAgent(file, text, failures) {
   }
   const nested = findNestedSpawns(text);
   if (nested.length) fail(failures, `${file.rel}: nested subagent spawn: ${nested[0]}`);
+  scanBrokenRefs(body, file.rel, agentNames, skillNames, commandNames, failures);
 }
 
 function inspectCommand(file, text, agentNames, skillNames, commandNames, failures) {
@@ -184,15 +200,10 @@ function inspectCommand(file, text, agentNames, skillNames, commandNames, failur
   }
   if (typeof doc.description !== 'string' || !doc.description.trim()) {
     fail(failures, `${file.rel}: description must be a non-empty string`);
+  } else {
+    scanBrokenRefs(doc.description, file.rel, agentNames, skillNames, commandNames, failures);
   }
-  const tokens = String(body || '').match(ECC_RE) || [];
-  for (const token of tokens) {
-    if (agentNames.has(token) || skillNames.has(token) || commandNames.has(token) || PLUGIN_TOKENS.has(token)) {
-      continue;
-    }
-    fail(failures, `${file.rel}: broken subagent reference '${token}'`);
-    break;
-  }
+  scanBrokenRefs(body, file.rel, agentNames, skillNames, commandNames, failures);
 }
 
 function listSkillNames(root, failures) {
@@ -251,7 +262,7 @@ function inspectPlugin(root) {
   const commandNames = new Set(commandFiles.map(f => f.stem));
   for (const file of agentFiles) {
     const text = readMd(file, failures);
-    if (text !== null) inspectAgent(file, text, failures);
+    if (text !== null) inspectAgent(file, text, agentNames, skillNames, commandNames, failures);
   }
   for (const file of commandFiles) {
     const text = readMd(file, failures);
