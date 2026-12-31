@@ -132,71 +132,67 @@
     "proof": "counts.commands is a number, so === 0 and == 0 agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:35:43:2",
-    "proof": "markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:39:23:2",
+    "proof": "bodyOf is used by scanPlan. markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:35:43",
-    "proof": "markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:36:10:3",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:42:10:3",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input, so always returning parts.body returns the same text bodyOf already returns."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:36:10:2",
+    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:42:10:1",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input, so always returning parts.body returns the same text bodyOf already returns."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:36:43",
-    "proof": "The fallback runs only when frontmatter is absent. Callers pass a string or nullish value, and String(markdown || empty) matches markdown || empty for those inputs after segmentMarkdown stringifies lines."
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:35:45",
+    "proof": "hasFrontmatter is omitted or a boolean. undefined != false and undefined !== false are both true, and false != false and false !== false are both false."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:36:50:2",
-    "proof": "The fallback runs for nullish markdown or absent frontmatter. String(null) and String(undefined) contain no ecc spawn, and a present string is unchanged."
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:87:18",
+    "proof": "rewriteLine passes strings from body.split into maskQuotedExamples, so String(line) is line."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:36:50",
-    "proof": "The fallback runs for nullish markdown or absent frontmatter. String(null) and String(undefined) contain no ecc spawn, and a present string is unchanged."
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:102:10",
+    "proof": "restoreQuotedExamples receives the rewritten masked string, so String(line) is line."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:40:13",
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:122:99",
+    "proof": "When hasFrontmatter is false, parts.frontmatter is null, so rewriteNestedAgentSpawns takes the text fallback and never reads parts.body."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:93:14:8",
+    "proof": "Empty single quotes contain no rewrite verb, so requiring a non-empty quoted span still leaves later whitespace-containing quoted examples masked and restored."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:46:13",
     "proof": "RegExp.prototype.test stringifies its argument, and text || empty string is already a string or a value whose string form is what String would produce for the spawn checks used here."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:40:20:2",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:46:20:2",
     "proof": "String(null) === 'null' and String(undefined) === 'undefined'. Neither string matches a spawn pattern, so dropping the empty-string fallback does not change isSpawnInstruction."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:40:20",
-    "proof": "String(null) === 'null' and String(undefined) === 'undefined'. Neither string matches a spawn pattern, so dropping the empty-string fallback does not change isSpawnInstruction."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:41:7:6",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:47:7:6",
     "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with the later regex checks."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:60:20",
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:66:20",
     "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string heading."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:68:17",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:74:17",
     "proof": "segmentMarkdown stores block.lines as strings, so line.trim and String(line).trim are the same."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:82:12",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:108:12",
     "proof": "rewriteLine receives strings from body.split, so String(line) is line."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:86:15",
-    "proof": "rewriteLine receives strings from body.split, so String(line) is line."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:95:16:3",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:123:16:3",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input text, so always taking parts.body rewrites the same lines."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:95:16:1",
+    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:123:16:1",
     "proof": "When frontmatter is absent, splitFrontmatter body equals the input text, so always taking parts.body rewrites the same lines."
   },
   {
@@ -332,51 +328,47 @@
     "proof": "A non-string model is never strictly equal to the string inherit, so dropping the typeof operand still rejects YAML arrays and other non-strings."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:47:15",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:53:15",
     "proof": "scanPlan passes block.lines strings into isQuotedOutputExample, so String(line || empty) and line || empty are the same."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:47:22:2",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:53:22:2",
     "proof": "scanPlan passes block.lines strings, including empty strings, so line || empty string is line."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:47:22",
-    "proof": "scanPlan passes block.lines strings, including empty strings, so line || empty string is line."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:48:7:4",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:54:7:4",
     "proof": "scanPlan already skips lines that are not spawn instructions, so the quoted-example helper returning false for those lines does not change find or rewrite."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:48:33",
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:54:33",
     "proof": "return and return false are both falsy, and scanPlan only tests isQuotedOutputExample in a boolean skip condition."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:48:40",
+    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:54:40",
     "proof": "The early return runs only for non-spawn lines, and scanPlan already skips those lines with the later isSpawnInstruction check."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:50:14:3",
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:56:14:3",
     "proof": "A spawn instruction inside quotes is never the empty quoted string, and empty quotes outside a spawn do not create or hide an ecc spawn token."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:51:14:8",
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:57:14:8",
     "proof": "A spawn instruction inside single quotes is never the empty quoted string, and empty single quotes outside a spawn do not create or hide an ecc spawn token."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:64:35",
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:70:35",
     "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string fence."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:65:23",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:71:23",
     "proof": "An extra loop index reads an undefined line. String(undefined || empty) is empty, which is not a spawn instruction, so find and rewrite stay the same."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:80:7:4",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:106:7:4",
     "proof": "rewriteNestedAgentSpawns calls rewriteLine only for lines already recorded as spawn instructions, so the non-spawn guard never returns early on those calls."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:80:34",
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:106:34",
     "proof": "rewriteNestedAgentSpawns calls rewriteLine only for spawn-instruction lines, so the non-spawn return line path is unused."
   },
   {

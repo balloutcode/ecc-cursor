@@ -230,7 +230,7 @@ function collectAgents(warnings, ruleRefs, agentRefs, nameMap, agentOverrides, c
     const aliased = rewriteDocsLookupAlias(renamed.content);
     renamedRefs += renamed.replacements + aliased.replacements;
     structuredRefs += renamed.structuredReplacements || 0;
-    return rewriteNestedAgentSpawns(T.stripClaudeModelPins(aliased.content));
+    return rewriteNestedAgentSpawns(T.stripClaudeModelPins(aliased.content), { hasFrontmatter: false });
   };
   const { results, warnings: emitWarnings, stats } = E.emitAllCursorAgents(irs, { nameMap, transformBody });
   warnings.push(...emitWarnings);

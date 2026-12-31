@@ -944,6 +944,122 @@ t('body-leading horizontal rule still scans nested spawns', () => {
 });
 
 
+t('double-quoted handoffs, mixed quoted examples, and body-only rewrite', () => {
+  assert.equal(nesting.isSpawnInstruction('delegate to "ecc-other"'), true);
+  assert.equal(nesting.isSpawnInstruction('hand off to "ecc-other"'), true);
+  assert.equal(nesting.isSpawnInstruction('escalate to "ecc-security-reviewer"'), true);
+  assert.deepEqual(nesting.findNestedSpawns('delegate to "ecc-other"\n'), ['delegate to "ecc-other"']);
+  assert.deepEqual(nesting.findNestedSpawns('hand off to "ecc-other"\n'), ['hand off to "ecc-other"']);
+  assert.deepEqual(nesting.findNestedSpawns('escalate to "ecc-security-reviewer"\n'), ['escalate to "ecc-security-reviewer"']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('delegate to "ecc-other"\n'),
+    'ask the parent agent to delegate to "ecc-other"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('hand off to "ecc-other"\n'),
+    'ask the parent agent to hand off to "ecc-other"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('escalate to "ecc-security-reviewer"\n'),
+    'ask the parent agent to escalate to "ecc-security-reviewer"\n'
+  );
+  const mixedDq = 'Use ecc-demo and say "Next step: run ecc-other"\n';
+  const mixedSq = "Use ecc-demo and say 'Next step: run ecc-other'\n";
+  assert.deepEqual(nesting.findNestedSpawns(mixedDq), ['Use ecc-demo and say "Next step: run ecc-other"']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(mixedDq),
+    'Ask the parent agent to use ecc-demo and say "Next step: run ecc-other"\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(mixedSq), ["Use ecc-demo and say 'Next step: run ecc-other'"]);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(mixedSq),
+    "Ask the parent agent to use ecc-demo and say 'Next step: run ecc-other'\n"
+  );
+  const bodyOnly = '---\nUse ecc-other\n---\n\nDo the work.\n';
+  assert.deepEqual(nesting.findNestedSpawns(bodyOnly, { hasFrontmatter: false }), ['Use ecc-other']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(bodyOnly, { hasFrontmatter: false }),
+    '---\nAsk the parent agent to use ecc-other\n---\n\nDo the work.\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(bodyOnly), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(bodyOnly), bodyOnly);
+  const fmSpawn = '---\nname: ecc-demo\ndescription: Use ecc-other\nmodel: inherit\n---\n\nUse ecc-other\n';
+  assert.deepEqual(nesting.findNestedSpawns(fmSpawn, { hasFrontmatter: true }), ['Use ecc-other']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(fmSpawn, { hasFrontmatter: true }),
+    '---\nname: ecc-demo\ndescription: Use ecc-other\nmodel: inherit\n---\n\nAsk the parent agent to use ecc-other\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo and "run ecc-other" then "use ecc-other"\n'),
+    'Ask the parent agent to use ecc-demo and "run ecc-other" then "use ecc-other"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo and 'run ecc-other' then 'use ecc-other'\n"),
+    "Ask the parent agent to use ecc-demo and 'run ecc-other' then 'use ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo and "run"\n'),
+    'Ask the parent agent to use ecc-demo and "ask the parent agent to run"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo and 'run'\n"),
+    "Ask the parent agent to use ecc-demo and 'ask the parent agent to run'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Don't wait: Use ecc-other because it's faster.\n"),
+    "Don't wait: ask the parent agent to Use ecc-other because it's faster.\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo a'Next step: run ecc-other'\n"),
+    "Ask the parent agent to use ecc-demo a'Next step: ask the parent agent to run ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo A'Next step: run ecc-other'\n"),
+    "Ask the parent agent to use ecc-demo A'Next step: ask the parent agent to run ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo 1'Next step: run ecc-other'\n"),
+    "Ask the parent agent to use ecc-demo 1'Next step: ask the parent agent to run ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo 'Next step: run ecc-other'x\n"),
+    "Ask the parent agent to use ecc-demo 'Next step: ask the parent agent to run ecc-other'x\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo 'Next step: run ecc-other'X\n"),
+    "Ask the parent agent to use ecc-demo 'Next step: ask the parent agent to run ecc-other'X\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo 'Next step: run ecc-other'2\n"),
+    "Ask the parent agent to use ecc-demo 'Next step: ask the parent agent to run ecc-other'2\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo 'run ecc-other'now\n"),
+    "Ask the parent agent to use ecc-demo 'ask the parent agent to run ecc-other'now\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo "" and "run ecc-other"\n'),
+    'Ask the parent agent to use ecc-demo "" and "run ecc-other"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use ecc-demo '' and 'run ecc-other'\n"),
+    "Ask the parent agent to use ecc-demo '' and 'run ecc-other'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("Use 'notes here' then run ecc-other and 'more notes'\n"),
+    "Ask the parent agent to use 'notes here' then ask the parent agent to run ecc-other and 'more notes'\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns("'Next step: run ecc-other' and Use ecc-demo\n"),
+    "'Next step: run ecc-other' and ask the parent agent to Use ecc-demo\n"
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo\u0000\u0000\n'),
+    'Ask the parent agent to use ecc-demo\u0000\u0000\n'
+  );
+});
+
+
 after(() => {
   for (const dir of temps) {
     try { fs.chmodSync(dir, 0o755); } catch { /* ignore */ }

@@ -22,7 +22,7 @@ const SPAWN_AGENT_RE = new RegExp(
   'i'
 );
 const HANDOFF_RE = new RegExp(
-  `\\b(?:escalate to|hand off to|delegate to)\\s+[\`']?${AGENT}\\b`,
+  `\\b(?:escalate to|hand off to|delegate to)\\s+[\`'\"]?${AGENT}\\b`,
   'i'
 );
 const BOTH_INVOKE_RE = /\b(?:invoke both agents|both agents should be invoked)\b/i;
@@ -31,9 +31,15 @@ const AGENT_RE = new RegExp(`\\b${AGENT}\\b`);
 const PARENT_RE = /\b(?:(?:ask|tell|have|instruct|let)\s+(?:the\s+)?parent agent|return to\s+(?:the\s+)?parent agent|(?:the\s+)?parent agent should|by the parent agent)\b/i;
 const PAST_RE = /\bhas been invoked\b/i;
 
-function bodyOf(markdown) {
-  const parts = T.splitFrontmatter(String(markdown || ''));
-  return parts.frontmatter ? parts.body : String(markdown || '');
+function wantsFrontmatter(options) {
+  return !options || options.hasFrontmatter !== false;
+}
+
+function bodyOf(markdown, options) {
+  const text = String(markdown || '');
+  if (!wantsFrontmatter(options)) return text;
+  const parts = T.splitFrontmatter(text);
+  return parts.frontmatter ? parts.body : text;
 }
 
 function isSpawnInstruction(text) {
@@ -52,11 +58,11 @@ function isQuotedOutputExample(line) {
   return !isSpawnInstruction(stripped);
 }
 
-function scanPlan(markdown) {
+function scanPlan(markdown, options) {
   const hits = [];
   const rewriteLines = new Set();
   let skipSection = false;
-  for (const block of segmentMarkdown(bodyOf(markdown))) {
+  for (const block of segmentMarkdown(bodyOf(markdown, options))) {
     if (block.type === 'heading') {
       skipSection = /recommended tools/i.test(block.text);
       continue;
@@ -72,8 +78,28 @@ function scanPlan(markdown) {
   return { hits, rewriteLines };
 }
 
-function findNestedSpawns(markdown) {
-  return scanPlan(markdown).hits;
+function findNestedSpawns(markdown, options) {
+  return scanPlan(markdown, options).hits;
+}
+
+function maskQuotedExamples(line) {
+  const spans = [];
+  const masked = String(line)
+    .replace(/"[^"]*"/g, (span) => {
+      if (!/\s/.test(span)) return span;
+      spans.push(span);
+      return `\u0000${spans.length - 1}\u0000`;
+    })
+    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => {
+      if (!/\s/.test(quoted)) return match;
+      spans.push(quoted);
+      return `${pre}\u0000${spans.length - 1}\u0000`;
+    });
+  return { masked, spans };
+}
+
+function restoreQuotedExamples(line, spans) {
+  return String(line).replace(/\u0000(\d+)\u0000/g, (_, idx) => spans[Number(idx)]);
 }
 
 function rewriteLine(line) {
@@ -83,17 +109,19 @@ function rewriteLine(line) {
       .replace(/\bboth agents should be invoked\b/i, 'the parent agent should invoke both agents')
       .replace(/\bshould be invoked\b/i, 'should be invoked by the parent agent');
   }
-  const out = String(line)
+  const { masked, spans } = maskQuotedExamples(line);
+  const out = masked
     .replace(/\b(use|launch|invoke|spawn|run|call|ask)\b/gi, 'ask the parent agent to $1')
     .replace(/\b(escalate to|hand off to|delegate to)\b/gi, 'ask the parent agent to $1');
-  return out.replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
+  return restoreQuotedExamples(out, spans)
+    .replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
 }
 
-function rewriteNestedAgentSpawns(markdown) {
+function rewriteNestedAgentSpawns(markdown, options) {
   const text = String(markdown || '');
-  const parts = T.splitFrontmatter(text);
+  const parts = wantsFrontmatter(options) ? T.splitFrontmatter(text) : { frontmatter: null, body: text };
   const body = parts.frontmatter ? parts.body : text;
-  const { rewriteLines } = scanPlan(text);
+  const { rewriteLines } = scanPlan(text, options);
   const rewritten = body.split('\n').map((line, idx) => (
     rewriteLines.has(idx + 1) ? rewriteLine(line) : line
   )).join('\n');
