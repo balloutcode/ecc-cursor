@@ -418,11 +418,11 @@ function runTests() {
     assert.ok(!bundled.some(rel => rel.includes('__pycache__') || rel.endsWith('.pyc')));
   });
 
-  t('consumer-plugin-install passes for ~/.cursor/plugins/local/ecc-cursor', () => {
+  t('consumer-plugin-install passes for ~/.cursor/plugins/local/everything-grok-build', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-plugin-home-'));
-    const pluginJson = path.join(home, '.cursor', 'plugins', 'local', 'ecc-cursor', '.cursor-plugin', 'plugin.json');
+    const pluginJson = path.join(home, '.cursor', 'plugins', 'local', 'everything-grok-build', '.cursor-plugin', 'plugin.json');
     fs.mkdirSync(path.dirname(pluginJson), { recursive: true });
-    fs.writeFileSync(pluginJson, '{"name":"ecc-cursor"}\n');
+    fs.writeFileSync(pluginJson, '{"name":"everything-grok-build"}\n');
     const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-plugin-proj-'));
     const bundled = path.join(OUT_ROOT, 'scripts', 'harness-audit.js');
     const script = [
@@ -434,7 +434,7 @@ function runTests() {
       `const report = audit.buildReport('repo', { rootDir: ${JSON.stringify(projectDir)}, targetMode: 'consumer' });`,
       'const check = report.checks.find(item => item.id === "consumer-plugin-install");',
       'if (!check || !check.pass) { console.error(JSON.stringify(check)); process.exit(2); }',
-      'if (!String(check.path).includes(".cursor/plugins/local/ecc-cursor")) { console.error(check.path); process.exit(3); }',
+      'if (!String(check.path).includes(".cursor/plugins/local/everything-grok-build")) { console.error(check.path); process.exit(3); }',
       'const mcp = report.checks.find(item => item.id === "consumer-project-config");',
       'if (!mcp || mcp.path !== ".cursor/") { console.error(mcp && mcp.path); process.exit(4); }',
       'if (!mcp.description || !/MCP or hook configuration/i.test(mcp.description)) { console.error(mcp.description); process.exit(5); }',

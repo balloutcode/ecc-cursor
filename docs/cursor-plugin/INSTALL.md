@@ -6,7 +6,7 @@ https://github.com/balloutcode/ecc-cursor.
 
 Runtime hook and CLv2 state stay under `~/.cursor/ecc/`.
 
-## Local development (clone)
+## Local install (works today)
 
 These steps are for a developer machine. Do not run the local installer
 from the cloud agent environment.
@@ -14,27 +14,36 @@ from the cloud agent environment.
 1. Clone https://github.com/balloutcode/ecc-cursor.
 2. From the clone, run `node scripts/cursor-plugin/build.js`.
 3. Run `node scripts/cursor-plugin/validate.js`.
-4. Copy `build/cursor-plugin/everything-grok-build/` into
-   `~/.cursor/plugins/local/` so Grok Build can load the plugin.
+4. Copy `build/cursor-plugin/everything-grok-build/` to
+   `~/.cursor/plugins/local/everything-grok-build/`.
 5. Restart Grok Build, or run Developer: Reload Window.
 6. Open Customize and confirm Everything Grok Build is listed.
 
-The fork also ships `scripts/cursor-plugin/install-local.js` for that copy
-step on a local machine. Cloud agents must not execute it.
+On a local machine you can also run `node scripts/cursor-plugin/install-local.js`
+to perform that copy. Cloud agents must not execute it.
 
-## From GitHub
+## Marketplace / GitHub Repository import
 
-Customize → Plugins → From GitHub Repository →
-`https://github.com/balloutcode/ecc-cursor`.
+Publish the built `build/cursor-plugin/everything-grok-build/` bundle to a
+distribution branch or repository that contains
+`.cursor-plugin/marketplace.json` (or a root `.cursor-plugin/plugin.json`),
+then import that published source in Grok Build.
+
+This source repository does not ship a root `.cursor-plugin/marketplace.json`,
+and `build/` is gitignored, so importing
+https://github.com/balloutcode/ecc-cursor directly is not the install path
+today.
 
 ## Variables
 
-Open Dashboard → Plugins & MCPs → Configure variables and set
-`ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`, `ECC_CLV2_MIN_TURNS`, and
-`ECC_CLV2_MIN_MINUTES` when you need a non-default hook profile or CLv2
-cadence.
+`.cursor-plugin/plugin.json` declares `variables` per the official plugin
+manifest schema. Team Marketplace admins set those values in
+Dashboard → Plugins & MCPs → Configure variables.
 
-## Marketplace submission checklist
+Local hook and CLv2 runtime reads `ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`,
+`ECC_CLV2_MIN_TURNS`, and `ECC_CLV2_MIN_MINUTES` from environment variables.
+
+## Submission checklist
 
 Use this list when submitting the 1.0.0 plugin for review:
 

@@ -79,7 +79,7 @@ function toPosix(p) {
 
 /** Three-tier shell plugin-root resolver used in bundled markdown. */
 const PLUGIN_ROOT_SHELL_RESOLVER =
-  '${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/ecc-cursor}}';
+  '${ECC_PLUGIN_ROOT:-${CURSOR_PLUGIN_ROOT:-$HOME/.cursor/plugins/local/everything-grok-build}}';
 
 /**
  * Shell plugin-root forms that may appear in the bundle: the three-tier
@@ -87,7 +87,7 @@ const PLUGIN_ROOT_SHELL_RESOLVER =
  * link and script-closure scanners still see pre-upgrade text.
  */
 const PLUGIN_ROOT_SHELL_PATTERN =
-  String.raw`(?:\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/ecc-cursor\}\}|\$ECC_PLUGIN_ROOT|\$\{ECC_PLUGIN_ROOT\})`;
+  String.raw`(?:\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/everything-grok-build\}\}|\$ECC_PLUGIN_ROOT|\$\{ECC_PLUGIN_ROOT\})`;
 
 module.exports = {
   identity,

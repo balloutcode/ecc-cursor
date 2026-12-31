@@ -21,11 +21,11 @@ Counts below match `cursor-plugin/maps/verify-baseline.json` and the built
 
 - The agent is Grok Build, not Claude Code. Plugin rules are `.mdc` files.
 - Runtime state lives in `~/.cursor/ecc/` (`ECC_AGENT_DATA_HOME`), not `~/.claude`.
-- Learned skills mirrored into `~/.cursor/skills/learned/` use the `ecc-learned-`
-  prefix only. Foreign skills are never overwritten or deleted.
+- CLv2 persists instincts and summaries under `~/.cursor/ecc/memory/`.
+- `/ecc-learn` writes `~/.cursor/skills/<pattern-name>/SKILL.md`.
 - Plugin hooks run through `hooks/run.js` and `hooks/hooks.json`.
-- CLv2 extraction is gated on `stop` and deduplicated by `generation_id`.
-  The same `generation_id` key is recorded on `sessionStart` and `preCompact`.
+- `generation_id` deduplication runs on `stop`. `sessionStart` and
+  `preCompact` record `generation_id` metadata.
 - The plugin does not auto-edit project `AGENTS.md`. Project setup stays a
   manual skill invocation.
 - MCP servers are not shipped in the plugin. See [MCP.md](MCP.md).
@@ -34,21 +34,25 @@ Counts below match `cursor-plugin/maps/verify-baseline.json` and the built
 
 - Delivery is one Grok Build plugin, not a copy of hundreds of files into
   the project `.cursor/` tree.
-- Install from GitHub uses Customize → Plugins → From GitHub Repository and
-  `https://github.com/balloutcode/ecc-cursor`.
-- Local development copies `build/cursor-plugin/everything-grok-build/`.
-  See [INSTALL.md](INSTALL.md). Do not run the local installer from this
-  cloud environment.
-- Double-load with a leftover project adapter is handled by hook-id
-  deduplication in `hooks/run.js`.
+- Local install copies `build/cursor-plugin/everything-grok-build/` to
+  `~/.cursor/plugins/local/everything-grok-build/`. See [INSTALL.md](INSTALL.md).
+  Do not run the local installer from this cloud environment.
+- Marketplace / GitHub Repository import needs a published bundle plus
+  `.cursor-plugin/marketplace.json` (or a root `.cursor-plugin/plugin.json`).
+- If a leftover project adapter is detected, `detectDoubleLoad` in
+  `hooks/adapter-full.js` appends an advisory warning to `sessionStart`
+  `additional_context`.
 
 ## Grok Build spec notes (2026-12-30)
 
 - Terminal UI reads `.mdc` files directly in `.cursor/rules/` and skips
   rule subfolders.
-- Plugin variables are configured in Dashboard → Plugins & MCPs →
-  Configure variables.
-- `generation_id` dedup applies on `stop`, `sessionStart`, and `preCompact`.
+- `.cursor-plugin/plugin.json` declares `variables` for Team Marketplace
+  Dashboard → Plugins & MCPs → Configure variables. Local runtime reads
+  `ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`, `ECC_CLV2_MIN_TURNS`, and
+  `ECC_CLV2_MIN_MINUTES` from the environment.
+- `generation_id` deduplication runs on `stop`. `sessionStart` and
+  `preCompact` record `generation_id` metadata.
 - Zero auto-edits to `AGENTS.md`.
 
 ## Runtime names kept stable
@@ -70,4 +74,4 @@ Hook events shipped by this plugin: `sessionStart`, `sessionEnd`,
 
 Bundle files named above: `hooks/run.js`, `hooks/hooks.json`,
 `hooks/clv2-store.js`, `hooks/clv2-gate.js`, `hooks/clv2-cli.js`,
-`.cursor-plugin/plugin.json`.
+`hooks/adapter-full.js`, `.cursor-plugin/plugin.json`.

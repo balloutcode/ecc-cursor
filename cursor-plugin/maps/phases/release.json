@@ -14,7 +14,10 @@
     "paths": [
       ".cursor-plugin/plugin.json",
       "README.md",
-      "CHANGELOG.md"
+      "CHANGELOG.md",
+      "skills/**",
+      "commands/**",
+      "scripts/**"
     ]
   },
   "acceptance": "Phase 9 release: Everything Grok Build 1.0.0 ships as everything-grok-build; hooks, memory-clv2, packaging, and docs-reliability-review all pass as the single 1.0.0 release gate."

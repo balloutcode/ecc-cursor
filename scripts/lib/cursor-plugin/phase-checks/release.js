@@ -2,8 +2,8 @@
 
 /**
  * Phase 9 docs-reliability-review gate.
- * Checks built README.md and docs/cursor-plugin/DIFFERENCES.md claims against
- * the built bundle and the repository, then confirms plugin identity.
+ * Checks release docs against code/manifest facts, the built bundle, and
+ * the repository. Env names are collected from code only, never from docs.
  */
 
 const fs = require('fs');
@@ -22,7 +22,21 @@ const REPO_URL_RE = /https?:\/\/github\.com\/balloutcode\/ecc-cursor(?:\/[^\s)`'
 const CLI_RE = /scripts\/cursor-plugin\/[A-Za-z0-9._-]+\.js/g;
 const ENV_RE = /\bECC_[A-Z0-9_]+\b/g;
 const BACKTICK_RE = /`([^`]+)`/g;
-const PATHISH_RE = /^(?:\.\/)?(?:hooks|rules|agents|skills|commands|scripts|assets|\.cursor-plugin|docs)\/[A-Za-z0-9._@+/-]+$|^(?:README\.md|LICENSE|CHANGELOG\.md|package\.json)$/;
+const BUNDLE_PATH_RE = /^(?:\.\/)?(?:hooks|rules|agents|skills|commands|assets|\.cursor-plugin)\/[A-Za-z0-9._@+/-]+$|^(?:README\.md|LICENSE|CHANGELOG\.md|package\.json)$/;
+const REPO_PATH_RE = /^(?:\.\/)?(?:scripts|docs)\/[A-Za-z0-9._@+/-]+$/;
+const CLAUDE_HOOK_EVENTS = new Set([
+  'PreToolUse',
+  'PostToolUse',
+  'UserPromptSubmit',
+  'SessionStart',
+  'SessionEnd',
+  'PreCompact',
+  'Stop',
+  'Notification',
+]);
+const CAMEL_EVENT_RE = /\b((?:session|pre|post|before|after|subagent|workspace)[A-Z][A-Za-z0-9]*)\b/g;
+const STALE_PHASE_RE = /not active until phase [67]/;
+const CODE_EXT_RE = /\.(js|mjs|json)$/i;
 
 function readText(file) {
   return fs.readFileSync(file, 'utf8');
@@ -52,25 +66,29 @@ function walkFiles(root, acc = []) {
 
 function collectKnownEnv(repoRoot, pluginRoot) {
   const known = new Set();
-  const roots = [
-    pluginRoot,
-    path.join(repoRoot, 'cursor-plugin'),
-    path.join(repoRoot, 'scripts', 'lib', 'cursor-plugin'),
-    path.join(repoRoot, 'scripts', 'cursor-plugin'),
-  ];
-  for (const root of roots) {
+  const files = [];
+  const manifest = path.join(pluginRoot, '.cursor-plugin', 'plugin.json');
+  if (fs.existsSync(manifest)) files.push(manifest);
+  for (const root of [
+    path.join(repoRoot, 'cursor-plugin', 'hooks-src'),
+    path.join(repoRoot, 'scripts'),
+    path.join(pluginRoot, 'hooks'),
+    path.join(pluginRoot, 'scripts'),
+  ]) {
     for (const file of walkFiles(root)) {
-      if (!/\.(js|json|md|mdc|py|sh)$/i.test(file)) continue;
-      let text;
-      try {
-        text = readText(file);
-      } catch {
-        continue;
-      }
-      ENV_RE.lastIndex = 0;
-      let match;
-      while ((match = ENV_RE.exec(text)) !== null) known.add(match[0]);
+      if (CODE_EXT_RE.test(file)) files.push(file);
     }
+  }
+  for (const file of files) {
+    let text;
+    try {
+      text = readText(file);
+    } catch {
+      continue;
+    }
+    ENV_RE.lastIndex = 0;
+    let match;
+    while ((match = ENV_RE.exec(text)) !== null) known.add(match[0]);
   }
   return known;
 }
@@ -85,13 +103,34 @@ function collectEnvVars(text) {
   return unique(String(text || '').match(ENV_RE) || []);
 }
 
+function shippedHookEvents(pluginRoot) {
+  const hooksPath = path.join(pluginRoot, 'hooks', 'hooks.json');
+  if (!fs.existsSync(hooksPath)) return new Set();
+  const doc = JSON.parse(readText(hooksPath));
+  return new Set(Object.keys(doc.hooks || {}));
+}
+
 function collectHookEvents(text) {
-  const found = [];
-  for (const event of GROK_HOOK_EVENTS) {
-    const re = new RegExp(`\\b${event}\\b`);
-    if (re.test(text)) found.push(event);
+  const found = new Set();
+  const source = String(text || '');
+  for (const event of CLAUDE_HOOK_EVENTS) {
+    if (new RegExp(`\\b${event}\\b`).test(source)) found.add(event);
   }
-  return found;
+  for (const event of GROK_HOOK_EVENTS) {
+    if (new RegExp(`\\b${event}\\b`).test(source)) found.add(event);
+  }
+  CAMEL_EVENT_RE.lastIndex = 0;
+  let match;
+  while ((match = CAMEL_EVENT_RE.exec(source)) !== null) found.add(match[1]);
+  BACKTICK_RE.lastIndex = 0;
+  while ((match = BACKTICK_RE.exec(source)) !== null) {
+    const token = match[1].trim();
+    if (CLAUDE_HOOK_EVENTS.has(token) || GROK_HOOK_EVENTS.has(token) || CAMEL_EVENT_RE.test(token)) {
+      found.add(token);
+    }
+    CAMEL_EVENT_RE.lastIndex = 0;
+  }
+  return [...found];
 }
 
 function collectFilePaths(text) {
@@ -100,17 +139,13 @@ function collectFilePaths(text) {
   let match;
   while ((match = BACKTICK_RE.exec(String(text || ''))) !== null) {
     const token = match[1].trim().replace(/\/+$/, '');
-    if (PATHISH_RE.test(token) || PATHISH_RE.test(`${token}/x`)) found.push(token.replace(/\/+$/, ''));
+    if (BUNDLE_PATH_RE.test(token) || REPO_PATH_RE.test(token)) found.push(token.replace(/^\.\//, ''));
   }
   return unique(found);
 }
 
-function pathExists(repoRoot, pluginRoot, rel) {
-  const cleaned = String(rel || '').replace(/^\.\//, '');
-  if (!cleaned) return false;
-  const bundlePath = path.join(pluginRoot, cleaned);
-  const repoPath = path.join(repoRoot, cleaned);
-  return fs.existsSync(bundlePath) || fs.existsSync(repoPath);
+function isBundlePath(rel) {
+  return BUNDLE_PATH_RE.test(rel);
 }
 
 function staleSlugHits(text) {
@@ -122,8 +157,41 @@ function staleSlugHits(text) {
   return hits;
 }
 
-function markdownFiles(dir) {
-  return walkFiles(dir).filter(file => file.endsWith('.md')).sort();
+function inspectInstallLocal(repoRoot) {
+  const file = path.join(repoRoot, 'scripts', 'cursor-plugin', 'install-local.js');
+  if (!fs.existsSync(file)) return ['install-local.js missing'];
+  const src = readText(file);
+  const errors = [];
+  if (!src.includes("path.join(os.homedir(), '.cursor', 'plugins', 'local', 'everything-grok-build')")) {
+    errors.push('install-local.js DEST is not everything-grok-build');
+  }
+  if (/DEST = path\.join\(os\.homedir\(\), '\.cursor', 'plugins', 'local', 'ecc-cursor'\)/.test(src)) {
+    errors.push('install-local.js DEST still targets ecc-cursor');
+  }
+  return errors;
+}
+
+function inspectBundleHygiene(pluginRoot) {
+  const errors = [];
+  for (const file of walkFiles(pluginRoot)) {
+    let text;
+    try {
+      const buf = fs.readFileSync(file);
+      if (buf.includes(0)) continue;
+      text = buf.toString('utf8');
+    } catch {
+      continue;
+    }
+    if (STALE_PHASE_RE.test(text)) {
+      errors.push(`stale phase claim in ${path.relative(pluginRoot, file)}`);
+    }
+  }
+  return errors;
+}
+
+function loadDoc(file, overrideText) {
+  if (overrideText != null) return String(overrideText);
+  return readText(file);
 }
 
 function inspectDocs(options = {}) {
@@ -133,16 +201,46 @@ function inspectDocs(options = {}) {
   if (!repoRoot) return { ok: false, errors: ['repoRoot is required'] };
   if (!fs.existsSync(pluginRoot)) return { ok: false, errors: [`missing bundle ${pluginRoot}`] };
 
-  const readmePath = path.join(pluginRoot, 'README.md');
+  const docs = [
+    {
+      label: 'README.md',
+      file: options.readmePath || path.join(pluginRoot, 'README.md'),
+      text: options.readmeText,
+      linkRoot: pluginRoot,
+    },
+    {
+      label: 'CHANGELOG.md',
+      file: path.join(pluginRoot, 'CHANGELOG.md'),
+      text: options.changelogText,
+      linkRoot: pluginRoot,
+    },
+    {
+      label: 'docs/cursor-plugin/DIFFERENCES.md',
+      file: options.differencesPath || path.join(repoRoot, 'docs', 'cursor-plugin', 'DIFFERENCES.md'),
+      text: options.differencesText,
+      linkRoot: repoRoot,
+    },
+    {
+      label: 'docs/cursor-plugin/INSTALL.md',
+      file: path.join(repoRoot, 'docs', 'cursor-plugin', 'INSTALL.md'),
+      text: options.installText,
+      linkRoot: repoRoot,
+    },
+    {
+      label: 'docs/cursor-plugin/RELEASE-NOTES.md',
+      file: path.join(repoRoot, 'docs', 'cursor-plugin', 'RELEASE-NOTES.md'),
+      text: options.releaseNotesText,
+      linkRoot: repoRoot,
+    },
+  ];
+
   const manifestPath = path.join(pluginRoot, '.cursor-plugin', 'plugin.json');
-  const differencesPath = path.join(repoRoot, 'docs', 'cursor-plugin', 'DIFFERENCES.md');
-  if (!fs.existsSync(readmePath)) errors.push('built README.md missing');
   if (!fs.existsSync(manifestPath)) errors.push('built plugin.json missing');
-  if (!fs.existsSync(differencesPath)) errors.push('docs/cursor-plugin/DIFFERENCES.md missing');
+  for (const doc of docs) {
+    if (doc.text == null && !fs.existsSync(doc.file)) errors.push(`${doc.label} missing`);
+  }
   if (errors.length) return { ok: false, errors };
 
-  const readme = options.readmeText != null ? String(options.readmeText) : readText(readmePath);
-  const differences = options.differencesText != null ? String(options.differencesText) : readText(differencesPath);
   let manifest;
   try {
     manifest = options.manifest || JSON.parse(readText(manifestPath));
@@ -156,71 +254,63 @@ function inspectDocs(options = {}) {
   if (manifest.displayName !== PLUGIN_DISPLAY_NAME) errors.push(`plugin.json displayName is ${manifest.displayName}`);
   if (manifest.version !== PLUGIN_VERSION) errors.push(`plugin.json version is ${manifest.version}`);
 
-  for (const hit of staleSlugHits(readme)) {
-    errors.push(`stale plugin slug in README.md: ${hit}`);
-  }
-  const manifestText = JSON.stringify(manifest);
-  for (const hit of staleSlugHits(manifestText)) {
+  for (const hit of staleSlugHits(JSON.stringify(manifest))) {
     errors.push(`stale plugin slug in plugin.json: ${hit}`);
   }
 
-  const docsText = `${readme}\n${differences}`;
   const knownEnv = collectKnownEnv(repoRoot, pluginRoot);
-  for (const name of collectEnvVars(docsText)) {
-    if (!knownEnv.has(name)) errors.push(`unknown env var ${name}`);
-  }
-  for (const rel of collectCliCommands(docsText)) {
-    if (!fs.existsSync(path.join(repoRoot, rel))) errors.push(`missing CLI ${rel}`);
-  }
-  for (const event of collectHookEvents(docsText)) {
-    if (!GROK_HOOK_EVENTS.has(event)) errors.push(`unknown hook event ${event}`);
-    const hooksPath = path.join(pluginRoot, 'hooks', 'hooks.json');
-    if (fs.existsSync(hooksPath)) {
-      let hooksDoc;
-      try {
-        hooksDoc = JSON.parse(readText(hooksPath));
-      } catch (err) {
-        errors.push(`hooks.json is not valid JSON: ${err.message}`);
-        break;
-      }
-      if (!hooksDoc.hooks || !hooksDoc.hooks[event]) {
-        errors.push(`hook event ${event} is not in built hooks.json`);
-      }
-    }
-  }
-  for (const rel of collectFilePaths(docsText)) {
-    if (rel.startsWith('scripts/cursor-plugin/')) continue;
-    if (!pathExists(repoRoot, pluginRoot, rel)) errors.push(`missing path ${rel}`);
+  let shipped;
+  try {
+    shipped = shippedHookEvents(pluginRoot);
+  } catch (err) {
+    return { ok: false, errors: [`hooks.json is not valid JSON: ${err.message}`] };
   }
 
-  const readmeForLinks = options.readmeText != null
-    ? path.join(pluginRoot, 'README.md')
-    : readmePath;
-  if (options.readmeText != null) {
-    const tmpReadme = options.readmePath || readmePath;
-    for (const hit of unresolvedRelativeLinks(readme, tmpReadme, pluginRoot)) {
-      errors.push(`README.md broken relative link: ${hit.target} (line ${hit.line})`);
+  for (const doc of docs) {
+    const text = loadDoc(doc.file, doc.text);
+    for (const hit of staleSlugHits(text)) {
+      errors.push(`stale plugin slug in ${doc.label}: ${hit}`);
     }
-  } else {
-    for (const hit of unresolvedRelativeLinks(readme, readmeForLinks, pluginRoot)) {
-      errors.push(`README.md broken relative link: ${hit.target} (line ${hit.line})`);
+    for (const name of collectEnvVars(text)) {
+      if (!knownEnv.has(name)) errors.push(`unknown env var ${name} in ${doc.label}`);
+    }
+    for (const rel of collectCliCommands(text)) {
+      if (!fs.existsSync(path.join(repoRoot, rel))) errors.push(`missing CLI ${rel} in ${doc.label}`);
+    }
+    for (const event of collectHookEvents(text)) {
+      if (CLAUDE_HOOK_EVENTS.has(event) || !GROK_HOOK_EVENTS.has(event)) {
+        errors.push(`unknown hook event ${event} in ${doc.label}`);
+        continue;
+      }
+      if (!shipped.has(event)) errors.push(`hook event ${event} is not in built hooks.json`);
+    }
+    for (const rel of collectFilePaths(text)) {
+      if (rel.startsWith('scripts/cursor-plugin/') || rel.startsWith('docs/')) {
+        if (!fs.existsSync(path.join(repoRoot, rel))) errors.push(`missing path ${rel} in ${doc.label}`);
+        continue;
+      }
+      if (rel === '.cursor-plugin/marketplace.json') continue;
+      if (isBundlePath(rel) && !fs.existsSync(path.join(pluginRoot, rel))) {
+        errors.push(`missing bundle path ${rel} in ${doc.label}`);
+      }
+    }
+    for (const hit of unresolvedRelativeLinks(text, doc.file, doc.linkRoot)) {
+      errors.push(`${doc.label} broken relative link: ${hit.target} (line ${hit.line})`);
     }
   }
 
   const docsRoot = path.join(repoRoot, 'docs', 'cursor-plugin');
-  if (options.differencesText != null && options.differencesPath) {
-    for (const hit of unresolvedRelativeLinks(differences, options.differencesPath, repoRoot)) {
-      errors.push(`DIFFERENCES.md broken relative link: ${hit.target} (line ${hit.line})`);
-    }
-  }
-  for (const file of markdownFiles(docsRoot)) {
-    if (options.differencesText != null && path.resolve(file) === path.resolve(differencesPath)) continue;
+  for (const file of walkFiles(docsRoot).filter(item => item.endsWith('.md')).sort()) {
+    const already = docs.some(doc => path.resolve(doc.file) === path.resolve(file));
+    if (already) continue;
     const text = readText(file);
     for (const hit of unresolvedRelativeLinks(text, file, repoRoot)) {
       errors.push(`${path.relative(repoRoot, file)} broken relative link: ${hit.target} (line ${hit.line})`);
     }
   }
 
+  errors.push(...inspectInstallLocal(repoRoot));
+  errors.push(...inspectBundleHygiene(pluginRoot));
   return { ok: errors.length === 0, errors, manifest };
 }
 
@@ -253,4 +343,5 @@ module.exports = {
   collectEnvVars,
   collectHookEvents,
   collectFilePaths,
+  collectKnownEnv,
 };

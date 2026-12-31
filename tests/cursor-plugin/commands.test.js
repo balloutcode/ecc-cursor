@@ -456,6 +456,7 @@ function runTests() {
       assert.ok(text.includes('python3 "$INSTINCT_CLI"'), `${name} does not call the resolved instinct CLI`);
       assert.ok(text.includes("p.join(") && text.includes("'skills/continuous-learning-v2/scripts/instinct-cli.py'"), `${name} does not resolve instinct-cli.py from the plugin root`);
       assert.ok(!text.includes('%USERPROFILE%/.cursor/plugins/local/ecc-cursor'), `${name} still uses an unexpanded USERPROFILE path`);
+      assert.ok(!text.includes('%USERPROFILE%/.cursor/plugins/local/everything-grok-build'), `${name} still uses an unexpanded USERPROFILE path`);
       assert.ok(!text.includes('$ECC_PLUGIN_ROOT/skills/continuous-learning-v2/scripts/instinct-cli.py'), `${name} still expands an empty ECC_PLUGIN_ROOT`);
       assert.ok(!text.includes('CLAUDE_PLUGIN_ROOT'), `${name} still names CLAUDE_PLUGIN_ROOT`);
       assert.ok(!text.includes(')")""'), `${name} instinct resolver has a doubled quote`);
@@ -588,7 +589,7 @@ function runTests() {
     const sessions = fs.readFileSync(path.join(commandsDir, 'ecc-sessions.md'), 'utf8');
     assert.ok(!sessions.includes(')")""'), 'sessions.md has a doubled closing quote');
     assert.ok(sessions.includes("const _r = (function(){var p=require('path'),o=require('os');"), 'sessions.md lost the _r resolver');
-    assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','ecc-cursor');})();"), 'sessions.md _r resolver is incomplete');
+    assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','everything-grok-build');})();"), 'sessions.md _r resolver is incomplete');
     assert.ok(!sessions.includes('ECC_ROOT="$(node -e "'), 'sessions.md was rewritten into the ECC_ROOT form');
   });
 

@@ -2,9 +2,9 @@
 'use strict';
 
 /**
- * Installs the built ecc-cursor plugin for local development:
+ * Installs the built everything-grok-build plugin for local development:
  * copies (never symlinks) build/cursor-plugin/everything-grok-build to
- * $USERPROFILE/.cursor/plugins/local/ecc-cursor, overwriting only that
+ * $USERPROFILE/.cursor/plugins/local/everything-grok-build, overwriting only that
  * folder. Requires node >= 18 in PATH (plugin runtime scripts run through node).
  * After install: Restart Grok Build, or run Developer: Reload Window.
  */
@@ -16,7 +16,7 @@ const { spawnSync } = require('child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SRC = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
-const DEST = path.join(os.homedir(), '.cursor', 'plugins', 'local', 'ecc-cursor');
+const DEST = path.join(os.homedir(), '.cursor', 'plugins', 'local', 'everything-grok-build');
 
 function checkNode() {
   const result = spawnSync('node', ['--version'], { encoding: 'utf8' });
@@ -70,7 +70,7 @@ if (require.main === module) {
     walk(dir);
     return n;
   };
-  console.log(`installed ecc-cursor -> ${DEST} (${countFiles(DEST)} files, copy)`);
+  console.log(`installed everything-grok-build -> ${DEST} (${countFiles(DEST)} files, copy)`);
   console.log('next: Restart Grok Build, or run Developer: Reload Window, then check Customize -> Plugins.');
 }
 

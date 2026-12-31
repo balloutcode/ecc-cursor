@@ -127,6 +127,53 @@ function runTests() {
     });
   });
 
+  test('docs-reliability-review rejects disk README mutations for bogus env and Claude hook names', () => {
+    withTemp('disk', dir => {
+      fs.cpSync(OUT_ROOT, dir, { recursive: true });
+      const readmePath = path.join(dir, 'README.md');
+      const original = fs.readFileSync(readmePath, 'utf8');
+
+      fs.writeFileSync(readmePath, `${original}\nUses ECC_TOTALLY_BOGUS_VAR_12345.\n`);
+      const envFail = release.inspectDocs({ repoRoot: REPO_ROOT, pluginRoot: dir });
+      assert.strictEqual(envFail.ok, false, envFail.errors.join('; '));
+      assert.ok(envFail.errors.some(msg => /ECC_TOTALLY_BOGUS_VAR_12345/.test(msg)), envFail.errors.join('; '));
+
+      fs.writeFileSync(readmePath, `${original}\nClaude hook \`PreToolUse\` is not a Grok Build event.\n`);
+      const eventFail = release.inspectDocs({ repoRoot: REPO_ROOT, pluginRoot: dir });
+      assert.strictEqual(eventFail.ok, false, eventFail.errors.join('; '));
+      assert.ok(eventFail.errors.some(msg => /PreToolUse/.test(msg)), eventFail.errors.join('; '));
+    });
+  });
+
+  test('install-local DEST is everything-grok-build and bundle uses that local fallback', () => {
+    const installer = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'install-local.js'), 'utf8');
+    assert.ok(installer.includes("path.join(os.homedir(), '.cursor', 'plugins', 'local', 'everything-grok-build')"));
+    assert.ok(!/DEST = path\.join\(os\.homedir\(\), '\.cursor', 'plugins', 'local', 'ecc-cursor'\)/.test(installer));
+    const resolver = fs.readFileSync(path.join(OUT_ROOT, 'commands', 'ecc-sessions.md'), 'utf8');
+    assert.ok(resolver.includes("plugins','local','everything-grok-build'"));
+    const audit = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'harness-audit.js'), 'utf8');
+    assert.ok(audit.includes("local', 'everything-grok-build'"));
+  });
+
+  test('built bundle has no stale phase 6/7 inactive claims', () => {
+    const hits = [];
+    const walk = dir => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        const st = fs.lstatSync(full);
+        if (st.isDirectory()) walk(full);
+        else if (st.isFile()) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (text.includes('not active until phase 6') || text.includes('not active until phase 7')) {
+            hits.push(path.relative(OUT_ROOT, full));
+          }
+        }
+      }
+    };
+    walk(OUT_ROOT);
+    assert.deepStrictEqual(hits, []);
+  });
+
   test('live smoke check of built hooks/run.js and hooks/clv2-cli.js', () => {
     withTemp('smoke', home => {
       const env = {

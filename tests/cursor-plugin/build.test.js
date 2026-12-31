@@ -316,7 +316,7 @@ function runTests() {
     assert.ok(loop.includes('The loop script exits until phase 7.'), 'observer-loop comment drifted');
     assert.ok(!loop.includes('/loop'), 'observer-loop names /loop');
     const hookify = read('commands/hookify-help.md');
-    assert.ok(hookify.includes('`block` is not active until phase 6'), 'hookify dropped the phase 6 line');
+    assert.ok(hookify.includes('`block` is enforced by plugin hooks'), 'hookify dropped the hook enforcement line');
     assert.ok(hookify.includes('followup_message'), 'hookify dropped followup_message');
     assert.ok(!hookify.includes('no deny for shell or file actions'), 'hookify still denies shell and file actions');
     const docker = read('skills/docker-patterns/SKILL.md');
@@ -391,8 +391,7 @@ function runTests() {
     assert.ok(!/71\/80/.test(harnessCmd), 'harness-audit example still shows the old 71/80 scorecard');
     const loopStart = read('commands/loop-start.md');
     assert.ok(loopStart.includes('2. Select loop pattern.'), 'loop-start still mentions model tier strategy');
-    assert.ok(loopStart.includes('Hook profiles are not active until phase 6'), 'loop-start still enables hooks/profile');
-    assert.ok(!loopStart.includes('ECC_HOOK_PROFILE'), 'loop-start still checks ECC_HOOK_PROFILE');
+    assert.ok(loopStart.includes('Hook profiles are set with ECC_HOOK_PROFILE'), 'loop-start still omits hook profile guidance');
     const tsStyle = read('rules/typescript-coding-style.mdc');
     assert.ok(tsStyle.includes('Hook-based detection is phase 6; check manually'), 'typescript-coding-style still points at active hooks');
     assert.ok(!tsStyle.includes('See hooks for automatic detection'), 'typescript-coding-style still claims automatic hook detection');
@@ -413,7 +412,7 @@ function runTests() {
     assert.ok(!/--host-provider anthropic/.test(council), 'council example still pins anthropic');
     const guardian = read('skills/continuous-learning-v2/agents/session-guardian.sh');
     assert.ok(guardian.includes('exit 0'), 'session-guardian does not exit 0');
-    assert.ok(guardian.includes('not active until phase 7'), 'session-guardian lacks the phase 7 note');
+    assert.ok(guardian.includes('observation uses plugin hooks'), 'session-guardian lacks the CLv2 observation note');
     assert.ok(!guardian.includes('observer-last-run.log'), 'session-guardian still writes a cooldown log');
     const scan = read('skills/security-scan/SKILL.md');
     assert.ok(!scan.includes('There is no shell allow-list'), 'security-scan still denies an allow-list');
