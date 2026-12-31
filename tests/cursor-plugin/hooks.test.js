@@ -116,18 +116,35 @@ function listFilesRecursive(dir) {
 
 function runHook(event, payload, env = {}, home) {
   const input = payload === undefined ? '' : (typeof payload === 'string' ? payload : JSON.stringify(payload));
-  return runNode([RUN_JS, event], {
+  const childEnv = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    CURSOR_PLUGIN_ROOT: OUT_ROOT,
+    ECC_PLUGIN_ROOT: OUT_ROOT,
+    CURSOR_PROJECT_DIR: REPO_ROOT,
+    ECC_HOOK_PROFILE: 'standard',
+    ...env,
+  };
+  if (env.CURSOR_PLUGIN_ROOT === null) delete childEnv.CURSOR_PLUGIN_ROOT;
+  if (env.ECC_PLUGIN_ROOT === null) delete childEnv.ECC_PLUGIN_ROOT;
+  delete childEnv.cwd;
+  return spawnSync(process.execPath, [RUN_JS, event], {
+    encoding: 'utf8',
+    cwd: env.cwd || REPO_ROOT,
+    env: childEnv,
     input,
-    env: {
-      HOME: home,
-      USERPROFILE: home,
-      CURSOR_PLUGIN_ROOT: OUT_ROOT,
-      ECC_PLUGIN_ROOT: OUT_ROOT,
-      CURSOR_PROJECT_DIR: REPO_ROOT,
-      ECC_HOOK_PROFILE: 'standard',
-      ...env,
-    },
+    timeout: 15000,
   });
+}
+
+function shellPayload(command, generation) {
+  return {
+    conversation_id: 'c-fix2',
+    generation_id: generation || 'g-fix2',
+    command,
+    workspace_roots: [REPO_ROOT],
+  };
 }
 
 function runTests() {
@@ -488,6 +505,162 @@ function runTests() {
         assert.ok(rel && !rel.startsWith('..') && !path.isAbsolute(rel), `escaped write: ${file}`);
       }
       assert.ok(written.length > 0, 'expected a contained session write');
+    });
+  });
+
+  t('dev-server check is token-aware and ignores filenames and commit messages', () => {
+    withTempHome(home => {
+      const allowed = [
+        'git add vite.config.ts',
+        'cat vite.config.ts',
+        'npx vite build',
+        'git commit -m "upgrade vite"',
+        'git commit -m "docs: npm run dev"',
+      ];
+      for (const command of allowed) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-dev-a-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 0, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'allow');
+      }
+      for (const command of ['npm run dev', 'npx vite', 'next dev']) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-dev-d-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+    });
+  });
+
+  t('parser closes wrapper, empty-quote, heredoc, config-env, and backtick bypasses', () => {
+    withTempHome(home => {
+      const blocked = [
+        'bash -c "git commit --no-verify -m x"',
+        'env FOO=1 git commit --no-verify -m x',
+        'sudo -u root git commit -n -m x',
+        'git commit -m "" --no-verify',
+        'cat <<< hi && git commit --no-verify -m x',
+        'cat <<EOF && git commit --no-verify -m x\nhi\nEOF',
+        'git --config-env=core.hooksPath=EVIL commit -m x',
+        'echo `git commit --no-verify -m x`',
+      ];
+      for (const command of blocked) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-byp-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${JSON.stringify(command)} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+      for (const command of ['env rm -rf /', 'sudo -- rm -rf /']) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-rmw-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+    });
+  });
+
+  t('catastrophic rm path normalization denies home, root, wildcard, and drive roots', () => {
+    withTempHome(home => {
+      for (const command of ['rm -rf ~/*', 'rm -rf "$HOME/*"', 'rm -rf //', 'rm -rf *', 'rm -rf C:/']) {
+        const result = runHook('beforeShellExecution', shellPayload(command, `g-cat-${command.length}`), {}, home);
+        assert.strictEqual(result.status, 2, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, 'deny');
+      }
+      const allowFile = runHook('beforeShellExecution', shellPayload('rm -f /tmp/file', 'g-cat-allow'), {}, home);
+      assertPermission(allowFile, 'allow');
+      const askDir = runHook('beforeShellExecution', shellPayload('rm -rf ./some-dir', 'g-cat-ask'), {}, home);
+      assertPermission(askDir, 'ask');
+    });
+  });
+
+  t('symlinked files and directories under the data home cannot escape', () => {
+    withTempHome(home => {
+      const dataHome = path.join(home, '.cursor', 'ecc');
+      const hooksDir = path.join(dataHome, 'hooks');
+      fs.mkdirSync(hooksDir, { recursive: true });
+      const outsideFile = path.join(home, 'outside.json');
+      fs.symlinkSync(outsideFile, path.join(hooksDir, 'pre-compact.json'));
+      const compact = runHook('preCompact', {
+        conversation_id: 'c-sym',
+        generation_id: 'g-sym',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(compact.status, 0, compact.stderr);
+      assert.strictEqual(fs.existsSync(outsideFile), false, 'symlink file write escaped');
+
+      const outsideDir = path.join(home, 'outside-dir');
+      fs.mkdirSync(outsideDir);
+      fs.symlinkSync(outsideDir, path.join(dataHome, 'session-data'));
+      const stop = runHook('stop', {
+        conversation_id: 'c-sym-dir',
+        generation_id: 'g-sym-dir',
+        status: 'completed',
+        loop_count: 0,
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(stop.status, 0, stop.stderr);
+      JSON.parse(stop.stdout || '{}');
+      assert.deepStrictEqual(fs.readdirSync(outsideDir), [], 'symlink dir write escaped');
+    });
+  });
+
+  t('run.js falls back to the plugin root and fail-opens with schema JSON', () => {
+    withTempHome(home => {
+      const blocked = runHook('beforeShellExecution', shellPayload('git commit --no-verify -m x', 'g-root'), {
+        CURSOR_PLUGIN_ROOT: null,
+        ECC_PLUGIN_ROOT: null,
+        cwd: OUT_ROOT,
+      }, home);
+      assert.strictEqual(blocked.status, 2, blocked.stdout + blocked.stderr);
+      assertPermission(blocked, 'deny');
+
+      const hooksDir = path.join(home, '.cursor', 'ecc', 'hooks');
+      fs.mkdirSync(hooksDir, { recursive: true });
+      fs.mkdirSync(path.join(hooksDir, 'stop-seen.json'));
+      const stop = runHook('stop', {
+        conversation_id: 'c-eisdir',
+        generation_id: 'g-eisdir',
+        status: 'completed',
+        loop_count: 0,
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(stop.status, 0, stop.stderr);
+      assert.deepStrictEqual(JSON.parse(stop.stdout), {});
+    });
+  });
+
+  t('sensitive-file matcher ignores source names and tab deny stays permission-only', () => {
+    withTempHome(home => {
+      for (const filePath of ['src/secret-scanner.js', 'tests/credentials.test.js']) {
+        const result = runHook('preToolUse', {
+          conversation_id: 'c-sens',
+          generation_id: `g-${filePath.length}`,
+          tool_name: 'Write',
+          tool_input: { file_path: filePath },
+          workspace_roots: [REPO_ROOT],
+        }, {}, home);
+        assert.strictEqual(result.status, 0, `${filePath} ${result.stdout}`);
+        assertPermission(result, 'allow');
+      }
+      for (const filePath of ['.env', 'prod.pem']) {
+        const result = runHook('preToolUse', {
+          conversation_id: 'c-sens',
+          generation_id: `g-deny-${filePath}`,
+          tool_name: 'Write',
+          tool_input: { file_path: filePath },
+          workspace_roots: [REPO_ROOT],
+        }, {}, home);
+        assert.strictEqual(result.status, 2, `${filePath} ${result.stdout}`);
+        const out = assertPermission(result, 'deny');
+        assert.ok(!/confirm/i.test(String(out.user_message || '') + String(out.agent_message || '')));
+      }
+      const tab = runHook('beforeTabFileRead', {
+        conversation_id: 'c-tab',
+        generation_id: 'g-tab',
+        file_path: '.env',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(tab.status, 2, tab.stdout);
+      const tabOut = JSON.parse(tab.stdout);
+      assert.strictEqual(tabOut.permission, 'deny');
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(tabOut, 'agent_message'), false);
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(tabOut, 'user_message'), false);
     });
   });
 

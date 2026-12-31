@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { findGitBypass, classifyRmCommand } = require('./shell-parse');
+const { findGitBypass, classifyRmCommand, findDevServer } = require('./shell-parse');
 
 const VALID_PROFILES = new Set(['minimal', 'standard', 'strict']);
 const SECRET_PATTERNS = [
@@ -20,10 +20,13 @@ const SECRET_PATTERNS = [
   /xox[bpsa]-[a-zA-Z0-9-]+/,
   /-----BEGIN (RSA |EC )?PRIVATE KEY-----/,
 ];
-const SENSITIVE_FILE_RE = /\.(env|key|pem)$|\.env\.|credentials|secret/i;
+const SAFE_ENV_EXAMPLES = new Set(['.env.example', '.env.sample', '.env.template']);
+const SENSITIVE_BASENAMES = new Set([
+  '.env', 'id_rsa', 'id_ed25519', '.npmrc', '.netrc',
+  'credentials.json', 'secrets.json', 'secrets.yaml', 'secrets.yml',
+]);
 const PROTECTED_CONFIG_RE = /(^|[\\/])(\.eslintrc(\.(js|cjs|json|yml|yaml))?|eslint\.config\.[cm]?[jt]s|\.prettierrc(\.(js|cjs|json|yml|yaml))?|prettier\.config\.[cm]?js|tsconfig(\..+)?\.json|biome\.jsonc?)$/i;
 const DOC_FILE_RE = /\.(md|mdc|txt)$/i;
-const DEV_SERVER_RE = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start)\b|\bnext\s+dev\b|\bvite\b/i;
 const PERMISSION_EVENTS = new Set([
   'preToolUse',
   'beforeShellExecution',
@@ -68,6 +71,61 @@ function containedPath(root, ...parts) {
   return resolved;
 }
 
+function isSensitiveFile(filePath) {
+  const base = path.basename(String(filePath || '')).toLowerCase();
+  if (!base) return false;
+  if (SENSITIVE_BASENAMES.has(base)) return true;
+  if (base.startsWith('.env.') && !SAFE_ENV_EXAMPLES.has(base)) return true;
+  return /\.(key|pem|p12|pfx)$/.test(base);
+}
+
+function lstatOrNull(item) {
+  try {
+    return fs.lstatSync(item);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function assertSafeDataPath(root, target) {
+  const resolvedRoot = path.resolve(root);
+  const resolvedTarget = containedPath(resolvedRoot, path.relative(resolvedRoot, path.resolve(target)));
+  const rel = path.relative(resolvedRoot, resolvedTarget);
+  const segs = !rel || rel === '' ? [] : rel.split(path.sep).filter(Boolean);
+  const chain = [resolvedRoot];
+  for (let i = 0; i < segs.length; i += 1) {
+    chain.push(path.join(resolvedRoot, ...segs.slice(0, i + 1)));
+  }
+  for (const item of chain) {
+    const st = lstatOrNull(item);
+    if (!st) break;
+    if (st.isSymbolicLink()) {
+      throw new Error('symlink component under agent data home');
+    }
+  }
+  let ancestor = resolvedTarget;
+  while (!lstatOrNull(ancestor)) {
+    const parent = path.dirname(ancestor);
+    if (parent === ancestor) break;
+    ancestor = parent;
+  }
+  const rootStat = lstatOrNull(resolvedRoot);
+  const ancStat = lstatOrNull(ancestor);
+  if (rootStat && ancStat) {
+    if (ancStat.isSymbolicLink()) {
+      throw new Error('symlink ancestor under agent data home');
+    }
+    const realRoot = fs.realpathSync(resolvedRoot);
+    const realAnc = fs.realpathSync(ancestor);
+    const realPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+    if (realAnc !== realRoot && !realAnc.startsWith(realPrefix)) {
+      throw new Error('realpath escapes agent data home');
+    }
+  }
+  return resolvedTarget;
+}
+
 function safeId(value, fallback = 'unknown') {
   const raw = String(value || '').trim();
   if (raw && SAFE_ID_RE.test(raw) && raw !== '.' && raw !== '..') return raw;
@@ -81,14 +139,17 @@ function writeJson(file, value) {
 }
 
 function writeDataJson(env, parts, value) {
-  const file = containedPath(dataHome(env), ...parts);
+  const root = dataHome(env);
+  const file = assertSafeDataPath(root, containedPath(root, ...parts));
+  assertSafeDataPath(root, path.dirname(file));
   writeJson(file, value);
   return file;
 }
 
 function appendLog(env, line) {
   try {
-    const file = containedPath(dataHome(env), 'hooks.log');
+    const root = dataHome(env);
+    const file = assertSafeDataPath(root, containedPath(root, 'hooks.log'));
     ensureDir(path.dirname(file));
     fs.appendFileSync(file, `${line}\n`, 'utf8');
   } catch {
@@ -208,21 +269,26 @@ function generationKey(payload) {
 }
 
 function seenGeneration(env, payload, bucket) {
-  const gen = generationKey(payload);
-  if (!gen) return false;
-  const file = containedPath(dataHome(env), 'hooks', `${safeId(bucket, 'bucket')}.json`);
-  const doc = readJsonSafe(file) || {};
-  const key = `${conversationKey(payload)}:${gen}`;
-  if (doc[key]) return true;
-  doc[key] = Date.now();
-  const keys = Object.keys(doc);
-  if (keys.length > 200) {
-    keys.sort((a, b) => doc[a] - doc[b]).slice(0, keys.length - 200).forEach(old => {
-      delete doc[old];
-    });
+  try {
+    const gen = generationKey(payload);
+    if (!gen) return false;
+    const root = dataHome(env);
+    const file = assertSafeDataPath(root, containedPath(root, 'hooks', `${safeId(bucket, 'bucket')}.json`));
+    const doc = readJsonSafe(file) || {};
+    const key = `${conversationKey(payload)}:${gen}`;
+    if (doc[key]) return true;
+    doc[key] = Date.now();
+    const keys = Object.keys(doc);
+    if (keys.length > 200) {
+      keys.sort((a, b) => doc[a] - doc[b]).slice(0, keys.length - 200).forEach(old => {
+        delete doc[old];
+      });
+    }
+    writeDataJson(env, ['hooks', `${safeId(bucket, 'bucket')}.json`], doc);
+    return false;
+  } catch {
+    return false;
   }
-  writeJson(file, doc);
-  return false;
 }
 
 function deny(message) {
@@ -339,8 +405,12 @@ function handleSessionStart(ctx) {
 }
 
 function handleStop(ctx) {
-  if (seenGeneration(ctx.env, ctx.payload, 'stop-seen')) {
-    return { stdout: {} };
+  try {
+    if (seenGeneration(ctx.env, ctx.payload, 'stop-seen')) {
+      return { stdout: {} };
+    }
+  } catch {
+    // fail open on unexpected state I/O
   }
   const status = ctx.payload && ctx.payload.status ? String(ctx.payload.status) : 'unknown';
   const loopCount = ctx.payload && Number.isFinite(ctx.payload.loop_count) ? ctx.payload.loop_count : 0;
@@ -401,7 +471,7 @@ function handleBeforeShell(ctx, enabled) {
   if (enabled.has('pre:bash:block-no-verify') && findGitBypass(command)) {
     return deny('Blocked git hook bypass (--no-verify / core.hooksPath).');
   }
-  if (enabled.has('pre:bash:dev-server-block') && DEV_SERVER_RE.test(command)) {
+  if (enabled.has('pre:bash:dev-server-block') && findDevServer(command)) {
     return deny('Blocked starting a long-running dev server from the agent shell.');
   }
   if (enabled.has('pre:bash:gateguard-fact-force')) {
@@ -443,8 +513,8 @@ function handlePreToolUse(ctx, enabled) {
       agent_message: `Documentation file ${filePath} is outside docs/. Prefer the project docs tree.`,
     };
   }
-  if (enabled.has('pre:edit-write:gateguard-fact-force') && /^(Write|Edit)$/i.test(tool) && SENSITIVE_FILE_RE.test(filePath)) {
-    return deny(`GateGuard: confirm before editing sensitive file ${filePath}.`);
+  if (enabled.has('pre:edit-write:gateguard-fact-force') && /^(Write|Edit)$/i.test(tool) && isSensitiveFile(filePath)) {
+    return deny(`Blocked edit of secret artifact ${path.basename(filePath)}.`);
   }
   if (enabled.has('pre:observe:continuous-learning')) {
     try {
@@ -462,7 +532,7 @@ function handlePreToolUse(ctx, enabled) {
 
 function handleBeforeRead(ctx, enabled) {
   const filePath = filePathOf(ctx.payload);
-  if (enabled.has('pre:read:sensitive-file-warning') && SENSITIVE_FILE_RE.test(filePath)) {
+  if (enabled.has('pre:read:sensitive-file-warning') && isSensitiveFile(filePath)) {
     return {
       permission: 'allow',
       user_message: `Sensitive file read: ${filePath}. Do not expose secrets in outputs.`,
@@ -489,8 +559,8 @@ function handleBeforePrompt(ctx, enabled) {
 
 function handleTabRead(ctx, enabled) {
   const filePath = filePathOf(ctx.payload);
-  if (enabled.has('pre:tab-read:sensitive-file-block') && SENSITIVE_FILE_RE.test(filePath)) {
-    return deny(`Tab cannot read sensitive file: ${filePath}`);
+  if (enabled.has('pre:tab-read:sensitive-file-block') && isSensitiveFile(filePath)) {
+    return { permission: 'deny', exitCode: 2 };
   }
   return allow();
 }
@@ -511,10 +581,10 @@ function handleAfterFileEdit(ctx, enabled) {
   }
   if (enabled.has('post:edit:accumulator') && filePath) {
     try {
-      const file = containedPath(dataHome(ctx.env), 'hooks', 'edited-files.json');
+      const file = assertSafeDataPath(dataHome(ctx.env), containedPath(dataHome(ctx.env), 'hooks', 'edited-files.json'));
       const doc = readJsonSafe(file) || { files: [] };
       if (!doc.files.includes(filePath)) doc.files.push(filePath);
-      writeJson(file, doc);
+      writeDataJson(ctx.env, ['hooks', 'edited-files.json'], doc);
     } catch {
       // ignore
     }

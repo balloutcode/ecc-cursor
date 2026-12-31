@@ -2,8 +2,8 @@
 
 /**
  * Quote-aware shell helpers for plugin hooks.
- * Splits compound commands and inspects git/rm argv without treating
- * quoted message text as flags.
+ * Splits compound commands and inspects git/rm/dev-server argv without
+ * treating quoted message text as flags.
  */
 
 const COMMIT_VALUE_OPTS = new Set([
@@ -18,29 +18,43 @@ const GIT_GLOBAL_VALUE_OPTS = new Set([
   '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env',
   '--super-prefix', '--list-cmds',
 ]);
+const SHELL_BINS = new Set(['sh', 'bash', 'dash', 'zsh']);
+const ENV_VALUE_FLAGS = new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string']);
+const SUDO_VALUE_FLAGS = new Set([
+  '-u', '--user', '-g', '--group', '-h', '--host', '-C', '--close-from',
+  '-p', '--prompt', '-r', '--role', '-t', '--type', '-U', '--other-user',
+  '-D', '--chdir',
+]);
+
+function binaryName(token) {
+  return String(token || '').replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.exe$/, '');
+}
 
 function isGitBinary(token) {
-  const base = String(token || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
-  return base === 'git' || base === 'git.exe';
+  const base = binaryName(token);
+  return base === 'git';
 }
 
 function isRmBinary(token) {
-  const base = String(token || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
-  return base === 'rm' || base === 'rm.exe';
+  return binaryName(token) === 'rm';
 }
 
 function splitShellCommands(command) {
   const text = String(command || '');
   const commands = [];
+  const nested = [];
   let current = [];
   let token = '';
+  let hasToken = false;
   let quote = null;
   let escaped = false;
+  const pendingHeredocs = [];
 
   const flushToken = () => {
-    if (token !== '') {
+    if (hasToken || token !== '') {
       current.push(token);
       token = '';
+      hasToken = false;
     }
   };
   const flushCommand = () => {
@@ -48,29 +62,86 @@ function splitShellCommands(command) {
     if (current.length) commands.push(current);
     current = [];
   };
+  const skipHeredocBodies = start => {
+    let i = start;
+    for (const delim of pendingHeredocs) {
+      if (text[i] === '\n') i += 1;
+      while (i < text.length) {
+        let line = '';
+        while (i < text.length && text[i] !== '\n') {
+          line += text[i];
+          i += 1;
+        }
+        if (line === delim || line === `\t${delim}`) break;
+        if (text[i] === '\n') i += 1;
+      }
+    }
+    pendingHeredocs.length = 0;
+    return i;
+  };
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (escaped) {
       token += ch;
+      hasToken = true;
       escaped = false;
       continue;
     }
     if (ch === '\\' && quote !== "'") {
       escaped = true;
+      hasToken = true;
       continue;
     }
     if (quote) {
       if (ch === quote) quote = null;
       else token += ch;
+      hasToken = true;
       continue;
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
+      hasToken = true;
       continue;
     }
-    if (ch === '#' && token === '' && (i === 0 || /\s/.test(text[i - 1]))) {
+    if (ch === '`') {
+      flushToken();
+      let inner = '';
+      i += 1;
+      while (i < text.length && text[i] !== '`') {
+        if (text[i] === '\\' && i + 1 < text.length) {
+          inner += text[i + 1];
+          i += 2;
+          continue;
+        }
+        inner += text[i];
+        i += 1;
+      }
+      if (inner) nested.push(inner);
+      continue;
+    }
+    if (ch === '$' && text[i + 1] === '(') {
+      flushToken();
+      let depth = 1;
+      let inner = '';
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '(') depth += 1;
+        else if (text[i] === ')') depth -= 1;
+        if (depth > 0) inner += text[i];
+        i += 1;
+      }
+      i -= 1;
+      if (inner) nested.push(inner);
+      continue;
+    }
+    if (ch === '#' && !hasToken && token === '' && (i === 0 || /\s/.test(text[i - 1]))) {
       while (i + 1 < text.length && text[i + 1] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '<' && text[i + 1] === '<' && text[i + 2] === '<') {
+      flushToken();
+      i += 2;
       continue;
     }
     if (ch === '<' && text[i + 1] === '<') {
@@ -79,9 +150,8 @@ function splitShellCommands(command) {
       if (text[i] === '-') i += 1;
       while (text[i] === ' ' || text[i] === '\t') i += 1;
       let delim = '';
-      let delimQuote = null;
       if (text[i] === '"' || text[i] === "'") {
-        delimQuote = text[i];
+        const delimQuote = text[i];
         i += 1;
         while (i < text.length && text[i] !== delimQuote) {
           delim += text[i];
@@ -94,12 +164,15 @@ function splitShellCommands(command) {
         }
         i -= 1;
       }
-      const end = `\n${delim}`;
-      const at = text.indexOf(end, i + 1);
-      i = at === -1 ? text.length : at + end.length - 1;
+      if (delim) pendingHeredocs.push(delim);
       continue;
     }
-    if (ch === '\n' || ch === ';') {
+    if (ch === '\n') {
+      flushCommand();
+      if (pendingHeredocs.length) i = skipHeredocBodies(i);
+      continue;
+    }
+    if (ch === ';') {
       flushCommand();
       continue;
     }
@@ -121,9 +194,100 @@ function splitShellCommands(command) {
       continue;
     }
     token += ch;
+    hasToken = true;
   }
   flushCommand();
+  for (const inner of nested) {
+    commands.push(...splitShellCommands(inner));
+  }
   return commands;
+}
+
+function skipAssignments(tokens, index) {
+  let i = index;
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
+  return i;
+}
+
+function skipFlagValues(tokens, index, valueFlags) {
+  let i = index;
+  while (i < tokens.length && tokens[i].startsWith('-') && tokens[i] !== '-') {
+    const tok = tokens[i];
+    if (tok === '--') return i + 1;
+    if (valueFlags.has(tok)) {
+      i += 2;
+      continue;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function unwrapCommand(tokens, depth = 0) {
+  if (!Array.isArray(tokens) || tokens.length === 0 || depth > 8) return [];
+  let i = skipAssignments(tokens, 0);
+  if (i >= tokens.length) return [];
+  const bin = binaryName(tokens[i]);
+  if (bin === 'env') {
+    i = skipFlagValues(tokens, i + 1, ENV_VALUE_FLAGS);
+    i = skipAssignments(tokens, i);
+    return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  if (bin === 'sudo') {
+    i = skipFlagValues(tokens, i + 1, SUDO_VALUE_FLAGS);
+    return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  if (bin === 'command' || bin === 'builtin') {
+    i += 1;
+    while (i < tokens.length && (tokens[i] === '-p' || tokens[i] === '-v' || tokens[i] === '-V' || tokens[i] === '--')) {
+      i += 1;
+    }
+    return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  if (SHELL_BINS.has(bin)) {
+    i += 1;
+    let script = null;
+    while (i < tokens.length) {
+      const tok = tokens[i];
+      if (tok === '--') {
+        i += 1;
+        break;
+      }
+      if (tok === '-c' || tok === '-lc' || (tok.startsWith('-') && !tok.startsWith('--') && tok.includes('c'))) {
+        script = tokens[i + 1] || '';
+        break;
+      }
+      if (tok.startsWith('-')) {
+        i += 1;
+        continue;
+      }
+      break;
+    }
+    if (script) {
+      const nested = [];
+      for (const inner of splitShellCommands(script)) nested.push(...unwrapCommand(inner, depth + 1));
+      return nested;
+    }
+  }
+  if (bin === 'npx' || bin === 'bunx') {
+    i += 1;
+    while (i < tokens.length && tokens[i].startsWith('-')) i += 1;
+    return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  if ((bin === 'npm' || bin === 'pnpm' || bin === 'yarn' || bin === 'bun') && tokens[i + 1] === 'exec') {
+    i += 2;
+    while (i < tokens.length && tokens[i].startsWith('-')) i += 1;
+    return unwrapCommand(tokens.slice(i), depth + 1);
+  }
+  return [tokens.slice(i)];
+}
+
+function collectInvocations(command) {
+  const out = [];
+  for (const tokens of splitShellCommands(command)) {
+    out.push(...unwrapCommand(tokens));
+  }
+  return out;
 }
 
 function configKey(setting) {
@@ -131,7 +295,9 @@ function configKey(setting) {
 }
 
 function isHooksPathKey(setting) {
-  return configKey(setting) === 'core.hookspath';
+  const raw = String(setting || '');
+  const key = raw.includes('=') ? raw.split('=', 1)[0] : raw.split(/\s+/, 1)[0];
+  return configKey(key) === 'core.hookspath';
 }
 
 function shortClusterHasNoVerify(token) {
@@ -146,14 +312,8 @@ function shortClusterHasNoVerify(token) {
 }
 
 function gitInvocationBypass(tokens) {
-  let i = 0;
-  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
-  while (i < tokens.length && (tokens[i] === 'command' || tokens[i] === 'builtin' || tokens[i] === 'sudo' || tokens[i] === 'env')) {
-    i += 1;
-    while (i < tokens.length && tokens[i].startsWith('-')) i += 1;
-  }
-  if (i >= tokens.length || !isGitBinary(tokens[i])) return null;
-  i += 1;
+  if (!tokens.length || !isGitBinary(tokens[0])) return null;
+  let i = 1;
   while (i < tokens.length) {
     const tok = tokens[i];
     if (tok === '--') {
@@ -161,6 +321,11 @@ function gitInvocationBypass(tokens) {
       break;
     }
     if (!tok.startsWith('-')) break;
+    if (tok.startsWith('--config-env=')) {
+      if (isHooksPathKey(tok.slice('--config-env='.length))) return 'core.hooksPath';
+      i += 1;
+      continue;
+    }
     if (tok === '-c' || tok === '--config-env') {
       const value = tokens[i + 1] || '';
       if (isHooksPathKey(value)) return 'core.hooksPath';
@@ -214,7 +379,7 @@ function gitInvocationBypass(tokens) {
 }
 
 function findGitBypass(command) {
-  for (const tokens of splitShellCommands(command)) {
+  for (const tokens of collectInvocations(command)) {
     const hit = gitInvocationBypass(tokens);
     if (hit) return hit;
   }
@@ -222,19 +387,12 @@ function findGitBypass(command) {
 }
 
 function rmOperands(tokens) {
-  let i = 0;
-  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
-  while (i < tokens.length && (tokens[i] === 'command' || tokens[i] === 'builtin' || tokens[i] === 'sudo')) {
-    i += 1;
-    while (i < tokens.length && tokens[i].startsWith('-') && tokens[i] !== '--') i += 1;
-  }
-  if (i >= tokens.length || !isRmBinary(tokens[i])) return null;
-  i += 1;
+  if (!tokens.length || !isRmBinary(tokens[0])) return null;
   let recursive = false;
   let force = false;
   const paths = [];
   let endFlags = false;
-  for (; i < tokens.length; i += 1) {
+  for (let i = 1; i < tokens.length; i += 1) {
     const tok = tokens[i];
     if (!endFlags && tok === '--') {
       endFlags = true;
@@ -254,23 +412,32 @@ function rmOperands(tokens) {
   return { recursive, force, paths };
 }
 
+function normalizeRmPath(target) {
+  let value = String(target || '').trim().replace(/\\/g, '/');
+  if (!value) return '';
+  value = value.replace(/\/{2,}/g, '/');
+  while (value.endsWith('/.') || (value.length > 1 && value.endsWith('/'))) {
+    if (value.endsWith('/.')) value = value.slice(0, -2) || '/';
+    else value = value.slice(0, -1) || '/';
+  }
+  if (value === '/.') return '/';
+  return value;
+}
+
 function isCatastrophicRmPath(target) {
-  const raw = String(target || '').trim();
-  if (!raw) return false;
-  const normalized = raw.replace(/\\/g, '/');
-  return normalized === '/'
-    || normalized === '/*'
-    || normalized === '~'
-    || normalized === '~/'
-    || normalized === '$HOME'
-    || normalized === '${HOME}'
-    || normalized === '$HOME/'
-    || normalized === '${HOME}/';
+  const normalized = normalizeRmPath(target);
+  if (!normalized) return false;
+  if (normalized === '/' || normalized === '/*' || normalized === '*' || normalized === './*') return true;
+  if (normalized === '~' || normalized === '~/' || normalized === '~/*') return true;
+  if (normalized === '$HOME' || normalized === '$HOME/' || normalized === '$HOME/*') return true;
+  if (normalized === '${HOME}' || normalized === '${HOME}/' || normalized === '${HOME}/*') return true;
+  if (/^[A-Za-z]:\/?\*?$/.test(normalized)) return true;
+  return false;
 }
 
 function classifyRmCommand(command) {
   let worst = null;
-  for (const tokens of splitShellCommands(command)) {
+  for (const tokens of collectInvocations(command)) {
     const parsed = rmOperands(tokens);
     if (!parsed) continue;
     if (parsed.paths.some(isCatastrophicRmPath) && (parsed.recursive || parsed.force || parsed.paths.length)) {
@@ -282,9 +449,40 @@ function classifyRmCommand(command) {
   return worst;
 }
 
+function isDevServerArgv(tokens) {
+  if (!tokens.length) return false;
+  const bin = binaryName(tokens[0]);
+  const rest = tokens.slice(1);
+  if (bin === 'npm' || bin === 'pnpm' || bin === 'yarn' || bin === 'bun') {
+    let i = 0;
+    while (i < rest.length && rest[i].startsWith('-')) i += 1;
+    if (rest[i] === 'run' || rest[i] === 'run-script') i += 1;
+    return rest[i] === 'dev' || rest[i] === 'start';
+  }
+  if (bin === 'next') {
+    let i = 0;
+    while (i < rest.length && rest[i].startsWith('-')) i += 1;
+    return rest[i] === 'dev';
+  }
+  if (bin === 'vite') {
+    if (rest.some(tok => tok === '--version' || tok === '-v' || tok === '--help' || tok === '-h')) return false;
+    const sub = rest.find(tok => tok !== '--' && !tok.startsWith('-'));
+    if (sub === 'build' || sub === 'preview' || sub === 'optimize') return false;
+    return true;
+  }
+  return false;
+}
+
+function findDevServer(command) {
+  return collectInvocations(command).some(isDevServerArgv);
+}
+
 module.exports = {
   splitShellCommands,
+  unwrapCommand,
+  collectInvocations,
   findGitBypass,
   classifyRmCommand,
   isCatastrophicRmPath,
+  findDevServer,
 };

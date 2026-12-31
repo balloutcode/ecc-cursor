@@ -47,7 +47,7 @@ function resolvePluginRoot(env, dirname) {
   if (env && typeof env.ECC_PLUGIN_ROOT === 'string' && env.ECC_PLUGIN_ROOT.trim()) {
     return env.ECC_PLUGIN_ROOT.trim();
   }
-  return dirname || __dirname;
+  return path.resolve(dirname || __dirname, '..');
 }
 
 function setupEnv(env, projectDir, pluginRoot) {
@@ -117,6 +117,21 @@ function writeStdout(value) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
+function failOpenStdout(event) {
+  if (
+    event === 'preToolUse'
+    || event === 'beforeShellExecution'
+    || event === 'beforeMCPExecution'
+    || event === 'beforeReadFile'
+    || event === 'beforeTabFileRead'
+    || event === 'subagentStart'
+  ) {
+    return { permission: 'allow' };
+  }
+  if (event === 'beforeSubmitPrompt') return { continue: true };
+  return {};
+}
+
 function main() {
   const event = resolveEvent(process.argv);
   readStdin(raw => {
@@ -140,7 +155,8 @@ function main() {
       if (result && result.stdout !== undefined) writeStdout(result.stdout);
       if (result && result.exitCode === 2) exitCode = 2;
     } catch {
-      // hooks must not crash the host
+      writeStdout(failOpenStdout(event));
+      exitCode = 0;
     }
     process.exit(exitCode);
   });
