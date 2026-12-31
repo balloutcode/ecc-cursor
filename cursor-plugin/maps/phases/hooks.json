@@ -1,0 +1,19 @@
+{
+  "id": "hooks",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "hooks", "module": "hooks" }
+  ],
+  "bundleDiff": {
+    "mode": "allow",
+    "paths": [
+      "hooks/**",
+      ".cursor-plugin/plugin.json",
+      "README.md",
+      "package.json"
+    ]
+  },
+  "acceptance": "Phase 6 hooks: native hooks/hooks.json (version 1) ships one form-A dispatcher per Grok Build event; run.js + adapter-full.js + catalog.json are in the bundle; validate.js accepts the hooks document; phase-check hooks reports events and hook-ids."
+}

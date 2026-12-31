@@ -1,9 +1,8 @@
 # ecc-cursor
 
 ECC as a native Grok Build plugin: agents, skills,
-commands, rules, and memory workflows, built from the upstream ECC
-sources by the fork's builder. Hooks land in phase 6 and are not active
-in this build. This package is generated — do not edit it
+commands, rules, hooks, and memory workflows, built from the upstream ECC
+sources by the fork's builder. This package is generated — do not edit it
 directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 
 ## Contents
@@ -12,6 +11,7 @@ directly; change the sources in `balloutcode/ecc-cursor` and rebuild.
 - {{AGENTS_COUNT}} agents (ecc-planner, ecc-code-reviewer, ecc-tdd-guide, ecc-security-reviewer, ...)
 - {{SKILLS_COUNT}} skills (workflow and domain knowledge)
 - {{COMMANDS_TOTAL}} commands ({{COMMANDS_UPSTREAM}} upstream + {{COMMANDS_OVERRIDES}} legacy shims pointing at canonical skills)
+- Native Grok Build hooks (`hooks/hooks.json`) dispatched by `hooks/run.js`
 - Runtime scripts required by the components above (require-closure)
 
 ## Install

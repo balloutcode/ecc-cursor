@@ -24,6 +24,7 @@ const yaml = require('js-yaml');
 const T = require('../lib/cursor-plugin/transforms');
 const R = require('../lib/cursor-plugin/rules');
 const S = require('../lib/cursor-plugin/skills');
+const H = require('../lib/cursor-plugin/hooks');
 const AC = require('../lib/cursor-plugin/agents-commands');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -32,7 +33,7 @@ let PLUGIN_ROOT = DEFAULT_PLUGIN_ROOT;
 
 const SKILL_FRONTMATTER_ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
 const AUTHOR_KEYS = new Set(['name', 'email']);
-const HOOK_ENTRY_KEYS = new Set(['command', 'type', 'timeout', 'loop_limit', 'failClosed', 'matcher']);
+const HOOK_ENTRY_KEYS = H.HOOK_ENTRY_KEYS;
 
 const failures = [];
 const warnings = [];
@@ -409,40 +410,29 @@ function authorKeyErrors(author) {
 }
 
 function hookEntryKeyErrors(entry) {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return ['hook entry must be an object'];
-  const errors = Object.keys(entry)
-    .filter(key => !HOOK_ENTRY_KEYS.has(key))
-    .map(key => `disallowed key '${key}'`);
-  if (typeof entry.command !== 'string' || entry.command.trim() === '') errors.push('missing command');
-  return errors;
+  return H.hookEntryKeyErrors(entry);
 }
 
-function validateHooksFile() {
-  const hooksPath = path.join(PLUGIN_ROOT, 'hooks', 'hooks.json');
+function validateHooksFile(pluginRoot = PLUGIN_ROOT, failFn = fail) {
+  const hooksPath = path.join(pluginRoot, 'hooks', 'hooks.json');
   if (!fs.existsSync(hooksPath)) return;
   let doc;
   try {
     doc = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
   } catch (err) {
-    fail(`hooks/hooks.json is not valid JSON: ${err.message}`);
+    failFn(`hooks/hooks.json is not valid JSON: ${err.message}`);
     return;
   }
-  const hooks = doc && doc.hooks;
-  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
-    fail('hooks/hooks.json hooks must be an object keyed by event');
-    return;
+  for (const message of H.validateHooksDocument(doc, pluginRoot)) {
+    failFn(message);
   }
-  for (const event of Object.keys(hooks)) {
-    const entries = hooks[event];
-    if (!Array.isArray(entries)) {
-      fail(`hooks/hooks.json hooks.${event} must be an array`);
-      continue;
+  const catalogPath = path.join(pluginRoot, 'hooks', 'catalog.json');
+  if (fs.existsSync(catalogPath)) {
+    try {
+      JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+    } catch (err) {
+      failFn(`hooks/catalog.json is not valid JSON: ${err.message}`);
     }
-    entries.forEach((entry, index) => {
-      for (const message of hookEntryKeyErrors(entry)) {
-        fail(`hooks/hooks.json hooks.${event}[${index}] ${message}`);
-      }
-    });
   }
 }
 
@@ -489,6 +479,7 @@ module.exports = {
   undeclaredMcpVariables,
   authorKeyErrors,
   hookEntryKeyErrors,
+  validateHooksFile,
   pluginRootFromArgv,
   cliErrorMessage,
   inspectFailureFor,

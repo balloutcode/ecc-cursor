@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * ecc-cursor plugin builder (phase 5: commands).
+ * ecc-cursor plugin builder (phase 6: hooks).
  *
  * Reads upstream ECC sources (never modifies them), applies the transform
  * set (rules: paths->globs + native .cursor/rules copies + link fixes +
@@ -49,6 +49,7 @@ const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require(
 const { scanClaudeBundle, scanBarePluginRoot, scanUnbalancedMarkdownFences } = require('../lib/cursor-plugin/claude-bundle-scan');
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
+const { catalogFromHookMap, dispatchableEntries } = require('../lib/cursor-plugin/hooks');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
@@ -434,20 +435,20 @@ function collectCommands(commandTransform, skillNames, stats, commandExclusions)
 }
 
 function collectHooks(hookMap, hooksSrc = path.join(LAYER_ROOT, 'hooks-src')) {
-  const items = hookMap && Array.isArray(hookMap.entries) ? hookMap.entries : [];
-  // Empty entries: no hooks.json and no hooks/ files. build() drops the
-  // manifest hooks field when hooksJson is null. hooks-src is not consulted.
-  if (items.length === 0) return { ops: [], hooksJson: null };
+  const items = dispatchableEntries(hookMap);
+  // Empty dispatchable entries: no hooks.json and no hooks/ files. build()
+  // drops the manifest hooks field when hooksJson is null.
+  if (items.length === 0) return { ops: [], hooksJson: null, catalogJson: null };
   const doc = generateHooksJson(hookMap);
-  if (!doc) return { ops: [], hooksJson: null };
+  if (!doc) return { ops: [], hooksJson: null, catalogJson: null };
   const ops = [];
-  // Non-empty entries: still emit hooks.json when hooks-src is absent, and
-  // copy top-level *.js from hooks-src when the directory is present.
-  if (!fs.existsSync(hooksSrc)) return { ops, hooksJson: serialize(doc) };
+  if (!fs.existsSync(hooksSrc)) {
+    return { ops, hooksJson: serialize(doc), catalogJson: serialize(catalogFromHookMap(hookMap)) };
+  }
   for (const name of fs.readdirSync(hooksSrc).filter(file => file.endsWith('.js')).sort()) {
     ops.push(createOp(path.join(hooksSrc, name), path.join('hooks', name)));
   }
-  return { ops, hooksJson: serialize(doc) };
+  return { ops, hooksJson: serialize(doc), catalogJson: serialize(catalogFromHookMap(hookMap)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -603,7 +604,7 @@ function finishBuild(report, out = console) {
     out.error(`ecc-cursor build failed: ${warnings.length} warning(s)`);
     return 1;
   }
-  out.log('ecc-cursor build OK (phase 5: commands)');
+  out.log('ecc-cursor build OK (phase 6: hooks)');
   return 0;
 }
 
@@ -1011,6 +1012,7 @@ function build() {
   const present = new Set(allOps.map(op => T.toPosix(op.destRel)));
   present.add('.cursor-plugin/plugin.json');
   if (hooks.hooksJson) present.add('hooks/hooks.json');
+  if (hooks.catalogJson) present.add('hooks/catalog.json');
   if (mcpJson) present.add('mcp.json');
   for (const op of allOps) {
     if (T.toPosix(op.destRel) !== 'package.json' || typeof op.transform !== 'function') continue;
@@ -1043,6 +1045,7 @@ function build() {
   };
   writeRaw(path.join('.cursor-plugin', 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   if (hooks.hooksJson) writeRaw(path.join('hooks', 'hooks.json'), hooks.hooksJson);
+  if (hooks.catalogJson) writeRaw(path.join('hooks', 'catalog.json'), hooks.catalogJson);
   if (mcpJson) writeRaw('mcp.json', mcpJson);
 
   const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
@@ -1052,11 +1055,13 @@ function build() {
   const markdownFenceWarnings = scanUnbalancedMarkdownFences(OUT_ROOT);
   warnings.push(...markdownFenceWarnings);
 
-  const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (mcpJson ? 1 : 0);
+  const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (hooks.catalogJson ? 1 : 0) + (mcpJson ? 1 : 0);
   const totalFiles = allOps.length + rawFiles;
-  const hookList = hookMap.entries || [];
-  const hookEvents = new Set(hookList.map(item => item.event)).size;
-  const hookEntries = hookList.length;
+  const hookDoc = hooks.hooksJson ? JSON.parse(hooks.hooksJson) : null;
+  const hookEvents = hookDoc ? Object.keys(hookDoc.hooks).length : 0;
+  const hookEntries = hookDoc
+    ? Object.keys(hookDoc.hooks).reduce((count, event) => count + hookDoc.hooks[event].length, 0)
+    : 0;
 
   const platformDirsPresent = Object.keys(exclusions.platformDirs)
     .filter(d => fs.existsSync(path.join(REPO_ROOT, d)))

@@ -111,11 +111,11 @@ function runTests() {
     assert.strictEqual(report.counts.commands.total, 107);
   });
 
-  t('report: scripts closure stays under 200 files, no hook entries yet', () => {
+  t('report: scripts closure stays under 200 files, phase 6 hooks ship', () => {
     assert.ok(report.counts.scripts > 0, 'closure empty');
     assert.ok(report.counts.scripts < 200, `closure too big: ${report.counts.scripts}`);
-    assert.strictEqual(report.counts.hooks.events, 0);
-    assert.strictEqual(report.counts.hooks.entries, 0);
+    assert.ok(report.counts.hooks.events > 0, 'phase 6 must ship hook events');
+    assert.strictEqual(report.counts.hooks.entries, report.counts.hooks.events);
   });
 
   t('report: orchestration override recorded, exclusions recorded', () => {
@@ -528,22 +528,24 @@ function runTests() {
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'LICENSE')));
   });
 
-  // 7. empty entries ship no hooks
-  t('empty entries: no probe.js, hooks.json, or manifest hooks field', () => {
+  // 7. phase 6 ships native hooks
+  t('phase 6 entries: hooks.json, run.js, catalog, and manifest hooks field', () => {
     const hookMap = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'hook-map.json'), 'utf8'));
     assert.strictEqual(Object.prototype.hasOwnProperty.call(hookMap, 'probes'), false);
-    assert.deepStrictEqual(hookMap.entries, []);
+    assert.ok(Array.isArray(hookMap.entries) && hookMap.entries.length > 0);
     assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src', 'probe.js')));
-    assert.ok(fs.existsSync(RUN_JS), 'run.js stays in hooks-src for phase 6');
+    assert.ok(fs.existsSync(RUN_JS), 'run.js stays in hooks-src');
 
     const manifestPath = path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest, 'hooks'), false);
+    assert.ok(manifest.hooks === './hooks/hooks.json' || manifest.hooks === 'hooks/hooks.json');
 
     const bundled = listRel(OUT_ROOT);
-    assert.ok(!bundled.includes('hooks/hooks.json'), 'hooks/hooks.json must not be shipped');
+    assert.ok(bundled.includes('hooks/hooks.json'), 'hooks/hooks.json must be shipped');
+    assert.ok(bundled.includes('hooks/run.js'), 'run.js is copied when entries exist');
+    assert.ok(bundled.includes('hooks/adapter-full.js'), 'adapter-full.js is copied');
+    assert.ok(bundled.includes('hooks/catalog.json'), 'catalog.json is copied');
     assert.ok(!bundled.includes('hooks/probe.js'), 'probe.js must not be in the bundle');
-    assert.ok(!bundled.includes('hooks/run.js'), 'run.js is copied only when entries exist');
     assert.ok(!bundled.some(rel => rel.endsWith('/probe.js') || rel === 'probe.js'));
 
     const check = runNode([path.join('scripts', 'cursor-plugin', 'generate-hooks.js'), '--check']);
@@ -585,9 +587,9 @@ function runTests() {
       ],
     });
     assert.strictEqual(doc.version, 1);
-    assert.deepStrictEqual(Object.keys(doc.hooks), ['sessionStart', 'preToolUse']);
+    assert.deepStrictEqual(Object.keys(doc.hooks), ['preToolUse', 'sessionStart']);
     assert.strictEqual(doc.hooks.sessionStart.length, 1);
-    assert.strictEqual(doc.hooks.preToolUse.length, 2);
+    assert.strictEqual(doc.hooks.preToolUse.length, 1);
     assert.strictEqual(
       doc.hooks.sessionStart[0].command,
       'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" sessionStart'
@@ -596,13 +598,8 @@ function runTests() {
       doc.hooks.preToolUse[0].command,
       'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" preToolUse'
     );
-    assert.strictEqual(
-      doc.hooks.preToolUse[1].command,
-      'node -e "require(require(\'path\').join(process.env.CURSOR_PLUGIN_ROOT,\'hooks\',\'run.js\'))" preToolUse'
-    );
+    assert.strictEqual(doc.hooks.sessionStart[0].type, 'command');
     assert.strictEqual(Object.prototype.hasOwnProperty.call(doc.hooks.sessionStart[0], 'matcher'), false);
-    assert.strictEqual(doc.hooks.preToolUse[0].matcher, 'Write');
-    assert.strictEqual(doc.hooks.preToolUse[1].matcher, 'Shell');
     assert.ok(!doc.hooks.preToolUse[0].command.includes('Write'), 'matcher stays out of the command');
     for (const group of Object.values(doc.hooks)) {
       for (const entry of group) {

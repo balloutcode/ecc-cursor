@@ -66,10 +66,10 @@ function runTests() {
   const report = JSON.parse(fs.readFileSync(REPORT_PATH, 'utf8'));
   const scan = scanClaudeBundle(OUT_ROOT, allowlist);
 
-  t('build report has no warnings and no hooks', () => {
+  t('build report has no warnings and ships phase 6 hooks', () => {
     assert.deepStrictEqual(report.warnings, []);
-    assert.strictEqual(report.counts.hooks.entries, 0);
-    assert.strictEqual(report.counts.hooks.events, 0);
+    assert.ok(report.counts.hooks.entries > 0);
+    assert.strictEqual(report.counts.hooks.entries, report.counts.hooks.events);
   });
 
   t('bundle scan matches the allowlist by file, substring, and count', () => {

@@ -7,11 +7,11 @@
     "skills": 308,
     "commands": 107,
     "hooks": {
-      "events": 0,
-      "entries": 0
+      "events": 18,
+      "entries": 18
     },
     "scripts": 41,
-    "files": 928
+    "files": 932
   },
   "audit": {
     "repo": {

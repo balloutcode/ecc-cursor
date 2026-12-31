@@ -1,48 +1,34 @@
 #!/usr/bin/env node
 /**
- * ecc-cursor hook dispatcher (phase-1 skeleton).
+ * ecc-cursor hook dispatcher (phase 6).
  *
- * Every entry in the plugin's hooks.json will call this dispatcher with the
- * Cursor event name (phase 6 wires the real hook-ids). Contract:
- *
- * - Event name is ALWAYS process.argv.at(-1). Command form A
- *   (node -e "require(...run.js)" <event>) delivers it as argv[1]; form B
- *   (node ./hooks/run.js <event>) as argv[2]. Never rely on argv position.
- * - Never depend on cwd: stop/subagentStop run with cwd = workspace root,
- *   other events with cwd = plugin folder. The plugin root comes from
- *   process.env.CURSOR_PLUGIN_ROOT.
- * - Legacy ECC scripts keep working unmodified: we export CLAUDE_PLUGIN_ROOT
- *   and ECC_PLUGIN_ROOT (both = CURSOR_PLUGIN_ROOT) plus CLAUDE_PROJECT_DIR
- *   (resolved project dir) before dispatching.
- * - Always exit 0 in phase 1; blocking decisions arrive with phase 6.
+ * Every hooks.json entry calls this dispatcher with the Grok Build event name.
+ * - Event name is ALWAYS process.argv.at(-1).
+ * - Never depend on cwd: stop/subagentStop run with cwd = workspace root.
+ * - Plugin root comes from process.env.CURSOR_PLUGIN_ROOT, then __dirname.
+ * - Runtime state is written only under the agent data home (~/.cursor/ecc).
+ * - Empty or malformed stdin fails open (exit 0) unless a security handler
+ *   returns an explicit deny on a parsed payload.
  */
 
 'use strict';
 
-const STDIN_BUDGET_MS = 1500;
+const fs = require('fs');
+const path = require('path');
 
-/** Event name is the last argv token in both command forms. */
+const STDIN_BUDGET_MS = 1500;
+const MAX_STDIN_BYTES = 4 * 1024 * 1024;
+
 function resolveEvent(argv) {
   return (argv && argv.length ? argv[argv.length - 1] : '') || '';
 }
 
-/**
- * Cursor delivers workspace_roots entries like "/c:/Users/..." (leading
- * slash before the drive letter, probe.log 19.11.2026) - not a valid win32
- * path for fs. Normalize to "c:/Users/..."; POSIX paths pass through.
- */
 function normalizeWorkspaceRoot(root) {
   if (typeof root !== 'string' || !root) return root;
   const match = root.match(/^\/([a-zA-Z]:\/.*)$/);
   return match ? match[1] : root;
 }
 
-/**
- * Project dir chain (PLAN.md section 5): CURSOR_PROJECT_DIR -> first
- * workspace_roots entry from the hook payload -> process.cwd(). For
- * stop/subagentStop the cwd IS the workspace root, so the last branch is
- * still correct there.
- */
 function resolveProjectDir(env, payload, cwd) {
   if (env && typeof env.CURSOR_PROJECT_DIR === 'string' && env.CURSOR_PROJECT_DIR) {
     return env.CURSOR_PROJECT_DIR;
@@ -54,16 +40,19 @@ function resolveProjectDir(env, payload, cwd) {
   return cwd || process.cwd();
 }
 
-/** Export the env aliases legacy ECC scripts resolve their roots from. */
-function setupEnv(env, projectDir) {
-  const pluginRoot = env.CURSOR_PLUGIN_ROOT;
-  if (pluginRoot) {
-    env.CLAUDE_PLUGIN_ROOT = pluginRoot;
-    env.ECC_PLUGIN_ROOT = pluginRoot;
+function resolvePluginRoot(env, dirname) {
+  if (env && typeof env.CURSOR_PLUGIN_ROOT === 'string' && env.CURSOR_PLUGIN_ROOT.trim()) {
+    return env.CURSOR_PLUGIN_ROOT.trim();
   }
-  if (projectDir) {
-    env.CLAUDE_PROJECT_DIR = projectDir;
+  if (env && typeof env.ECC_PLUGIN_ROOT === 'string' && env.ECC_PLUGIN_ROOT.trim()) {
+    return env.ECC_PLUGIN_ROOT.trim();
   }
+  return dirname || __dirname;
+}
+
+function setupEnv(env, projectDir, pluginRoot) {
+  if (pluginRoot) env.ECC_PLUGIN_ROOT = pluginRoot;
+  if (projectDir) env.CURSOR_PROJECT_DIR = env.CURSOR_PROJECT_DIR || projectDir;
   return { pluginRoot: pluginRoot || null, projectDir: projectDir || null };
 }
 
@@ -92,44 +81,82 @@ function readStdin(done) {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => {
     data += chunk;
-    if (data.length > 4 * 1024 * 1024) finish();
+    if (data.length > MAX_STDIN_BYTES) finish();
   });
   process.stdin.on('end', finish);
   process.stdin.on('error', finish);
+  process.stdin.on('close', finish);
 }
 
 function parsePayload(raw) {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
+function loadCatalog(pluginRoot) {
+  const catalogPath = path.join(pluginRoot, 'hooks', 'catalog.json');
+  try {
+    return JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  } catch {
+    return { version: 1, entries: [] };
+  }
+}
+
+function writeStdout(value) {
+  if (value == null) return;
+  if (typeof value === 'string') {
+    process.stdout.write(value);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
 function main() {
   const event = resolveEvent(process.argv);
   readStdin(raw => {
+    let exitCode = 0;
     try {
       const payload = parsePayload(raw);
+      const pluginRoot = resolvePluginRoot(process.env, path.resolve(__dirname));
       const projectDir = resolveProjectDir(process.env, payload, process.cwd());
-      setupEnv(process.env, projectDir);
-      // Phase 1: skeleton only. Phase 6 dispatches hook-ids from
-      // cursor-plugin/maps/hook-map.json here (hook-flags, profiles,
-      // double-load dedup by hook-id).
-      void event;
+      setupEnv(process.env, projectDir, pluginRoot);
+      const adapter = require('./adapter-full');
+      const catalog = loadCatalog(pluginRoot);
+      const result = adapter.dispatch({
+        event,
+        payload,
+        raw,
+        pluginRoot,
+        projectDir,
+        catalog,
+        env: process.env,
+      });
+      if (result && result.stdout !== undefined) writeStdout(result.stdout);
+      if (result && result.exitCode === 2) exitCode = 2;
     } catch {
       // hooks must not crash the host
     }
-    process.exit(0);
+    process.exit(exitCode);
   });
 }
 
-// Form A loads this file via require(): run unless required from a .js
-// module (unit tests import the pure functions).
 const requiredFromJs = process.argv.some(a => typeof a === 'string' && a.endsWith('.js') && !a.endsWith('run.js'));
 if (require.main === module || !requiredFromJs) {
   main();
 }
 
-module.exports = { resolveEvent, resolveProjectDir, normalizeWorkspaceRoot, setupEnv, parsePayload };
+module.exports = {
+  resolveEvent,
+  resolveProjectDir,
+  normalizeWorkspaceRoot,
+  setupEnv,
+  parsePayload,
+  resolvePluginRoot,
+  loadCatalog,
+};
