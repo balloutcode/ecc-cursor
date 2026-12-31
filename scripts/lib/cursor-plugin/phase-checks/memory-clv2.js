@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const PLUGIN_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const REQUIRED = [
   'hooks/clv2-store.js',
   'hooks/clv2-gate.js',

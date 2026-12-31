@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * ecc-cursor plugin builder (phase 8: packaging).
+ * everything-grok-build plugin builder (phase 9: release).
  *
  * Reads upstream ECC sources (never modifies them), applies the transform
  * set (rules: paths->globs + native .cursor/rules copies + link fixes +
@@ -14,7 +14,7 @@
  * description, $ARGUMENTS block, skill-name collisions prefixed ecc-,
  * codeagent-wrapper commands replaced with subagent bodies; markdown:
  * rules/<ns>/<f>.md -> rules/<ns>-<f>.mdc references), and writes a ready
- * Cursor plugin to build/cursor-plugin/ecc-cursor/ plus a build report to
+ * Cursor plugin to build/cursor-plugin/everything-grok-build/ plus a build report to
  * build/cursor-plugin/report.json. Also regenerates
  * cursor-plugin/maps/agent-names.json (deterministic; phases 4-5 consume it).
  *
@@ -53,7 +53,7 @@ const { catalogFromHookMap, dispatchableEntries } = require('../lib/cursor-plugi
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
-let OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+let OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 let REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 let WRITE_REPORT = true;
 
@@ -602,10 +602,10 @@ function finishBuild(report, out = console) {
   const warnings = report.warnings || [];
   if (warnings.length > 0) {
     for (const warning of warnings) out.error(warning);
-    out.error(`ecc-cursor build failed: ${warnings.length} warning(s)`);
+    out.error(`everything-grok-build build failed: ${warnings.length} warning(s)`);
     return 1;
   }
-  out.log('ecc-cursor build OK (phase 8: packaging)');
+  out.log('everything-grok-build build OK (phase 9: release)');
   return 0;
 }
 
@@ -997,7 +997,9 @@ function build() {
     .replace(/\{\{SKILLS_COUNT\}\}/g, String(skillsCount))
     .replace(/\{\{COMMANDS_TOTAL\}\}/g, String(commands.ops.length))
     .replace(/\{\{COMMANDS_UPSTREAM\}\}/g, String(commands.upstreamCount))
-    .replace(/\{\{COMMANDS_OVERRIDES\}\}/g, String(commands.overrideNames.length));
+    .replace(/\{\{COMMANDS_OVERRIDES\}\}/g, String(commands.overrideNames.length))
+    .replace(/\{\{SCRIPTS_COUNT\}\}/g, String(scripts.files.length))
+    .replace(/\{\{HOOKS_EVENTS\}\}/g, String(hooks.hooksJson ? Object.keys(JSON.parse(hooks.hooksJson).hooks).length : 0));
 
   // static files
   const staticOps = [
@@ -1023,6 +1025,10 @@ function build() {
 
   // Replace the bundle so a previous hooks/hooks.json cannot survive an empty entries map.
   fs.rmSync(OUT_ROOT, { recursive: true, force: true });
+  const legacyRoot = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+  if (path.resolve(OUT_ROOT) !== path.resolve(legacyRoot)) {
+    fs.rmSync(legacyRoot, { recursive: true, force: true });
+  }
   fs.mkdirSync(OUT_ROOT, { recursive: true });
   let bytes = 0;
   for (const op of allOps) {
@@ -1069,7 +1075,8 @@ function build() {
     .sort();
 
   const report = {
-    phase: 8,
+    phase: 9,
+    plugin: 'everything-grok-build',
     profile: 'full',
     modules: {
       included: composition.fullModules,
@@ -1173,10 +1180,10 @@ function build() {
 function printHelp() {
   console.log(`Usage: node scripts/cursor-plugin/build.js [--out <plugin-dir>]
 
-Build the ecc-cursor plugin bundle.
+Build the everything-grok-build plugin bundle.
 
 Options:
-  --out <dir>    Write the plugin bundle to <dir> (default: build/cursor-plugin/ecc-cursor)
+  --out <dir>    Write the plugin bundle to <dir> (default: build/cursor-plugin/everything-grok-build)
   -h, --help     Show this help
 
 Examples:

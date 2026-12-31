@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Phase-5 command transform for the ecc-cursor build.
+ * Phase-5 command transform for the everything-grok-build build.
  *
  * Upstream commands are commands/<stem>.md with Claude frontmatter
  * (argument-hint, allowed-tools, model, ...) and Claude paths in the body.
@@ -114,7 +114,7 @@ function buildFrontmatter({ pluginName, description, argumentHint }) {
 }
 
 function pluginRootExpression() {
-  return "(function(){var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(e)return e;var h=process.env.USERPROFILE||process.env.HOME||o.homedir();return p.join(h,'.cursor','plugins','local','ecc-cursor');})()";
+  return "(function(){var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(e)return e;var h=process.env.USERPROFILE||process.env.HOME||o.homedir();return p.join(h,'.cursor','plugins','local','everything-grok-build');})()";
 }
 
 /** bash `VAR="$(node -e "...")"` with exactly one closing quote after the node program. */
@@ -228,7 +228,7 @@ function rewriteAstraReview(content) {
 }
 
 function sessionDirJs() {
-  return "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','ecc-cursor');}console.log(p.join(require(e+'/scripts/lib/agent-data-home').resolveAgentDataHome(),'session-data'))";
+  return "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','everything-grok-build');}console.log(p.join(require(e+'/scripts/lib/agent-data-home').resolveAgentDataHome(),'session-data'))";
 }
 
 function rewriteSessionStore(content) {
@@ -306,17 +306,17 @@ function rewriteUnshippedCommandScripts(content) {
     next = replaceFenceContaining(
       next,
       'scripts/auto-update.js',
-      'This plugin does not run the multi-platform installer. The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.'
+      'This plugin does not run the multi-platform installer. The Grok Build plugin updates through Customize or a repeat install-local from an everything-grok-build fork clone, then Developer: Reload Window.'
     );
     next = next.split('`install-apply.js`').join('the platform installer');
     next = next.split('Pull the latest ECC repo changes and reinstall the current managed targets.')
-      .join('The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.');
+      .join('The Grok Build plugin updates through Customize or a repeat install-local from an everything-grok-build fork clone, then Developer: Reload Window.');
     next = next.split([
       '- This command uses the recorded install-state request and reruns the platform installer after pulling the latest repo changes.',
       '- Reinstall is intentional: it handles upstream renames and deletions that `repair.js` cannot safely reconstruct from stale operations alone.',
       '- Use `--dry-run` first if you want to see the reconstructed reinstall plan before mutating anything.',
     ].join('\n')).join([
-      '- The Grok Build plugin updates through Customize or a repeat install-local from an ecc-cursor fork clone, then Developer: Reload Window.',
+      '- The Grok Build plugin updates through Customize or a repeat install-local from an everything-grok-build fork clone, then Developer: Reload Window.',
       '- This plugin does not reinstall other harness targets and does not run an installer dry-run.',
     ].join('\n'));
   }
@@ -358,14 +358,14 @@ function rewriteUnshippedCommandScripts(content) {
 function rewriteCostReportProse(content) {
   if (!content.includes('# Cost Report') || !content.includes('~/.claude/metrics/costs.jsonl')) return content;
   const pathText = '`~/.cursor/ecc/metrics/costs.jsonl`';
-  const note = 'The file appears after `stop:cost-tracker` is registered in phase 6. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`.';
+  const note = '`stop:cost-tracker` is not shipped in this plugin. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`.';
   return content
     .split('to\n`~/.claude/metrics/costs.jsonl`.')
     .join(`to ${pathText}.\n${note}`)
     .split('Check that `~/.claude/metrics/costs.jsonl` exists.')
     .join(`Check that ${pathText} exists. ${note}`)
     .split('Enable the stop:cost-tracker hook and finish a session first.')
-    .join('The cost log is not written until phase 6.');
+    .join('The cost log is not written in this plugin.');
 }
 
 const ARGV_NOTE = 'The user text after this command is one argv argument. Do not nest it inside shell quotes.';
@@ -479,7 +479,7 @@ function rewriteCommandSnippets(content) {
         const marker = 'console.log(r)")"';
         const at = line.lastIndexOf(marker);
         const rest = at >= 0 ? line.slice(at + marker.length) : '';
-        line = `ECC_ROOT="$(node -e "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','ecc-cursor');}console.log(e)")"${rest}`;
+        line = `ECC_ROOT="$(node -e "var p=require('path'),o=require('os');var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||'').trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,'.cursor','plugins','local','everything-grok-build');}console.log(e)")"${rest}`;
       } else if (line.includes('const _r = (function()')) {
         const marker = 'return d})();';
         const at = line.lastIndexOf(marker);
@@ -490,7 +490,7 @@ function rewriteCommandSnippets(content) {
     line = line.replace(/`CLAUDE_PLUGIN_ROOT`/g, '`ECC_PLUGIN_ROOT`');
     line = line.replace(
       'path.join(os.homedir(),".claude","metrics","costs.jsonl")',
-      'path.join(require((function(){var p=require("path"),o=require("os");var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||"").trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,".cursor","plugins","local","ecc-cursor");}return e;})()+"/scripts/lib/agent-data-home").resolveAgentDataHome(),"metrics","costs.jsonl")'
+      'path.join(require((function(){var p=require("path"),o=require("os");var e=(process.env.ECC_PLUGIN_ROOT||process.env.CURSOR_PLUGIN_ROOT||"").trim();if(!e){var h=process.env.USERPROFILE||process.env.HOME||o.homedir();e=p.join(h,".cursor","plugins","local","everything-grok-build");}return e;})()+"/scripts/lib/agent-data-home").resolveAgentDataHome(),"metrics","costs.jsonl")'
     );
     if (line !== original) count += 1;
     lines[i] = line;

@@ -22,7 +22,7 @@ const {
 } = require('../../scripts/cursor-plugin/validate');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const BUNDLE_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 
 function test(name, fn) {
   try {
@@ -477,14 +477,14 @@ function runTests() {
     try {
       const outcome = phaseCheck.run({ repoRoot: missing });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/ecc-cursor');
+      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/everything-grok-build');
     } finally {
       fs.rmSync(missing, { recursive: true, force: true });
     }
     withBundle({}, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/ecc-cursor/skills');
+      assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/everything-grok-build/skills');
     });
     withBundle({
       demo: validSkill('demo'),
@@ -864,7 +864,7 @@ function runTests() {
       fs.mkdirSync(bundle, { recursive: true });
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/ecc-cursor/skills');
+      assert.strictEqual(outcome.details, 'no built skills under build/cursor-plugin/everything-grok-build/skills');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -875,7 +875,7 @@ function runTests() {
       fs.writeFileSync(bundle, 'not a directory');
       const outcome = phaseCheck.run({ repoRoot: fileRoot });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/ecc-cursor');
+      assert.strictEqual(outcome.details, 'no built plugin under build/cursor-plugin/everything-grok-build');
     } finally {
       fs.rmSync(fileRoot, { recursive: true, force: true });
     }
@@ -1463,9 +1463,9 @@ function runTests() {
       encoding: 'utf8',
       cwd: REPO_ROOT,
     });
-    if (fs.existsSync(path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor', 'README.md'))) {
+    if (fs.existsSync(path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build', 'README.md'))) {
       assert.strictEqual(ok.status, 0, ok.stderr);
-      assert.strictEqual(String(ok.stdout).trim().split('\n')[0], 'ecc-cursor validate: agents 72, commands 107, skills 308, rules 99');
+      assert.strictEqual(String(ok.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 308, rules 99');
       assert.strictEqual(String(ok.stdout).trim().split('\n').pop(), 'validate OK (0 warning(s))');
     }
 
@@ -1484,7 +1484,7 @@ function runTests() {
 
     const missingReadme = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-noreadme2-'));
     try {
-      const bundle = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+      const bundle = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
       if (fs.existsSync(path.join(bundle, 'README.md'))) {
         fs.cpSync(bundle, missingReadme, { recursive: true });
         fs.unlinkSync(path.join(missingReadme, 'README.md'));
@@ -1494,7 +1494,7 @@ function runTests() {
         });
         assert.strictEqual(ran.status, 1);
         assert.ok(String(ran.stderr).includes('README.md missing'), ran.stderr);
-        assert.ok(String(ran.stdout).includes('ecc-cursor validate: agents '), ran.stdout);
+        assert.ok(String(ran.stdout).includes('everything-grok-build validate: agents '), ran.stdout);
       }
     } finally {
       fs.rmSync(missingReadme, { recursive: true, force: true });

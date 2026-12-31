@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ecc-cursor hook dispatcher (phase 6).
+ * everything-grok-build hook dispatcher.
  *
  * Every hooks.json entry calls this dispatcher with the Grok Build event name.
  * - Event name is ALWAYS process.argv.at(-1).

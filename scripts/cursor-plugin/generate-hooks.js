@@ -20,8 +20,8 @@ const { dispatchableEntries, catalogFromHookMap } = require('../lib/cursor-plugi
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const HOOK_MAP_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'hook-map.json');
-const OUT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor', 'hooks', 'hooks.json');
-const CATALOG_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor', 'hooks', 'catalog.json');
+const OUT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build', 'hooks', 'hooks.json');
+const CATALOG_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build', 'hooks', 'catalog.json');
 
 function loadHookMap(mapPath = HOOK_MAP_PATH) {
   return JSON.parse(fs.readFileSync(mapPath, 'utf8'));

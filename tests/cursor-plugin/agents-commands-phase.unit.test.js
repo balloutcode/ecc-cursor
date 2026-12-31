@@ -12,7 +12,7 @@ const S = require('../../scripts/lib/cursor-plugin/skills');
 const { loadPhaseProfile } = require('../../scripts/lib/cursor-plugin/verify');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const BUNDLE_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const temps = [];
 let passed = 0;
 let failed = 0;
@@ -564,14 +564,14 @@ t('phase check exact success and structural failures', () => {
         fs.rmSync(path.join(bundle, 'agents', name));
       }
     },
-  }, 'no built agents under build/cursor-plugin/ecc-cursor/agents');
+  }, 'no built agents under build/cursor-plugin/everything-grok-build/agents');
   runExact({
     mutate: (_d, bundle) => {
       for (const name of fs.readdirSync(path.join(bundle, 'commands'))) {
         fs.rmSync(path.join(bundle, 'commands', name));
       }
     },
-  }, 'no built commands under build/cursor-plugin/ecc-cursor/commands');
+  }, 'no built commands under build/cursor-plugin/everything-grok-build/commands');
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
   temps.push(dir);
   fs.mkdirSync(path.join(dir, 'build', 'cursor-plugin'), { recursive: true });
@@ -587,7 +587,7 @@ t('phase check reports unreadable plugin root', () => {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
   temps.push(dir);
   const parent = path.join(dir, 'build', 'cursor-plugin');
-  fs.mkdirSync(path.join(parent, 'ecc-cursor'), { recursive: true });
+  fs.mkdirSync(path.join(parent, 'everything-grok-build'), { recursive: true });
   fs.chmodSync(parent, 0);
   try {
     const outcome = phaseCheck.run({ repoRoot: dir });
@@ -775,7 +775,7 @@ t('phase check unreadable root includes the error message', () => {
   const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
   temps.push(dir);
   const parent = path.join(dir, 'build', 'cursor-plugin');
-  fs.mkdirSync(path.join(parent, 'ecc-cursor'), { recursive: true });
+  fs.mkdirSync(path.join(parent, 'everything-grok-build'), { recursive: true });
   fs.chmodSync(parent, 0);
   try {
     const outcome = phaseCheck.run({ repoRoot: dir });

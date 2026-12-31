@@ -1,0 +1,27 @@
+{
+  "id": "release",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "hooks", "module": "hooks" },
+    { "id": "memory-clv2", "module": "memory-clv2" },
+    { "id": "review-plugin-submission", "module": "packaging" },
+    { "id": "docs-reliability-review", "module": "release" }
+  ],
+  "bundleDiff": {
+    "mode": "allow",
+    "paths": [
+      ".cursor-plugin/plugin.json",
+      "README.md",
+      "CHANGELOG.md",
+      "skills/**",
+      "commands/**",
+      "scripts/**",
+      "agents/**",
+      "rules/**",
+      "hooks/**"
+    ]
+  },
+  "acceptance": "Phase 9 release: Everything Grok Build 1.0.0 ships as everything-grok-build; hooks, memory-clv2, packaging, and docs-reliability-review all pass as the single 1.0.0 release gate."
+}

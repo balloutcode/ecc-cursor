@@ -10,7 +10,7 @@ const { validateRules, validateSkills } = require('../../scripts/cursor-plugin/v
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const VALIDATE_JS = path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'validate.js');
-const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const BUNDLE_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const temps = [];
 let passed = 0;
 let failed = 0;

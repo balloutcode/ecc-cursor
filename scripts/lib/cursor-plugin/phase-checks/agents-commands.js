@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { inspectPlugin } = require('../agents-commands');
 
-const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const PLUGIN_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 
 function pluginRoot(repoRoot) {
   return path.join(repoRoot, ...PLUGIN_REL);
@@ -21,7 +21,7 @@ function run(ctx) {
     rootStat = fs.lstatSync(root);
   } catch (err) {
     if (err.code === 'ENOENT') {
-      return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
+      return { ok: false, details: 'no built plugin under build/cursor-plugin/everything-grok-build' };
     }
     return { ok: false, details: `plugin root unreadable: ${err.message}` };
   }
@@ -29,17 +29,17 @@ function run(ctx) {
     return { ok: false, details: 'symlink in plugin bundle: .' };
   }
   if (!rootStat.isDirectory()) {
-    return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
+    return { ok: false, details: 'no built plugin under build/cursor-plugin/everything-grok-build' };
   }
   const result = inspectPlugin(root);
   if (result.failures.length) {
     return { ok: false, details: result.failures[0] };
   }
   if (result.counts.agents === 0) {
-    return { ok: false, details: 'no built agents under build/cursor-plugin/ecc-cursor/agents' };
+    return { ok: false, details: 'no built agents under build/cursor-plugin/everything-grok-build/agents' };
   }
   if (result.counts.commands === 0) {
-    return { ok: false, details: 'no built commands under build/cursor-plugin/ecc-cursor/commands' };
+    return { ok: false, details: 'no built commands under build/cursor-plugin/everything-grok-build/commands' };
   }
   return {
     ok: true,

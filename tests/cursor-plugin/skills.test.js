@@ -20,7 +20,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const S = require('../../scripts/lib/cursor-plugin/skills');
 const R = require('../../scripts/lib/cursor-plugin/rules');
@@ -261,7 +261,8 @@ function runTests() {
     ).frontmatter;
     const doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
     assert.strictEqual(typeof doc.description, 'string');
-    assert.ok(doc.description.includes('phase 7:'), doc.description);
+    assert.ok(doc.description.includes('~/.cursor/ecc/memory/'), doc.description);
+    assert.ok(!/until phase [67]|phase 7:/.test(doc.description), doc.description);
   });
 
   // 4. .claude/ only on allowlisted lines
@@ -1471,20 +1472,20 @@ function runTests() {
     assert.deepStrictEqual(findBundleSymlinks(null), []);
     const missing = path.join('/tmp', 'ecc-missing-plugin-root-' + Date.now());
     assert.deepStrictEqual(findBundleSymlinks(missing), []);
-    assert.strictEqual(pluginRootFromArgv([]).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
-    assert.strictEqual(pluginRootFromArgv(null).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
+    assert.strictEqual(pluginRootFromArgv([]).endsWith(path.join('build', 'cursor-plugin', 'everything-grok-build')), true);
+    assert.strictEqual(pluginRootFromArgv(null).endsWith(path.join('build', 'cursor-plugin', 'everything-grok-build')), true);
     const rooted = pluginRootFromArgv(['--root', '/tmp/ecc-root-a']);
     assert.strictEqual(rooted, path.resolve('/tmp/ecc-root-a'));
     const eq = pluginRootFromArgv(['--root=/tmp/ecc-root-b']);
     assert.strictEqual(eq, path.resolve('/tmp/ecc-root-b'));
     assert.throws(() => pluginRootFromArgv(['--root']), /Missing --root value/);
     assert.throws(() => pluginRootFromArgv(['--root=']), /Missing --root value/);
-    assert.strictEqual(pluginRootFromArgv(['--other', 'x']).endsWith(path.join('build', 'cursor-plugin', 'ecc-cursor')), true);
+    assert.strictEqual(pluginRootFromArgv(['--other', 'x']).endsWith(path.join('build', 'cursor-plugin', 'everything-grok-build')), true);
     const r = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root']);
     assert.strictEqual(String(r.stderr || '').trim(), 'Missing --root value');
     const okCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
     assert.strictEqual(okCli.status, 0, okCli.stderr);
-    assert.strictEqual(String(okCli.stdout).trim().split('\n')[0], 'ecc-cursor validate: agents 72, commands 107, skills 308, rules 99');
+    assert.strictEqual(String(okCli.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 308, rules 99');
     assert.strictEqual(String(okCli.stdout).trim().split('\n').pop(), 'validate OK (0 warning(s))');
     const failCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', path.join('/tmp', 'ecc-validate-cli-missing-' + Date.now())]);
     assert.strictEqual(failCli.status, 1, failCli.stderr);
@@ -1641,7 +1642,7 @@ function runTests() {
     const loaded = runNode(['-e', "require('./scripts/cursor-plugin/validate'); console.log('loaded-validate')"]);
     assert.strictEqual(loaded.status, 0, loaded.stderr);
     assert.ok(String(loaded.stdout).includes('loaded-validate'), loaded.stdout);
-    assert.ok(!String(loaded.stdout).includes('ecc-cursor validate'), loaded.stdout);
+    assert.ok(!String(loaded.stdout).includes('everything-grok-build validate'), loaded.stdout);
 
     const mcpTmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-mcp-'));
     try {

@@ -134,7 +134,8 @@ function runBundleDiffCli(argv, options = {}) {
     if (!shaRes.ok) {
       return fail(shaRes.error);
     }
-    const liveBundle = path.join(REPO_ROOT, DEFAULT_BUNDLE_REL);
+    const { resolveBuiltBundleRoot } = require('../lib/cursor-plugin/plugin-id');
+    const liveBundle = resolveBuiltBundleRoot(REPO_ROOT);
     const spawnBuild = options.spawnNodeBuild || spawnNodeBuild;
     let build;
     try {

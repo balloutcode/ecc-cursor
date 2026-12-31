@@ -25,7 +25,7 @@ const T = require('../lib/cursor-plugin/transforms');
 const { loadAgentNameMap } = require('../lib/cursor-plugin/agent-names');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 
 function namesOf(dir, map) {
   if (!fs.existsSync(dir)) return new Set();
@@ -570,7 +570,7 @@ if (require.main === module) {
   }
   const warnMode = argv.includes('--warn');
   const { broken, summary, total } = checkLinks();
-  console.log(`ecc-cursor check-links (${warnMode ? 'warn' : 'fail'} mode)`);
+  console.log(`everything-grok-build check-links (${warnMode ? 'warn' : 'fail'} mode)`);
   for (const [type, s] of Object.entries(summary)) {
     console.log(`  ${type.padEnd(13)} broken targets: ${String(s.targets).padStart(4)}, reference sites: ${s.references}`);
   }
