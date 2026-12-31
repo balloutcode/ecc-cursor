@@ -17,8 +17,26 @@ const {
 } = require('../lib/cursor-plugin/review-ledger');
 const { REPO_ROOT } = require('../lib/cursor-plugin/bundle-diff');
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/review-ledger.js [path-to-review-ledger.json]
+
+Validate and summarize the cursor-plugin review ledger.
+
+Options:
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/review-ledger.js
+  node scripts/cursor-plugin/review-ledger.js cursor-plugin/maps/review-ledger.json
+`);
+}
+
 function main() {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
   const positionals = [];
   for (const arg of args) {
     if (arg.startsWith('-')) {

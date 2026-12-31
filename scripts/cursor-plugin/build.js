@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * ecc-cursor plugin builder (phase 6: hooks).
+ * ecc-cursor plugin builder (phase 8: packaging).
  *
  * Reads upstream ECC sources (never modifies them), applies the transform
  * set (rules: paths->globs + native .cursor/rules copies + link fixes +
@@ -53,8 +53,9 @@ const { catalogFromHookMap, dispatchableEntries } = require('../lib/cursor-plugi
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
-const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
+let OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+let REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
+let WRITE_REPORT = true;
 
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map(m => `node:${m}`)]);
 
@@ -604,7 +605,7 @@ function finishBuild(report, out = console) {
     out.error(`ecc-cursor build failed: ${warnings.length} warning(s)`);
     return 1;
   }
-  out.log('ecc-cursor build OK (phase 6: hooks)');
+  out.log('ecc-cursor build OK (phase 8: packaging)');
   return 0;
 }
 
@@ -1068,7 +1069,7 @@ function build() {
     .sort();
 
   const report = {
-    phase: 5,
+    phase: 8,
     profile: 'full',
     modules: {
       included: composition.fullModules,
@@ -1162,12 +1163,64 @@ function build() {
     claudeScanWarnings: claudeScan.warnings.length,
   };
 
-  fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true });
-  fs.writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  if (WRITE_REPORT) {
+    fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true });
+    fs.writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  }
   return report;
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/build.js [--out <plugin-dir>]
+
+Build the ecc-cursor plugin bundle.
+
+Options:
+  --out <dir>    Write the plugin bundle to <dir> (default: build/cursor-plugin/ecc-cursor)
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/build.js
+  node scripts/cursor-plugin/build.js --out /tmp/ecc-repro-example
+`);
+}
+
+function parseBuildArgv(argv) {
+  const args = { help: false, out: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--help' || a === '-h') args.help = true;
+    else if (a === '--out') {
+      const value = argv[++i];
+      if (!value) throw new Error('Missing --out value');
+      args.out = value;
+    } else if (typeof a === 'string' && a.startsWith('--out=')) {
+      const value = a.slice('--out='.length);
+      if (!value) throw new Error('Missing --out value');
+      args.out = value;
+    } else {
+      throw new Error(`Unknown argument: ${a}`);
+    }
+  }
+  return args;
+}
+
 if (require.main === module) {
+  let parsed;
+  try {
+    parsed = parseBuildArgv(process.argv.slice(2));
+  } catch (err) {
+    console.error(String(err.message || err).split('\n')[0]);
+    process.exit(1);
+  }
+  if (parsed.help) {
+    printHelp();
+    process.exit(0);
+  }
+  if (parsed.out) {
+    OUT_ROOT = path.resolve(parsed.out);
+    WRITE_REPORT = false;
+  }
   const report = build();
   const code = finishBuild(report);
   if (code !== 0) process.exit(code);

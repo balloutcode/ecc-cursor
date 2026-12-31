@@ -36,6 +36,10 @@ Options:
   --fast             Skip consumer harness audit (marked SKIPPED; does not fail exit)
   --allow-dirty      Dirty tree outside build/ is a warning, not FAIL
   -h, --help         Show this help
+
+Examples:
+  node scripts/cursor-plugin/verify.js --phase packaging --base origin/main
+  node scripts/cursor-plugin/verify.js --phase memory-clv2 --base origin/main
 `);
   process.exit(exitCode);
 }

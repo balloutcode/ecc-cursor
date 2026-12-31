@@ -31,7 +31,25 @@ function checkNode() {
   }
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/install-local.js
+
+Copy the built plugin into the local Grok Build plugins folder.
+
+Options:
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/install-local.js
+`);
+}
+
 if (require.main === module) {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
   checkNode();
   if (!fs.existsSync(path.join(SRC, '.cursor-plugin', 'plugin.json'))) {
     console.error('build output missing. Run: node scripts/cursor-plugin/build.js');

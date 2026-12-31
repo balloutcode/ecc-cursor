@@ -47,6 +47,11 @@ Generate:
 Check:
   --check <file|->        Lint a prompt file or stdin
   --json                  Machine-readable --check result
+  -h, --help              Show this help
+
+Examples:
+  node scripts/cursor-plugin/prompt-gen.js --role review --phase packaging
+  node scripts/cursor-plugin/prompt-gen.js --check /tmp/ecc-prompt.md
 `);
 }
 

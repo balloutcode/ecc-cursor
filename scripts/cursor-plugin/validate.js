@@ -26,6 +26,7 @@ const R = require('../lib/cursor-plugin/rules');
 const S = require('../lib/cursor-plugin/skills');
 const H = require('../lib/cursor-plugin/hooks');
 const AC = require('../lib/cursor-plugin/agents-commands');
+const { validatePluginManifest } = require('../lib/cursor-plugin/plugin-schema');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -140,6 +141,10 @@ function validateManifest() {
   } catch (err) {
     fail(`plugin.json is not valid JSON: ${err.message}`);
     return null;
+  }
+  const schemaResult = validatePluginManifest(manifest);
+  if (!schemaResult.ok) {
+    for (const msg of schemaResult.errors) fail(`plugin.json schema: ${msg}`);
   }
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(manifest.name || '')) {
     fail(`plugin.json name must be kebab-case, got '${manifest.name}'`);
@@ -488,9 +493,29 @@ module.exports = {
   SKILL_FRONTMATTER_ALLOWLIST,
 };
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/validate.js [--root <plugin-dir>]
+
+Validate the built ecc-cursor plugin bundle.
+
+Options:
+  --root <dir>   Plugin root (default: build/cursor-plugin/ecc-cursor)
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/validate.js
+  node scripts/cursor-plugin/validate.js --root build/cursor-plugin/ecc-cursor
+`);
+}
+
 if (S.same(require.main, module)) {
   try {
-    PLUGIN_ROOT = pluginRootFromArgv(process.argv.slice(2));
+    const argv = process.argv.slice(2);
+    if (argv.includes('--help') || argv.includes('-h')) {
+      printHelp();
+      process.exit(0);
+    }
+    PLUGIN_ROOT = pluginRootFromArgv(argv);
     validateSymlinks(PLUGIN_ROOT);
     const manifest = validateManifest();
     if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');

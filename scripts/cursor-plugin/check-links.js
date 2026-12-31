@@ -547,8 +547,28 @@ function checkLinks() {
   return { broken, summary, total };
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/check-links.js [--warn]
+
+Check built plugin markdown for broken component and relative links.
+
+Options:
+  --warn         Report broken links but exit 0
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/check-links.js
+  node scripts/cursor-plugin/check-links.js --warn
+`);
+}
+
 if (require.main === module) {
-  const warnMode = process.argv.includes('--warn');
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
+  const warnMode = argv.includes('--warn');
   const { broken, summary, total } = checkLinks();
   console.log(`ecc-cursor check-links (${warnMode ? 'warn' : 'fail'} mode)`);
   for (const [type, s] of Object.entries(summary)) {

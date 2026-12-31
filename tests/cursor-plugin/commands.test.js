@@ -248,7 +248,7 @@ function runTests() {
   }
 
   t('report: 107 commands, 15 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
-    assert.strictEqual(report.phase, 5);
+    assert.strictEqual(report.phase, 8);
     assert.strictEqual(report.counts.commands.total, 107);
     assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);

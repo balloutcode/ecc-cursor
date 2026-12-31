@@ -100,8 +100,28 @@ function checkHooksJson(outPath = OUT_PATH) {
   return { ok: true };
 }
 
+function printHelp() {
+  console.log(`Usage: node scripts/cursor-plugin/generate-hooks.js [--check]
+
+Generate hooks/hooks.json from cursor-plugin/maps/hook-map.json.
+
+Options:
+  --check        Compare the built hooks.json with hook-map.json; do not write
+  -h, --help     Show this help
+
+Examples:
+  node scripts/cursor-plugin/generate-hooks.js
+  node scripts/cursor-plugin/generate-hooks.js --check
+`);
+}
+
 if (require.main === module) {
-  const check = process.argv.includes('--check');
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    process.exit(0);
+  }
+  const check = argv.includes('--check');
   if (check) {
     const result = checkHooksJson();
     if (!result.ok) {
