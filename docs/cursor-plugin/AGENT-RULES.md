@@ -37,8 +37,11 @@ etc. — **this file wins**. Do not edit the root files to “fix” the conflic
 - One branch per phase or fix. Do **not** open a PR. Do **not** merge to `main`.
 - A branch diff stays within ~500 lines; split it when the change is larger.
   Phase `harness-6` (+~2100 lines: one mutation runner, library, and tests,
-  not divisible into working halves) is agreed as a single tool; ordinary
-  phases keep the ~500 line budget.
+  not divisible into working halves) is agreed as a single tool. A named
+  content phase (for example phase 6 hooks) may exceed ~500 lines when the
+  owner task requires the working half to ship together.
+- Pragmatic Mode (owner-approved 2026-12-31): reviewers judge real plugin
+  quality. See § Pragmatic Mode.
 - Never run `scripts/cursor-plugin/install-local.js` in any form.
 - Temp scripts only under `/tmp`; delete them before finishing.
 
@@ -60,8 +63,8 @@ The built plugin must describe **Grok Build** (formerly Cursor), not Claude Code
 - Headless Claude CLI as the runtime for this plugin.
 - Invented Grok Build capabilities.
 - Calling the current agent “Claude”.
-- Describing hooks or the CLv2 observer as **working** before their phases
-  (hooks: phase 6; CLv2 observer: phase 7; distribution: phase 8; docs: phase 9).
+- Describing the CLv2 observer as **working** before phase 7
+  (distribution: phase 8; docs: phase 9). Plugin hooks ship in phase 6.
 
 **Allowed native Grok Build surfaces** (verify against docs.grok.com/build):
 
@@ -93,10 +96,17 @@ The built plugin must describe **Grok Build** (formerly Cursor), not Claude Code
 
 ## Checks
 
-Run from repo root:
+Primary required gate (Pragmatic Mode):
 
 ```bash
-node scripts/cursor-plugin/verify.js --base <base>
+node scripts/cursor-plugin/verify.js --phase <phase> --base <base>
+```
+
+That command runs build, `validate.js`, the full cursor-plugin test suite,
+`bundle-diff`, `scope-guard`, `check-links`, `syntax-check`, and
+`git-status clean`. Also run from repo root when a report needs the tree diff:
+
+```bash
 node scripts/cursor-plugin/bundle-diff.js --base <base>
 ```
 
@@ -228,6 +238,10 @@ A review **finding** is only:
 4. **Wrong fact `statement` / `source`** in the registry;
 5. **Branch-rule violation** (five trees, install-local, no PR/merge, etc.).
 
+Under Pragmatic Mode, `VERDICT: NOT CLEAN` requires a real `CRITICAL`,
+`HIGH`, or `MEDIUM` bug (see § Pragmatic Mode). `LOW` style nits do not
+block CLEAN.
+
 For **harness code and tests** (`scripts/cursor-plugin/`, `scripts/lib/cursor-plugin/`,
 `tests/cursor-plugin/`), use the same **1–5** list: **3** includes a missing
 regression test or corpus `line` case for the reported behavior.
@@ -334,22 +348,42 @@ They must never enlarge it. `verify.js --phase` loads the profile (with
 `extends` + cycle protection) and runs any extra `checks` modules under
 `scripts/lib/cursor-plugin/phase-checks/`.
 
-## Mutation runner
+## Pragmatic Mode
 
-Fixer and reviewer run one shared runner, not a private mutator under `/tmp`:
+Owner-approved 2026-12-31. Future reviewers focus on real plugin quality.
+
+- Primary required gate: `verify.js --phase <phase> --base <base>` (build,
+  `validate.js`, full test suite, `bundle-diff`, `scope-guard`, `check-links`,
+  `syntax-check`, `git-status clean`).
+- `mutate.js` and `equivalent-mutants.json` are optional diagnostic tools.
+  They never block CLEAN, and mutant-allowlist proofs are not required.
+- **Blocking criteria for `VERDICT: NOT CLEAN`:** only real `CRITICAL`,
+  `HIGH`, or `MEDIUM` bugs that affect actual plugin behavior, security or
+  data safety, official Grok Build spec compliance, or a failing
+  `verify.js` / tests. Do not block CLEAN on `LOW` style nits, artificial
+  `chmod 000` / `kill -9` stress-tests of internal dev scripts, or exotic
+  synthetic strings absent from the plugin.
+- **2-chat per phase workflow:** one persistent Dev agent (`grok-4.7 xhigh`
+  for heavy phases, `reply` for fixes) + one independent Reviewer agent
+  (`grok-4.7 xhigh`, `reply` for follow-up verification) + a dedicated
+  `grok-4.7 low` merge agent.
+
+## Mutation runner (optional)
+
+`mutate.js` remains available as a diagnostic:
 
 ```bash
 node scripts/cursor-plugin/mutate.js --base <branch base> --files <every changed .js under scripts/> --tests <files>
 ```
 
-Paste the raw stdout in full. A `SURVIVED` line means the branch is not done.
-`ALLOWED` is only an id listed in `cursor-plugin/maps/equivalent-mutants.json`
-with a non-empty `proof` of strict equivalence on all inputs.
+A `SURVIVED` line is a diagnostic note, not a CLEAN blocker. `ALLOWED` may
+cite `cursor-plugin/maps/equivalent-mutants.json`. Do not require this runner
+before reporting CLEAN.
 
 ## Interim report
 
 Right after push, publish a short report before any long check: commit sha,
-`review-ledger.js` stdout, the verify `## SUMMARY` block, and the mutate totals.
+`review-ledger.js` stdout, and the verify `## SUMMARY` block.
 
 ## Agent error catalogue
 
@@ -358,6 +392,6 @@ Right after push, publish a short report before any long check: commit sha,
 - A dirty tree or `build/` — the runner restores both and exits 2 on `mutate: tree not restored`.
 - A report that never lands after push — send the interim report first.
 - Ledger totals baked into a test — count `reviews.length`, `verdict === 'clean'`, `entries.length`, and `status === 'closed'` from the raw JSON.
-- A branch over its stated budget — keep the budget in the task and stay inside it.
+- A branch over its stated budget — keep the budget in the task and stay inside it, unless the owner task names a phase that must ship as one working half.
 - A wrong `closedBy` — set it to the commit that contains the fix.
-- SIGKILL of `mutate.js` itself leaves the mutant in the tree; restore with `git checkout -- <file>` and check `git status` before committing.
+- SIGKILL of optional `mutate.js` itself leaves the mutant in the tree; restore with `git checkout -- <file>` and check `git status` before committing.
