@@ -18,11 +18,11 @@ const T = require('./transforms');
 
 const AGENT = 'ecc-[a-z0-9-]+';
 const SPAWN_AGENT_RE = new RegExp(
-  `\\b(?:use|launch|invoke|spawn|run|call|ask)\\s+(?:only\\s+)?(?:both agents|the\\s+|a\\s+)?[\`'\"]?${AGENT}\\b`,
+  `\\b(?:use|launch|invoke|spawn|run|call|ask)\\s+(?:only\\s+)?(?:both agents|the\\s+|a\\s+)?[\`'"“‘]?${AGENT}\\b`,
   'i'
 );
 const HANDOFF_RE = new RegExp(
-  `\\b(?:escalate to|hand off to|delegate to)\\s+[\`'\"]?${AGENT}\\b`,
+  `\\b(?:escalate to|hand off to|delegate to)\\s+[\`'"“‘]?${AGENT}\\b`,
   'i'
 );
 const BOTH_INVOKE_RE = /\b(?:invoke both agents|both agents should be invoked)\b/i;

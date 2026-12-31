@@ -550,8 +550,48 @@ t('backtick and curly-quoted example phrases stay verbatim', () => {
     nesting.rewriteNestedAgentSpawns('Use ecc-demo and say `ecc-other`\n'),
     'Ask the parent agent to use ecc-demo and say `ecc-other`\n'
   );
-  assert.equal(nesting.rewriteNestedAgentSpawns('Use “ecc-other”\n'), 'Use “ecc-other”\n');
-  assert.equal(nesting.rewriteNestedAgentSpawns('Use ‘ecc-other’\n'), 'Use ‘ecc-other’\n');
+  assert.equal(nesting.isSpawnInstruction('Use “ecc-other”'), true);
+  assert.equal(nesting.isSpawnInstruction('Use ‘ecc-other’'), true);
+  assert.equal(nesting.isSpawnInstruction('Launch “ecc-other” now'), true);
+  assert.equal(nesting.isSpawnInstruction('delegate to “ecc-other”'), true);
+  assert.equal(nesting.isSpawnInstruction('hand off to ‘ecc-other’'), true);
+  assert.equal(nesting.isSpawnInstruction('“ecc-other” should be invoked'), true);
+  assert.equal(nesting.isSpawnInstruction('‘ecc-other’ should be invoked'), true);
+  assert.deepEqual(nesting.findNestedSpawns('Use “ecc-other”\n'), ['Use “ecc-other”']);
+  assert.deepEqual(nesting.findNestedSpawns('Use ‘ecc-other’\n'), ['Use ‘ecc-other’']);
+  assert.deepEqual(nesting.findNestedSpawns('Launch “ecc-other” now\n'), ['Launch “ecc-other” now']);
+  assert.deepEqual(nesting.findNestedSpawns('delegate to “ecc-other”\n'), ['delegate to “ecc-other”']);
+  assert.deepEqual(nesting.findNestedSpawns('hand off to ‘ecc-other’\n'), ['hand off to ‘ecc-other’']);
+  assert.deepEqual(nesting.findNestedSpawns('“ecc-other” should be invoked\n'), ['“ecc-other” should be invoked']);
+  assert.deepEqual(nesting.findNestedSpawns('‘ecc-other’ should be invoked\n'), ['‘ecc-other’ should be invoked']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use “ecc-other”\n'),
+    'Ask the parent agent to use “ecc-other”\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ‘ecc-other’\n'),
+    'Ask the parent agent to use ‘ecc-other’\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Launch “ecc-other” now\n'),
+    'Ask the parent agent to launch “ecc-other” now\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('delegate to “ecc-other”\n'),
+    'ask the parent agent to delegate to “ecc-other”\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('hand off to ‘ecc-other’\n'),
+    'ask the parent agent to hand off to ‘ecc-other’\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('“ecc-other” should be invoked\n'),
+    '“ecc-other” should be invoked by the parent agent\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('‘ecc-other’ should be invoked\n'),
+    '‘ecc-other’ should be invoked by the parent agent\n'
+  );
   assert.deepEqual(nesting.findNestedSpawns('Use ecc-other and “notes”\n'), ['Use ecc-other and “notes”']);
   assert.equal(
     nesting.rewriteNestedAgentSpawns('Use ecc-other and “notes”\n'),

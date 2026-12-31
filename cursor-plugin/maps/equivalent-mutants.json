@@ -392,24 +392,8 @@
     "proof": "Curly double quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:56:37:3",
-    "proof": "A nested spawn phrase needs whitespace between the verb and the ecc agent, so a curly-quoted span with no whitespace cannot hide or create a spawn when stripped."
-  },
-  {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:56:37:1",
-    "proof": "A nested spawn phrase needs whitespace between the verb and the ecc agent, so always replacing a curly-quoted span with space cannot hide or create a spawn."
-  },
-  {
     "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:58:14:8",
     "proof": "Curly single quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:58:84:3",
-    "proof": "A nested spawn phrase needs whitespace between the verb and the ecc agent, so a curly-quoted span with no whitespace cannot hide or create a spawn when stripped."
-  },
-  {
-    "id": "logic:scripts/lib/cursor-plugin/agent-nesting.js:58:84:2",
-    "proof": "A nested spawn phrase needs whitespace between the verb and the ecc agent, so always replacing a curly-quoted span with space cannot hide or create a spawn."
   },
   {
     "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:106:14:3",
