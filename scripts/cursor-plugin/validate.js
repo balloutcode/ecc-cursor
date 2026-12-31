@@ -93,7 +93,7 @@ function validateSymlinks(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   return hits;
 }
 
-function listMd(dir, ext) {
+function listMd(dir, ext, onError) {
   if (!fs.existsSync(dir)) return [];
   const out = [];
   const walk = d => {
@@ -103,8 +103,9 @@ function listMd(dir, ext) {
       if (e.isDirectory()) walk(full);
       else if (e.isFile() && e.name.endsWith(ext)) out.push(full);
     }
-    } catch {
-      return;
+    } catch (err) {
+      if (onError) onError(d, err);
+      else throw err;
     }
   };
   walk(dir);
@@ -172,7 +173,7 @@ function validateAgents() {
   for (const msg of result.failures.filter(item => inspectFailureFor(item, ['agents']))) fail(msg);
   let files = [];
   try {
-    files = listMd(path.join(PLUGIN_ROOT, 'agents'), '.md');
+    files = listMd(path.join(PLUGIN_ROOT, 'agents'), '.md', () => {});
   } catch {
     files = [];
   }
@@ -196,7 +197,7 @@ function validateCommands() {
   for (const msg of result.failures.filter(item => inspectFailureFor(item, ['commands', 'skills']))) fail(msg);
   let files = [];
   try {
-    files = listMd(path.join(PLUGIN_ROOT, 'commands'), '.md');
+    files = listMd(path.join(PLUGIN_ROOT, 'commands'), '.md', () => {});
   } catch {
     files = [];
   }
@@ -322,7 +323,11 @@ function validateSkills(pluginRoot = PLUGIN_ROOT, failFn = fail) {
 
 function validateRules(pluginRoot = PLUGIN_ROOT, failFn = fail) {
   let count = 0;
-  for (const file of listMd(path.join(pluginRoot, 'rules'), '.mdc')) {
+  const rulesRoot = path.join(pluginRoot, 'rules');
+  const onUnreadable = (d, err) => {
+    failFn(`${toPosixRel(pluginRoot, d)}: unreadable (${err.code || err.message})`);
+  };
+  for (const file of listMd(rulesRoot, '.mdc', onUnreadable)) {
     count += 1;
     const content = fs.readFileSync(file, 'utf8');
     const rel = path.relative(pluginRoot, file);

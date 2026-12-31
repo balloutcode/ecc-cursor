@@ -10,7 +10,7 @@ const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/agents-
 const { inspectPlugin } = require('../../scripts/lib/cursor-plugin/agents-commands');
 const ledgerCheck = require('../../scripts/lib/cursor-plugin/phase-checks/review-ledger');
 const C = require('../../scripts/lib/cursor-plugin/commands');
-const { pluginRootFromArgv, inspectFailureFor } = require('../../scripts/cursor-plugin/validate');
+const { pluginRootFromArgv, inspectFailureFor, validateRules } = require('../../scripts/cursor-plugin/validate');
 const links = require('../../scripts/cursor-plugin/check-links');
 const { commandRenamedAway, scanTokenRefs } = links;
 
@@ -612,6 +612,25 @@ t('validate and check-links helpers cover renamed commands and prefixes', () => 
     assert.equal(r.status, 1);
     assert.equal(text.split('commands/alias.md: symlink').length - 1, 1);
   });
+});
+
+
+t('validateRules records unreadable rules without an error code', () => {
+  const dir = fs.mkdtempSync(path.join('/tmp', 'ecc-ac-'));
+  temps.push(dir);
+  fs.mkdirSync(path.join(dir, 'rules'));
+  const orig = fs.readdirSync;
+  fs.readdirSync = (p, ...rest) => {
+    if (p === path.join(dir, 'rules')) throw new Error('rules-no-code');
+    return orig(p, ...rest);
+  };
+  const fails = [];
+  try {
+    validateRules(dir, msg => fails.push(msg));
+  } finally {
+    fs.readdirSync = orig;
+  }
+  assert.deepEqual(fails, ['rules: unreadable (rules-no-code)']);
 });
 
 

@@ -1,9 +1,5 @@
 [
   {
-    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:85:7:5",
-    "proof": "A Buffer index past the end is undefined. undefined === 0xEF, 0xBB, or 0xBF is false, so a buffer shorter than 3 bytes cannot satisfy the byte checks and the length guard is redundant."
-  },
-  {
     "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:85:33",
     "proof": "Buffer bytes are numbers, and 0xEF is a number, so == and === agree for every buffer index."
   },
@@ -244,8 +240,12 @@
     "proof": "The slash rewriter lookahead rejects a match when the next character is a word character, slash, hyphen, or a dot followed by a word character. Every kept name is kebab-case, so a shorter built-in that prefixes a longer token cannot win, and JavaScript alternation backtracking yields the same rewrite without the length sort."
   },
   {
-    "id": "eq:scripts/cursor-plugin/validate.js:166:9",
+    "id": "eq:scripts/cursor-plugin/validate.js:167:9",
     "proof": "inspectFailureFor is called with string failure messages and string prefixes, so === and == agree on the exact-prefix comparison."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/validate.js:107:11:3",
+    "proof": "validateAgents, validateCommands, and validateRules all pass an onError function, so treating the callback as always present still invokes that function on a readdir error."
   },
   {
     "id": "cond:scripts/cursor-plugin/check-links.js:131:9:2",
@@ -357,11 +357,11 @@
   },
   {
     "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:44",
-    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra trailing interior character still leaves two non-space tokens, so multi-word classification is unchanged."
+    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra leading interior character still leaves two non-space tokens, so multi-word classification is unchanged."
   },
   {
     "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:48",
-    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra leading interior character still leaves two non-space tokens, so multi-word classification is unchanged."
+    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra trailing interior character still leaves two non-space tokens, so multi-word classification is unchanged."
   },
   {
     "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:104:10",

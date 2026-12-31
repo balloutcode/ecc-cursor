@@ -391,6 +391,14 @@ t('inspectPlugin reports exact content and frontmatter failures', () => {
   }, 'agents/ecc-demo.md: BOM');
   inspectExact({
     mutate: (_d, bundle) => {
+      fs.writeFileSync(path.join(bundle, 'agents', 'ecc-demo.md'), Buffer.concat([
+        Buffer.from([0xEF, 0xBB, 0xBE]),
+        Buffer.from(validAgent('ecc-demo')),
+      ]));
+    },
+  }, 'agents/ecc-demo.md: missing or empty YAML frontmatter');
+  inspectExact({
+    mutate: (_d, bundle) => {
       fs.writeFileSync(path.join(bundle, 'commands', 'notes.md'), Buffer.from('---\nname: notes\ndescription: x\0y\n---\n'));
     },
   }, 'commands/notes.md: NUL byte');
@@ -620,6 +628,22 @@ t('mutation edges: stubbed lstat and read failures', () => {
     try {
       const result = inspectPlugin(bundle);
       assert.ok(result.failures.includes('agents/ecc-demo.md: unreadable (EIO)'), result.failures.join(' | '));
+    } finally {
+      fs.readFileSync = origRead;
+    }
+    fs.readFileSync = (p, ...rest) => {
+      if (p === target) {
+        return {
+          length: 2, 0: 0xEF, 1: 0xBB, 2: 0xBF,
+          includes: () => false,
+          toString: () => validAgent('ecc-demo'),
+        };
+      }
+      return origRead(p, ...rest);
+    };
+    try {
+      const result = inspectPlugin(bundle);
+      assert.equal(result.failures.some(msg => msg.endsWith(': BOM')), false, result.failures.join(' | '));
     } finally {
       fs.readFileSync = origRead;
     }
@@ -897,6 +921,49 @@ t('validate CLI chmod 000 agent command and agents dir emit FAIL EACCES', () => 
       assertFailClosed(runCli(bundle), 'agents/: unreadable \\(EACCES\\)');
     } finally {
       fs.chmodSync(path.join(bundle, 'agents'), 0o755);
+    }
+  });
+  withBundle({
+    commands: { 'ecc-plan': validCommand('ecc-plan') },
+    mutate: (_d, bundle) => fs.chmodSync(path.join(bundle, 'commands'), 0),
+  }, (_d, bundle) => {
+    try {
+      assertFailClosed(runCli(bundle), 'commands/: unreadable \\(EACCES\\)');
+    } finally {
+      fs.chmodSync(path.join(bundle, 'commands'), 0o755);
+    }
+  });
+  withBundle({
+    mutate: (_d, bundle) => {
+      seedValidateRoot(bundle);
+      fs.writeFileSync(
+        path.join(bundle, 'rules', 'ok.mdc'),
+        '---\ndescription: "x"\nalwaysApply: true\n---\n\n# ok\n',
+      );
+      fs.chmodSync(path.join(bundle, 'rules'), 0);
+    },
+  }, (_d, bundle) => {
+    try {
+      assertFailClosed(runCli(bundle), 'rules: unreadable \\(EACCES\\)');
+    } finally {
+      fs.chmodSync(path.join(bundle, 'rules'), 0o755);
+    }
+  });
+  withBundle({
+    mutate: (_d, bundle) => {
+      seedValidateRoot(bundle);
+      fs.mkdirSync(path.join(bundle, 'rules', 'nested'));
+      fs.writeFileSync(
+        path.join(bundle, 'rules', 'nested', 'n.mdc'),
+        '---\ndescription: "x"\nalwaysApply: true\n---\n\n# nested\n',
+      );
+      fs.chmodSync(path.join(bundle, 'rules', 'nested'), 0);
+    },
+  }, (_d, bundle) => {
+    try {
+      assertFailClosed(runCli(bundle), 'rules/nested: unreadable \\(EACCES\\)');
+    } finally {
+      fs.chmodSync(path.join(bundle, 'rules', 'nested'), 0o755);
     }
   });
 });
