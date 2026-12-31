@@ -1,0 +1,17 @@
+{
+  "id": "memory-clv2",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "hooks", "module": "hooks" },
+    { "id": "memory-clv2", "module": "memory-clv2" }
+  ],
+  "bundleDiff": {
+    "mode": "allow",
+    "paths": [
+      "hooks/**"
+    ]
+  },
+  "acceptance": "Phase 7 memory/CLv2: native Node store, stop gating, sessionStart injection, preCompact checkpoints, and instinct CLI ship under hooks/; memory-clv2 phase-check reports store, gate, and CLI files."
+}
