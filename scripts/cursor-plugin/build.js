@@ -44,6 +44,7 @@ const N = require('../lib/cursor-plugin/agent-names');
 const S = require('../lib/cursor-plugin/skills');
 const C = require('../lib/cursor-plugin/commands');
 const { createAgentRefTransform } = require('../lib/cursor-plugin/agent-refs');
+const { rewriteNestedAgentSpawns } = require('../lib/cursor-plugin/agent-nesting');
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../lib/cursor-plugin/mcp');
 const { scanClaudeBundle, scanBarePluginRoot, scanUnbalancedMarkdownFences } = require('../lib/cursor-plugin/claude-bundle-scan');
 const { parseAllAgents } = require('../lib/agent-ir');
@@ -228,7 +229,7 @@ function collectAgents(warnings, ruleRefs, agentRefs, nameMap, agentOverrides, c
     const renamed = agentRefs(ruleRefs(tooled));
     renamedRefs += renamed.replacements;
     structuredRefs += renamed.structuredReplacements || 0;
-    return T.stripClaudeModelPins(renamed.content);
+    return rewriteNestedAgentSpawns(T.stripClaudeModelPins(renamed.content));
   };
   const { results, warnings: emitWarnings, stats } = E.emitAllCursorAgents(irs, { nameMap, transformBody });
   warnings.push(...emitWarnings);
@@ -342,12 +343,19 @@ function prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs, commandExc
     slashRewrites: 0,
     allowedToolsRestated: 0,
   };
-  const renames = {};
   const commandNames = fs.readdirSync(path.join(REPO_ROOT, 'commands'))
     .filter(f => f.endsWith('.md'))
     .map(f => f.slice(0, -3));
-  for (const stem of commandNames) {
-    if (builtSkills.has(stem)) renames[stem] = C.pluginCommandName(stem, builtSkills);
+  const overrideRoot = path.join(LAYER_ROOT, 'overrides', 'commands');
+  if (fs.existsSync(overrideRoot)) {
+    for (const f of fs.readdirSync(overrideRoot).filter(name => name.endsWith('.md'))) {
+      commandNames.push(f.slice(0, -3));
+    }
+  }
+  const allRenames = C.commandRenames(commandNames, builtSkills);
+  const renames = {};
+  for (const [stem, plugin] of Object.entries(allRenames)) {
+    if (builtSkills.has(stem)) renames[stem] = plugin;
   }
   const commandTransform = C.createCommandTransform({
     repoRoot: REPO_ROOT,
@@ -358,7 +366,7 @@ function prepareCommands({ pathMap, builtSkills, ruleRefs, agentRefs, commandExc
     renames,
   });
   const commands = collectCommands(commandTransform, builtSkills, commandStats, commandExclusions);
-  return { commands, commandStats };
+  return { commands, commandStats, renames: allRenames };
 }
 
 function collectCommands(commandTransform, skillNames, stats, commandExclusions) {
@@ -920,13 +928,14 @@ function build() {
   const codeRewriter = S.createSkillCodeRewriter({ pathMap, builtSkills });
   const skills = collectSkills(composition.skillSet, exclusions, skillTransform, codeRewriter);
   const contexts = collectContexts();
-  const { commands, commandStats } = prepareCommands({
+  const { commands, commandStats, renames: commandRenames } = prepareCommands({
     pathMap,
     builtSkills,
     ruleRefs,
     agentRefs,
     commandExclusions: exclusions.commands || {},
   });
+  const builtinSlash = C.createBuiltinSlashRewriter(commandRenames);
   const hooks = collectHooks(hookMap);
   skipped.push(...rules.skipped, ...skills.skipped, ...(commands.skipped || []));
 
@@ -1015,7 +1024,13 @@ function build() {
   for (const op of allOps) {
     const dest = path.join(OUT_ROOT, op.destRel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    const content = op.transform ? op.transform(fs.readFileSync(op.srcAbs, 'utf8')) : fs.readFileSync(op.srcAbs);
+    let content = op.transform ? op.transform(fs.readFileSync(op.srcAbs, 'utf8')) : fs.readFileSync(op.srcAbs);
+    if (typeof content === 'string' && /\.(md|mdc)$/i.test(op.destRel)) {
+      content = builtinSlash(content).content;
+      if (T.toPosix(op.destRel) === 'commands/ecc-memory.md') {
+        content = content.split('`/ecc-memory` (alias `/mem`)').join('the built-in memories command (alias `/mem`)');
+      }
+    }
     fs.writeFileSync(dest, content);
     bytes += typeof content === 'string' ? Buffer.byteLength(content) : content.length;
   }

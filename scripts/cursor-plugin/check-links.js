@@ -115,6 +115,10 @@ function commandRenamedToSkill(name, ctx) {
   return ctx.builtSkills.has(name) && ctx.builtCommands.has(`ecc-${name}`);
 }
 
+function commandRenamedAway(name, ctx) {
+  return ctx.builtCommands.has(`ecc-${name}`) && !ctx.builtCommands.has(name);
+}
+
 function scanTokenRefs(tokens, file, ctx) {
   for (const eccName of ctx.eccAgentNames) {
     if (tokens.has(eccName) && !ctx.builtAgents.has(eccName)) ctx.add('agents', eccName, file);
@@ -124,7 +128,7 @@ function scanTokenRefs(tokens, file, ctx) {
   }
   for (const name of ctx.repoCommands) {
     if (!tokens.has(name) || ctx.builtCommands.has(name)) continue;
-    if (commandRenamedToSkill(name, ctx)) continue;
+    if (commandRenamedToSkill(name, ctx) || commandRenamedAway(name, ctx)) continue;
     ctx.add('commands', name, file);
   }
 }
@@ -562,4 +566,4 @@ if (require.main === module) {
   if (!warnMode && total > 0) process.exit(1);
 }
 
-module.exports = { checkLinks, missingWorkflowTargets, unresolvedRelativeLinks, missingCommandPaths };
+module.exports = { checkLinks, missingWorkflowTargets, unresolvedRelativeLinks, missingCommandPaths, commandRenamedAway, scanTokenRefs };

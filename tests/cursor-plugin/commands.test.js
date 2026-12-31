@@ -22,9 +22,9 @@ const { checkLinks } = require('../../scripts/cursor-plugin/check-links');
 const { lineHasMarker, stripAllowlisted } = require('../../scripts/lib/cursor-plugin/claude-bundle-scan');
 
 const COLLISIONS = [
-  'ecc-guide', 'issue-review', 'marketing-campaign', 'orch-add-feature', 'orch-build-mvp',
-  'orch-change-feature', 'orch-fix-defect', 'orch-refine-code', 'plan-canvas', 'security-scan',
-  'token-card',
+  'ecc-guide', 'issue-review', 'learn', 'marketing-campaign', 'memory', 'orch-add-feature', 'orch-build-mvp',
+  'orch-change-feature', 'orch-fix-defect', 'orch-refine-code', 'plan', 'plan-canvas', 'security-scan',
+  'sessions', 'token-card',
 ];
 const WRAPPER_COMMANDS = ['multi-backend', 'multi-execute', 'multi-frontend', 'multi-plan', 'multi-workflow', 'orch-review', 'santa-loop'];
 const BODY_REPLACEMENTS = [...WRAPPER_COMMANDS, 'astra-review', 'auto-update', 'project-init'].sort();
@@ -149,7 +149,10 @@ function runTests() {
 
   t('plugin command names: skill collisions gain an ecc- prefix', () => {
     const skills = new Set(['plan-canvas', 'ecc-guide', 'tdd']);
-    assert.strictEqual(C.pluginCommandName('plan', skills), 'plan');
+    assert.strictEqual(C.pluginCommandName('plan', skills), 'ecc-plan');
+    assert.strictEqual(C.pluginCommandName('learn', skills), 'ecc-learn');
+    assert.strictEqual(C.pluginCommandName('memory', skills), 'ecc-memory');
+    assert.strictEqual(C.pluginCommandName('sessions', skills), 'ecc-sessions');
     assert.strictEqual(C.pluginCommandName('plan-canvas', skills), 'ecc-plan-canvas');
     assert.strictEqual(C.pluginCommandName('ecc-guide', skills), 'ecc-ecc-guide');
     assert.strictEqual(C.pluginCommandName('tdd', new Set()), 'tdd');
@@ -244,7 +247,7 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report: 107 commands, 11 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
+  t('report: 107 commands, 15 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
     assert.strictEqual(report.phase, 5);
     assert.strictEqual(report.counts.commands.total, 107);
     assert.strictEqual(report.counts.commands.upstream, 95);
@@ -274,7 +277,9 @@ function runTests() {
     for (const name of COLLISIONS) {
       assert.ok(!builtCommands.has(name), `colliding command kept its skill name: ${name}`);
       assert.ok(builtCommands.has(`ecc-${name}`), `missing renamed command ecc-${name}`);
-      assert.ok(builtSkills.has(name), `skill removed while renaming the command: ${name}`);
+      if (!S.collidesWithBuiltinSlashCommand(name)) {
+        assert.ok(builtSkills.has(name), `skill removed while renaming the command: ${name}`);
+      }
     }
     for (const file of walkMd(commandsDir)) {
       const content = fs.readFileSync(file, 'utf8');
@@ -301,7 +306,8 @@ function runTests() {
 
   t('legacy shims alias a skill that is in the build', () => {
     for (const name of SHIMS) {
-      const content = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
+      const pluginName = C.pluginCommandName(name, builtSkills);
+      const content = fs.readFileSync(path.join(commandsDir, `${pluginName}.md`), 'utf8');
       const tokens = content.split(/[^a-z0-9-]+/).filter(token => builtSkills.has(token));
       assert.ok(tokens.length > 0, `${name} does not name a built skill`);
     }
@@ -389,10 +395,10 @@ function runTests() {
   });
 
   t('plan-prd -> plan -> tdd-workflow -> code-review -> pr nodes exist and name real agents', () => {
-    const requiredCommands = ['plan-prd', 'plan', 'code-review', 'pr'];
+    const requiredCommands = ['plan-prd', 'ecc-plan', 'code-review', 'pr'];
     for (const name of requiredCommands) assert.ok(builtCommands.has(name), `missing command ${name}`);
     assert.ok(builtSkills.has('tdd-workflow'), 'missing tdd-workflow skill');
-    const plan = fs.readFileSync(path.join(commandsDir, 'plan.md'), 'utf8');
+    const plan = fs.readFileSync(path.join(commandsDir, 'ecc-plan.md'), 'utf8');
     const review = fs.readFileSync(path.join(commandsDir, 'code-review.md'), 'utf8');
     const agentsDir = path.join(OUT_ROOT, 'agents');
     assert.ok(plan.includes('ecc-planner'), 'plan does not name ecc-planner');
@@ -511,7 +517,7 @@ function runTests() {
     const commandExclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')).commands;
     assert.ok(Object.prototype.hasOwnProperty.call(commandExclusions, 'loop-status'), 'loop-status exclusion missing');
     assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
-    assert.ok(!read('sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
+    assert.ok(!read('ecc-sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');
@@ -545,7 +551,7 @@ function runTests() {
     assert.ok(save.includes('agent data home (`~/.cursor/ecc` by default'), 'save-session does not name ~/.cursor/ecc as the agent data home');
     assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(save), 'save-session still calls session-data the agent data home');
     assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
-    const sessions = read('sessions');
+    const sessions = read('ecc-sessions');
     assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
     assert.ok(sessions.includes('agent data home (`~/.cursor/ecc` by default)'), 'sessions does not name ~/.cursor/ecc as the agent data home');
     assert.ok(sessions.includes('sessions directory `~/.cursor/ecc/session-data/`'), 'sessions does not name the sessions directory');
@@ -578,7 +584,7 @@ function runTests() {
         assert.ok(line.includes('console.log(e)")" &&'), `${name} ECC_ROOT tail: ${line.slice(-40)}`);
       }
     }
-    const sessions = fs.readFileSync(path.join(commandsDir, 'sessions.md'), 'utf8');
+    const sessions = fs.readFileSync(path.join(commandsDir, 'ecc-sessions.md'), 'utf8');
     assert.ok(!sessions.includes(')")""'), 'sessions.md has a doubled closing quote');
     assert.ok(sessions.includes("const _r = (function(){var p=require('path'),o=require('os');"), 'sessions.md lost the _r resolver');
     assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','ecc-cursor');})();"), 'sessions.md _r resolver is incomplete');
@@ -613,7 +619,7 @@ function runTests() {
         assert.ok(argumentQuotedOnce(body), `${path.basename(file)} has an angle placeholder outside one pair of quotes`);
       }
     }
-    const sessions = fs.readFileSync(path.join(commandsDir, 'sessions.md'), 'utf8');
+    const sessions = fs.readFileSync(path.join(commandsDir, 'ecc-sessions.md'), 'utf8');
     const sessionsFences = shellBodies(sessions, /^(?:bash|sh|shell|zsh)$/i);
     assert.ok(sessionsFences.some(body => body.includes('node -e "') && argumentQuotedOnce(body, '<arguments>')), 'sessions node -e argument is not inside one pair of quotes');
     assert.ok(!sessions.includes('""<arguments>""'), 'sessions argument was quoted twice');

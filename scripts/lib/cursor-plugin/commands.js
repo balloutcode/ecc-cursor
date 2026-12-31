@@ -29,7 +29,33 @@ const BODY_DIR = path.join('cursor-plugin', 'overrides', 'command-bodies');
 
 function pluginCommandName(stem, skillNames) {
   if (skillNames && skillNames.has(stem)) return `ecc-${stem}`;
+  if (S.collidesWithBuiltinSlashCommand(stem)) return `ecc-${stem}`;
   return stem;
+}
+
+function commandRenames(stems, skillNames) {
+  const renames = {};
+  for (const stem of stems || []) {
+    const plugin = pluginCommandName(stem, skillNames);
+    if (plugin !== stem) renames[stem] = plugin;
+  }
+  return renames;
+}
+
+function createBuiltinSlashRewriter(renames) {
+  const entries = Object.entries(renames || {}).filter(([stem]) => S.collidesWithBuiltinSlashCommand(stem));
+  if (entries.length === 0) return content => ({ content, count: 0 });
+  const map = Object.fromEntries(entries);
+  const names = entries.map(([stem]) => stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length);
+  const re = new RegExp(`(^|[\\s\`"(])/((?:${names.join('|')}))(?![\\w/-])`, 'g');
+  return content => {
+    let count = 0;
+    const out = String(content).replace(re, (match, lead, name) => {
+      count += 1;
+      return `${lead}/${map[name]}`;
+    });
+    return { content: out, count };
+  };
 }
 
 function unquote(raw) {
@@ -704,7 +730,9 @@ function createCommandTransform(opts) {
 module.exports = {
   BODY_DIR,
   pluginCommandName,
+  commandRenames,
   createSlashRewriter,
+  createBuiltinSlashRewriter,
   createCommandTransform,
   loadReplacement,
   rewriteCommandSnippets,

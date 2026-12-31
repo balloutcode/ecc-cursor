@@ -24,6 +24,7 @@ const yaml = require('js-yaml');
 const T = require('../lib/cursor-plugin/transforms');
 const R = require('../lib/cursor-plugin/rules');
 const S = require('../lib/cursor-plugin/skills');
+const AC = require('../lib/cursor-plugin/agents-commands');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
@@ -156,67 +157,36 @@ function validateManifest() {
   return manifest;
 }
 
+function inspectFailureFor(msg, prefixes) {
+  return prefixes.some(prefix => (
+    msg === prefix || msg.startsWith(`${prefix}/`) || msg.startsWith(`${prefix}:`)
+  ));
+}
+
 function validateAgents() {
-  let count = 0;
+  const result = AC.inspectPlugin(PLUGIN_ROOT);
+  for (const msg of result.failures.filter(item => inspectFailureFor(item, ['agents']))) fail(msg);
   for (const file of listMd(path.join(PLUGIN_ROOT, 'agents'), '.md')) {
-    count += 1;
     const content = fs.readFileSync(file, 'utf8');
-    const fm = T.splitFrontmatter(content).frontmatter;
     const rel = path.relative(PLUGIN_ROOT, file);
-    if (!fm) {
-      fail(`agent without frontmatter: ${rel}`);
-      continue;
-    }
-    const name = T.getFrontmatterField(fm, 'name');
-    if (!name) fail(`agent without name: ${rel}`);
-    // phase 3: plugin agents are ecc-<id>; file name must equal the agent name
-    const fileBase = path.basename(file, '.md');
-    if (name && name !== fileBase) fail(`agent name '${name}' != filename '${fileBase}': ${rel}`);
-    if (name && !name.startsWith('ecc-')) fail(`agent name without ecc- prefix: ${rel}`);
-    if (!T.getFrontmatterField(fm, 'description')) fail(`agent without description: ${rel}`);
     if (T.hasForbiddenModel(content)) {
       fail(`agent with Claude model id: ${rel} (must be 'model: inherit')`);
     }
-    const model = T.getFrontmatterField(fm, 'model');
-    if (model !== 'inherit') fail(`agent model must be 'inherit': ${rel}`);
-    // Cursor subagent frontmatter allowlist (cursor.com/docs/subagents):
-    // name, description, model, readonly, is_background
-    if (/^tools:/m.test(fm)) fail(`agent still has a tools: allowlist (unsupported in Cursor): ${rel}`);
-    if (/^color:/m.test(fm)) fail(`agent still has color: (Claude-only): ${rel}`);
-    const readonly = T.getFrontmatterField(fm, 'readonly');
-    if (readonly !== null && readonly !== 'true' && readonly !== 'false') {
-      fail(`agent readonly must be true/false: ${rel}`);
-    }
   }
-  return count;
+  return result.counts.agents;
 }
 
 function validateCommands() {
-  let count = 0;
+  const result = AC.inspectPlugin(PLUGIN_ROOT);
+  for (const msg of result.failures.filter(item => inspectFailureFor(item, ['commands', 'skills']))) fail(msg);
   for (const file of listMd(path.join(PLUGIN_ROOT, 'commands'), '.md')) {
-    count += 1;
     const content = fs.readFileSync(file, 'utf8');
-    const fm = T.splitFrontmatter(content).frontmatter;
     const rel = path.relative(PLUGIN_ROOT, file);
-    const fileBase = path.basename(file, '.md');
-    if (!fm || !T.getFrontmatterField(fm, 'description')) {
-      fail(`command without frontmatter description: ${rel}`);
-    }
-    const name = T.getFrontmatterField(fm, 'name');
-    if (name !== fileBase) fail(`command name '${name}' != filename '${fileBase}': ${rel}`);
-    if (fm) {
-      for (const line of fm.split(/\r?\n/)) {
-        const key = line.match(/^([A-Za-z][\w-]*):/);
-        if (key && key[1] !== 'name' && key[1] !== 'description') {
-          fail(`command with unsupported frontmatter key '${key[1]}': ${rel}`);
-        }
-      }
-    }
     if (content.includes('$ARGUMENTS')) fail(`command still contains $ARGUMENTS: ${rel}`);
     if (content.includes('codeagent-wrapper')) fail(`command still contains codeagent-wrapper: ${rel}`);
     if (content.includes('.ccg/prompts')) fail(`command still contains .ccg/prompts: ${rel}`);
   }
-  return count;
+  return result.counts.commands;
 }
 
 function validateSkillFrontmatterDoc(doc, dirName, failFn) {
@@ -470,6 +440,7 @@ module.exports = {
   hookEntryKeyErrors,
   pluginRootFromArgv,
   cliErrorMessage,
+  inspectFailureFor,
   AUTHOR_KEYS,
   HOOK_ENTRY_KEYS,
   SKILL_FRONTMATTER_ALLOWLIST,

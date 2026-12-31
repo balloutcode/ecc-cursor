@@ -160,21 +160,21 @@ const BUILTIN_SLASH_COMMAND_NAMES = Object.freeze([
   'vim-mode',
   'workflow',
   'workflows',
+  'agent-review',
+  'in-cloud',
+  'side',
+  'subscribe',
 ]);
 const BUILTIN_SLASH_COMMANDS = new Set(BUILTIN_SLASH_COMMAND_NAMES);
-
 function collidesWithBuiltinSlashCommand(name) {
   return same(typeof name, 'string') && BUILTIN_SLASH_COMMANDS.has(name.toLowerCase());
 }
-
 function isLowercaseSkillName(name) {
   return same(typeof name, 'string') && SKILL_NAME_RE.test(name);
 }
-
 function isNonEmptyTrimmedString(value) {
   return same(typeof value, 'string') && value.trim().length > 0;
 }
-
 function isValidSkillPaths(value) {
   if (same(typeof value, 'string')) return value.trim().length > 0;
   if (!Array.isArray(value) || same(value.length, 0)) return false;
