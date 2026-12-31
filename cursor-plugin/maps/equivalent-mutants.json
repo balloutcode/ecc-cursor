@@ -1,114 +1,462 @@
 [
   {
-    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:3",
-    "proof": "Replacing the child guard with true still calls walk. walk returns immediately for null, for primitives, and for any value with no type, so the set of visited nodes is unchanged for every value."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:85:33",
+    "proof": "Buffer bytes are numbers, and 0xEF is a number, so == and === agree for every buffer index."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/mutate.js:30:16:4",
-    "proof": "Replacing v && v.type with v still skips walk when v is missing or falsy. When v is truthy but has no type, walk is entered and returns immediately, so the visited nodes stay the same."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:85:52",
+    "proof": "Buffer bytes are numbers, and 0xBB is a number, so == and === agree for every buffer index."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:99:3",
-    "proof": "flipped is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:85:71",
+    "proof": "Buffer bytes are numbers, and 0xBF is a number, so == and === agree for every buffer index."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/mutate.js:105:3",
-    "proof": "looseEq is used only as a truthiness test before an edit is recorded. The empty string and a bare return are both falsy, so every operator produces the same edits."
+    "id": "coerce:scripts/lib/cursor-plugin/agents-commands.js:100:15",
+    "proof": "splitFrontmatter returns frontmatter as a string or null. The !fm guard already rejects null, so fm.trim and String(fm).trim are the same."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/mutate.js:350:55",
-    "proof": "regexKeyword is used only as a truthiness test. Returning 2 instead of 1 still treats await/of as regex keywords, so relaxOptional keeps the same regex-versus-division decisions."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:116:33",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string object."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:390:7:4",
-    "proof": "Dropping the /[ \\t]#/ fast path still returns null for non-strings. For a string with no space-or-tab-prefixed hash, the later scan never builds a candidate, so the function still returns null."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:121:22",
+    "proof": "typeof always returns a string, so === and == agree when comparing its result with the string string."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/skills.js:390:7",
-    "proof": "This mutant collapses to the same source as cond 390:7:4: the fast-path regex is dropped and non-strings still return null. A string with no space-or-tab-prefixed hash still yields null because the scan finds no candidate."
+    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:130:9:2",
+    "proof": "Every PROTO_KEYS name is absent from AGENT_KEYS and COMMAND_KEYS, so !allow.has(key) already rejects those keys with the same unsupported-key message."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:10:3",
-    "proof": "while (true) still leaves the loop through if (same(nl, n)) break after the last line, so the scanned lines and returned key stay the same for every string."
+    "id": "stmt:scripts/lib/cursor-plugin/agents-commands.js:135:3",
+    "proof": "Callers test unknownKeys(...) === false. A bare return yields undefined, and undefined === false is false, the same result as returning true."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:397:17",
-    "proof": "offset < n skips only a trailing empty line after a final newline. That empty line contains no hash, and the last content line is still scanned because nl === n breaks after processing it."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:156:14",
+    "proof": "loadFrontmatter returns null or an object, never undefined. For those values === null and == null agree."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/skills.js:405:20",
-    "proof": "Starting the hash scan at i = 2 skips only index 1. A hash at index 1 sits on a comment-only line, which is already skipped, so every candidate hash index is unchanged."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:158:56",
+    "proof": "unknownKeys returns only true or false, so === false and == false agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:405:25",
-    "proof": "i <= line.length adds one extra iteration where line[i] is undefined. undefined is not '#', so the loop continues and the candidate set is unchanged."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:159:23",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:425:9:2",
-    "proof": "Dropping the end-of-document break sets offset to n + 1 after the last line. The while guard offset <= n then fails, so the scan still stops after the last line."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:163:18",
+    "proof": "This comparison runs only after name is a string, and file.stem is always a string, so !== and != agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:445:23:2",
-    "proof": "text is used only to detect a quoted scalar or a space-hash. null and undefined stringify to 'null' and 'undefined', which are unquoted and contain no space-hash, so the quote and hash checks stay the same."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:166:30",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "logic:scripts/lib/cursor-plugin/skills.js:445:23:2",
-    "proof": "Using raw instead of the null fallback still stringifies null and undefined to 'null' and 'undefined'. Those strings are unquoted and contain no space-hash, so skillScalarYamlSafe follows the same path."
+    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:174:44",
+    "proof": "doc is a YAML mapping object at this point, so doc is truthy and (doc || empty string) is doc."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:452:12:2",
-    "proof": "yaml.load(`${key}: ${raw}`) returns a mapping or throws. Boolean(mapping) is true, and a thrown or null document is already handled by the catch or by reading doc[key], so dropping Boolean(doc) does not change the result."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:174:84",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string boolean."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:2",
-    "proof": "Dropping [ \\t]* leaves separator spaces or tabs on raw. unquoteSkillYamlScalar trims, argument-hint emptiness uses trim, and the kept output line is the original source line, so ensureQuotedSkillScalars returns the same frontmatter."
+    "id": "hasown:scripts/lib/cursor-plugin/agents-commands.js:177:44",
+    "proof": "doc is a YAML mapping object at this point, so doc is truthy and (doc || empty string) is doc."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:6",
-    "proof": "Matching only spaces leaves a tab separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:177:94",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string boolean."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/skills.js:463:30:7",
-    "proof": "Matching only tabs leaves a space separator on raw. The captured value is trimmed before quoting decisions, and a kept line is the original source line, so the rewritten frontmatter is unchanged."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:196:14",
+    "proof": "loadFrontmatter returns null or an object, never undefined. For those values === null and == null agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:469:9:2",
-    "proof": "When next is undefined, /^\\s/.test(next) coerces to the string 'undefined' and is false. The next && guard is therefore redundant for every line array produced by split."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:198:58",
+    "proof": "unknownKeys returns only true or false, so === false and == false agree."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:475:22",
-    "proof": "raw is the regex capture group and is always a string, so raw.trim() and String(raw).trim() are the same value."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:199:23",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:481:16",
-    "proof": "unquoteSkillYamlScalar always returns a string, so unquoted.trim() and String(unquoted).trim() are the same value."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:201:23",
+    "proof": "This comparison runs only after name is a string, and file.stem is always a string, so !== and != agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/skills.js:501:7:2",
-    "proof": "Without the empty-string return, yaml.load('') throws or yields a non-string, and the function returns raw, which is already ''. Whitespace-only input trims to '' and follows the same path."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:204:30",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/skills.js:623:18",
-    "proof": "unquoteSkillYamlScalar always returns a string, so hint.trim() and String(hint).trim() are the same value."
+    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:143:25:2",
+    "proof": "scanBrokenRefs receives a string body or description, so text || empty string is text."
   },
   {
-    "id": "cond:scripts/cursor-plugin/validate.js:50:7:4",
-    "proof": "A missing pluginRoot makes lstatSync throw, and the catch returns the same empty found array that the !pluginRoot guard returns."
+    "id": "logic:scripts/lib/cursor-plugin/agents-commands.js:143:25",
+    "proof": "scanBrokenRefs receives a string body or description, so text || empty string is text."
   },
   {
-    "id": "stmt:scripts/cursor-plugin/validate.js:78:9",
-    "proof": "The walk uses lstat. A symlink has isDirectory false, so dropping continue after recording the symlink still skips walk(full)."
+    "id": "stmt:scripts/lib/cursor-plugin/agents-commands.js:248:7",
+    "proof": "lstat of a symlink reports isDirectory false, so dropping continue still skips the entry at the non-directory check and does not add the skill name."
   },
   {
-    "id": "cond:scripts/cursor-plugin/validate.js:80:11:3",
-    "proof": "Calling walk on a non-directory makes readdirSync throw, and walk returns immediately. The found symlink list is therefore the same as walking only directories."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:274:14",
+    "proof": "readMd returns null or a string, never undefined. For those values !== null and != null agree."
   },
   {
-    "id": "cond:scripts/cursor-plugin/validate.js:444:21",
-    "proof": "i <= list.length reads one extra undefined argument. undefined is not '--root' and typeof undefined is not 'string', so the extra iteration does not change the resolved root."
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:278:14",
+    "proof": "readMd returns null or a string, never undefined. For those values !== null and != null agree."
   },
   {
-    "id": "subst:scripts/cursor-plugin/validate.js:495:51",
-    "proof": "warnings is never pushed to in this file, so the WARN loop body never runs and the printed warning text cannot change."
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/agents-commands.js:15:23",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/agents-commands.js:15:48",
+    "proof": "The typeof guard already requires repoRoot to be a string, and for strings === empty and == empty agree."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/agents-commands.js:23:18",
+    "proof": "A Node error code is a string or undefined. undefined == ENOENT is false, the same as undefined === ENOENT."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/agents-commands.js:38:28",
+    "proof": "counts.agents is a number, so === 0 and == 0 agree."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/agents-commands.js:41:30",
+    "proof": "counts.commands is a number, so === 0 and == 0 agree."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:28:20",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "opt:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:33:71:1",
+    "proof": "checkClosedByShas reads only r.status. spawnSync sets status whether or not encoding is utf8, so dropping encoding does not change the missing-commit decision."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:35:17",
+    "proof": "checkClosedByShas reads only r.status. spawnSync sets status when encoding is null, so the missing-commit decision is unchanged."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:37:18",
+    "proof": "spawnSync status is a number or null. null != 0 and null !== 0 are both true, and numeric status compares the same under != and !==."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:59:35",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string object."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:65:23",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:68:26",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:75:42",
+    "proof": "RegExp exec returns an array or null. null != null and null !== null are both false, and an array is never null under either operator."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:76:24",
+    "proof": "Number(m[1]) and idLine are numbers, so !== and != agree."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/commands.js:40:16",
+    "proof": "pluginCommandName returns either the same stem value or the string formed by prefixing ecc-. Those two results are never loosely equal unless they are strictly equal, so !== and != record the same rename entries."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/commands.js:47:22",
+    "proof": "entries.length is a number and the compared literal is 0, so === and == take the empty-rewriter branch for the same inputs."
+  },
+  {
+    "id": "call-drop:scripts/lib/cursor-plugin/commands.js:49:45",
+    "proof": "The rewriter keeps only stems that collide with a built-in slash command. Every built-in name is lowercase kebab-case and contains no regex metacharacter, so dropping the escape replace leaves each name unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:1",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing dot from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:2",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing caret from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:3",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the closing brace from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:4",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the pipe from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:5",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the escaped closing bracket from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:6",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so dropping the global flag still replaces nothing and leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:7",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the escaped backslash from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:8",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the opening bracket from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:9",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the closing parenthesis from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:10",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the opening parenthesis from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:11",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing the opening brace from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:12",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing dollar from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:13",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing question mark from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:14",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing plus from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/commands.js:49:54:15",
+    "proof": "Built-in slash names that reach this escape contain no regex metacharacter, so removing star from the class still leaves every kept stem unchanged."
+  },
+  {
+    "id": "order:scripts/lib/cursor-plugin/commands.js:49:85",
+    "proof": "The slash rewriter lookahead rejects a match when the next character is a word character, slash, hyphen, or a dot followed by a word character. Every kept name is kebab-case, so a shorter built-in that prefixes a longer token cannot win, and JavaScript alternation backtracking yields the same rewrite without the length sort."
+  },
+  {
+    "id": "eq:scripts/cursor-plugin/validate.js:167:9",
+    "proof": "inspectFailureFor is called with string failure messages and string prefixes, so === and == agree on the exact-prefix comparison."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/validate.js:107:11:3",
+    "proof": "validateAgents, validateCommands, and validateRules all pass an onError function, so treating the callback as always present still invokes that function on a readdir error."
+  },
+  {
+    "id": "cond:scripts/cursor-plugin/check-links.js:131:9:2",
+    "proof": "scanTokenRefs reaches this guard only when the built command set does not contain name. commandRenamedToSkill is then true only if the ecc-prefixed command exists, which also makes commandRenamedAway true, so keeping only the second operand continues on the same tokens."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:171:24",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:171:50",
+    "proof": "The typeof guard already requires model to be a string, and for strings !== and != agree with the string inherit."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agents-commands.js:171:7:2",
+    "proof": "A non-string model is never strictly equal to the string inherit, so dropping the typeof operand still rejects YAML arrays and other non-strings."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-refs.js:191:19:2",
+    "proof": "When next equals src the alias is absent, so splitting on the alias yields length 1 and length minus 1 is 0, matching the ternary zero branch."
+  },
+  {
+    "id": "logic:scripts/lib/cursor-plugin/agent-refs.js:191:19:2",
+    "proof": "When next equals src the alias is absent, so splitting on the alias yields length 1 and length minus 1 is 0, matching the ternary zero branch."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-refs.js:191:24",
+    "proof": "next and src are strings, so === and == agree on the unchanged-content comparison."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:260:19",
+    "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:32:24:7",
+    "proof": "Spawn matches start at a word boundary. also is letters, so a delegated prefix that includes also is always followed by a non-word separator before the spawn verb, and also\\s+ and also\\s* accept the same prefixes."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:33:26:2",
+    "proof": "SHOULD_INVOKE_RE ends with a word boundary after invoked, so a delegated suffix cannot start with by immediately. A separator is required, and \\s+ and \\s* then agree on the whitespace that can precede by."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:40:23:2",
+    "proof": "bodyOf is used by scanPlan. markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
+  },
+  {
+    "id": "call-drop:scripts/lib/cursor-plugin/agent-nesting.js:47:43",
+    "proof": "The spawn regexes passed to globalCopy have no g flag, so replace(/g/g, '') is a no-op and dropping it leaves the same flags."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:47:52",
+    "proof": "The spawn regexes passed to globalCopy have no g flag, so replacing only the first g still removes nothing and leaves the same flags."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:1",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so the empty-match lastIndex guard never runs."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:2",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so inverting the empty-match lastIndex guard never changes lastIndex."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:3",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so double-negating the empty-match guard is the same test."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:4",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so forcing the empty-match guard false never skips a lastIndex bump that would have run."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:5",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so forcing the empty-match guard true only increments lastIndex after a non-empty match, which exec already advanced."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:55:42",
+    "proof": "The empty-match lastIndex bump never runs for the spawn regexes, so incrementing by 2 instead of 1 is unreachable."
+  },
+  {
+    "id": "opt:scripts/lib/cursor-plugin/agent-nesting.js:76:19:1",
+    "proof": "Prefixed spawn rewrite inserts at hit.index and does not read hit.length, so dropping length from spawn, handoff, and invoke-both hits does not change rewrite."
+  },
+  {
+    "id": "opt:scripts/lib/cursor-plugin/agent-nesting.js:76:19:2",
+    "proof": "Prefixed hits are rewritten whenever kind is not should. Dropping kind leaves undefined, which is still not should, so the same hits are rewritten."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:76:49",
+    "proof": "Prefixed spawn rewrite inserts at hit.index and does not read hit.length, so storing null length on spawn, handoff, and invoke-both hits does not change rewrite."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:76:66",
+    "proof": "Prefixed hits are rewritten whenever kind is not should. A null kind is still not should, so the same hits are rewritten."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:94:13",
+    "proof": "isSpawnInstruction already turns nullish text into empty string before String, and other inputs are strings or values whose string form collectActive already sees."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:94:20:2",
+    "proof": "String(null) === 'null' and String(undefined) === 'undefined'. Neither string matches a spawn pattern, so dropping the empty-string fallback does not change isSpawnInstruction."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:95:7:4",
+    "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with collectActive."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:100:25",
+    "proof": "Quoted-example regex callbacks pass the matched span string, so String(span) is span."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:104:10",
+    "proof": "isQuotedOutputExample passes raw after String(line || empty), so stripQuotedExamples always receives a string and String(line) is line."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:105:14:3",
+    "proof": "A spawn instruction inside quotes is never the empty quoted string, and empty quotes outside a spawn do not create or hide an ecc spawn token."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:107:14:3",
+    "proof": "Curly double quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:108:14:8",
+    "proof": "A spawn instruction inside single quotes is never the empty quoted string, and empty single quotes outside a spawn do not create or hide an ecc spawn token."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:109:14:8",
+    "proof": "Curly single quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:113:15",
+    "proof": "scanPlan passes block.lines strings into isQuotedOutputExample, so String(line || empty) and line || empty are the same."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:113:22:2",
+    "proof": "scanPlan passes block.lines strings, including empty strings, so line || empty string is line."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:114:7:4",
+    "proof": "scanPlan already skips lines that are not spawn instructions, so the quoted-example helper returning false for those lines does not change find or rewrite."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:114:33",
+    "proof": "return and return false are both falsy, and scanPlan only tests isQuotedOutputExample in a boolean skip condition."
+  },
+  {
+    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:114:40",
+    "proof": "The early return runs only for non-spawn lines, and scanPlan already skips those lines with the later isSpawnInstruction check."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:123:20",
+    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string heading."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:127:35",
+    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string fence."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:128:23",
+    "proof": "An extra loop index reads an undefined line. String(undefined || empty) is empty, which is not a spawn instruction, so find and rewrite stay the same."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:131:17",
+    "proof": "segmentMarkdown stores block.lines as strings, so line.trim and String(line).trim are the same."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:154:18",
+    "proof": "rewriteLine passes strings into maskQuotedExamples, so String(line) is line."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:157:14:3",
+    "proof": "Curly double quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:158:14:8",
+    "proof": "Empty single quotes contain no rewrite verb, so requiring a non-empty quoted span still leaves later whitespace-containing quoted examples masked and restored."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:159:14:8",
+    "proof": "Curly single quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:164:10",
+    "proof": "restoreQuotedExamples receives the rewritten masked string, so String(line) is line."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:168:13",
+    "proof": "rewriteMasked receives the masked string from maskQuotedExamples, so String(masked) is masked."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:170:31",
+    "proof": "hit.kind is a string, so === and == agree with the string should."
+  },
+  {
+    "id": "call-drop:scripts/lib/cursor-plugin/agent-nesting.js:176:5",
+    "proof": "rewriteMasked rewrites every active should hit first. The second collectActive therefore sees no remaining should hits, so filtering kind !== should is redundant."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:176:31",
+    "proof": "hit.kind is a string, so !== and != agree with the string should."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:185:7:4",
+    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for lines already recorded as spawn instructions, so the non-spawn guard never returns early on those calls."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:185:34",
+    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for spawn-instruction lines, so the non-spawn return line path is unused."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:193:99",
+    "proof": "When hasFrontmatter is false, parts.frontmatter is null, so rewriteNestedAgentSpawns takes the text fallback and never reads parts.body."
   }
 ]

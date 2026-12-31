@@ -617,7 +617,10 @@ function runTests() {
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('history'));
     assert.ok(S.BUILTIN_SLASH_COMMANDS.has('hooks-trust'));
     assert.ok(S.BUILTIN_SLASH_COMMAND_NAMES.includes('migrate-to-skills'));
-    assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('subscribe'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('subscribe'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('side'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('in-cloud'));
+    assert.ok(S.BUILTIN_SLASH_COMMANDS.has('agent-review'));
     assert.ok(!S.BUILTIN_SLASH_COMMANDS.has('multitask'));
     for (const name of builtSkillDirs) {
       assert.ok(!S.collidesWithBuiltinSlashCommand(name), `built-in collision: ${name}`);

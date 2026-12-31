@@ -1,0 +1,52 @@
+{
+  "id": "agents-commands",
+  "extends": null,
+  "scope": {},
+  "checks": [
+    { "id": "review-ledger", "module": "review-ledger" },
+    { "id": "rules-frontmatter", "module": "rules-frontmatter" },
+    { "id": "skills-frontmatter", "module": "skills-frontmatter" },
+    { "id": "agents-commands", "module": "agents-commands" }
+  ],
+  "bundleDiff": {
+    "mode": "allow",
+    "paths": [
+      "agents/ecc-build-error-resolver.md",
+      "agents/ecc-flutter-reviewer.md",
+      "agents/ecc-java-reviewer.md",
+      "agents/ecc-kotlin-reviewer.md",
+      "agents/ecc-mle-reviewer.md",
+      "agents/ecc-opensource-forker.md",
+      "agents/ecc-react-reviewer.md",
+      "agents/ecc-typescript-reviewer.md",
+      "agents/ecc-vue-reviewer.md",
+      "commands/ecc-learn.md",
+      "commands/ecc-marketing-campaign.md",
+      "commands/ecc-memory.md",
+      "commands/ecc-plan-canvas.md",
+      "commands/ecc-plan.md",
+      "commands/ecc-sessions.md",
+      "commands/epic-decompose.md",
+      "commands/jira.md",
+      "commands/learn-eval.md",
+      "commands/learn.md",
+      "commands/memory.md",
+      "commands/multi-execute.md",
+      "commands/multi-plan.md",
+      "commands/multi-workflow.md",
+      "commands/plan-prd.md",
+      "commands/plan.md",
+      "commands/pr.md",
+      "commands/prp-plan.md",
+      "commands/prp-prd.md",
+      "commands/sessions.md",
+      "skills/dev-team/SKILL.md",
+      "skills/orch-pipeline/SKILL.md",
+      "skills/plan-canvas/SKILL.md",
+      "skills/plan-orchestrate/SKILL.md",
+      "skills/prompt-optimizer/SKILL.md",
+      "skills/tdd-workflow/SKILL.md"
+    ]
+  },
+  "acceptance": "Phase 5.3 agents and commands: subagent frontmatter allowlist, command YAML, 0 built-in slash-command collisions, ecc-* subagent references, and a defensive nesting policy. Grok Build allows main agent → direct subagent → grandchild subagent, and forbids a depth-2 subagent from launching further ones; built agents/*.md therefore ask the parent agent to launch another ecc-* subagent."
+}
