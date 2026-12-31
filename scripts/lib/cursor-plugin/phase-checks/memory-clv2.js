@@ -41,8 +41,11 @@ function run(ctx) {
   }
 
   const gate = fs.readFileSync(path.join(root, 'hooks', 'clv2-gate.js'), 'utf8');
-  if (!gate.includes('ECC_CLV2_MIN_TURNS') || !gate.includes('ECC_CLV2_MIN_MINUTES')) {
+  if (!gate.includes('EGB_CLV2_MIN_TURNS') || !gate.includes('EGB_CLV2_MIN_MINUTES')) {
     return { ok: false, details: 'clv2-gate.js missing cadence env overrides' };
+  }
+  if (!gate.includes('ECC_CLV2_MIN_TURNS') || !gate.includes('ECC_CLV2_MIN_MINUTES')) {
+    return { ok: false, details: 'clv2-gate.js missing legacy ECC cadence fallbacks' };
   }
   if (/followup_message\s*:/.test(gate) || /['"]followup_message['"]/.test(gate)) {
     return { ok: false, details: 'clv2-gate.js must not emit followup_message' };

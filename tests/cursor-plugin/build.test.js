@@ -101,7 +101,7 @@ function runTests() {
     assert.strictEqual(report.counts.rules, 99);
     assert.strictEqual(report.counts.agents, 72);
     assert.strictEqual(report.counts.skills, 308);
-    assert.deepStrictEqual(report.contextSkills, ['ecc-context-dev', 'ecc-context-research', 'ecc-context-review']);
+    assert.deepStrictEqual(report.contextSkills, ['egb-context-dev', 'egb-context-research', 'egb-context-review']);
     assert.strictEqual(report.rules.total, 99);
     assert.strictEqual(report.rules.withNativeFrontmatter, 31);
     assert.strictEqual(report.rules.alwaysApplyTrue, 8);
@@ -172,7 +172,7 @@ function runTests() {
     assert.deepStrictEqual(Object.keys(manifest.author).sort(), ['name']);
     assert.strictEqual(manifest.author.name, 'balloutcode');
     assert.strictEqual(Object.prototype.hasOwnProperty.call(manifest.author, 'url'), false);
-    assert.strictEqual(manifest.homepage, 'https://github.com/balloutcode');
+    assert.strictEqual(manifest.homepage, 'https://github.com/balloutcode/everything-grok-build');
     assert.deepStrictEqual(authorKeyErrors(manifest.author), []);
     assert.deepStrictEqual(authorKeyErrors({ name: 'a', url: 'https://example.com' }), ['author.url']);
     assert.deepStrictEqual(authorKeyErrors({ name: 'a', email: 'a@example.com' }), []);
@@ -380,7 +380,7 @@ function runTests() {
     assert.ok(!(pluginManifest.keywords || []).includes('hooks'), 'plugin keywords still list hooks');
     const memorySkill = audit.slice(audit.indexOf("id: 'memory-learning-skill'"), audit.indexOf("id: 'memory-learning-skill'") + 500);
     assert.ok(memorySkill.includes('points: 0'), 'memory-learning-skill still awards points for skill presence');
-    assert.ok(memorySkill.includes('~/.cursor/ecc/memory/'), 'memory-learning-skill does not name the CLv2 memory path');
+    assert.ok(memorySkill.includes('~/.cursor/egb/memory/'), 'memory-learning-skill does not name the CLv2 memory path');
     const modelRouteCheck = audit.slice(audit.indexOf("id: 'cost-model-route-command'"), audit.indexOf("id: 'cost-model-route-command'") + 450);
     assert.ok(modelRouteCheck.includes('keeps the session model'), 'cost-model-route-command description drifted');
     assert.ok(!modelRouteCheck.includes('complexity-aware routing'), 'cost-model-route-command still claims routing');
@@ -392,7 +392,7 @@ function runTests() {
     assert.ok(!/71\/80/.test(harnessCmd), 'harness-audit example still shows the old 71/80 scorecard');
     const loopStart = read('commands/loop-start.md');
     assert.ok(loopStart.includes('2. Select loop pattern.'), 'loop-start still mentions model tier strategy');
-    assert.ok(loopStart.includes('Hook profiles are set with ECC_HOOK_PROFILE'), 'loop-start still omits hook profile guidance');
+    assert.ok(loopStart.includes('Hook profiles are set with EGB_HOOK_PROFILE'), 'loop-start still omits hook profile guidance');
     const tsStyle = read('rules/typescript-coding-style.mdc');
     assert.ok(tsStyle.includes('Check TypeScript issues manually'), 'typescript-coding-style still points at active hooks');
     assert.ok(!tsStyle.includes('See hooks for automatic detection'), 'typescript-coding-style still claims automatic hook detection');
@@ -422,7 +422,7 @@ function runTests() {
     const gc = read('skills/config-gc/SKILL.md');
     assert.ok(!gc.includes('There is no permissions channel'), 'config-gc still says there is no permissions channel');
     assert.ok(gc.includes('terminalAllowlist'), 'config-gc does not name terminalAllowlist');
-    const harnessAgent = read('agents/ecc-harness-optimizer.md');
+    const harnessAgent = read('agents/egb-harness-optimizer.md');
     assert.ok(!harnessAgent.includes('tests/run-all.js'), 'harness-optimizer still runs tests/run-all.js');
     assert.ok(harnessAgent.includes('overall_score'), 'harness-optimizer lost overall_score regression definition');
     assert.ok(harnessAgent.includes('scripts.test') || harnessAgent.includes('own test command'), 'harness-optimizer lost project test command guidance');
@@ -456,14 +456,14 @@ function runTests() {
     assert.ok(!/entire repository contains only/.test(blueprint), 'blueprint still claims the entire repository is Markdown-only');
     assert.ok(!/no `package\.json`/.test(blueprint), 'blueprint still claims no package.json');
 
-    const contract = read('skills/ecc-contribution-review/references/contribution-review-contract.md');
+    const contract = read('skills/egb-contribution-review/references/contribution-review-contract.md');
     assert.ok(
       contract.includes('normalized content parity across Claude, Codex, and cursor (the Grok Build surface) with zero drift'),
       'contribution-review contract lost cursor harness id / Grok Build surface wording'
     );
     assert.ok(!/Claude, Codex, and Grok Build surfaces/.test(contract), 'contribution-review contract still uses Grok Build as harness id');
 
-    const validation = read('skills/ecc-contribution-review/scripts/contribution_review_validation.py');
+    const validation = read('skills/egb-contribution-review/scripts/contribution_review_validation.py');
     assert.ok(validation.includes('HARNESSES = {"claude", "codex", "cursor"}'), 'contribution_review_validation HARNESSES drifted');
     assert.ok(
       validation.includes('Claude, Codex, and cursor (the Grok Build surface) must retain normalized content identity'),

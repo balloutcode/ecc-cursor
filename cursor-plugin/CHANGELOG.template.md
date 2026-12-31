@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.1] - 2026-12-31 - Everything Grok Build
+
+Complete EGB rebrand of the built plugin. Bundled agents, skills, commands,
+and user-facing names use the `egb-` prefix (`/egb-guide`, `egb-planner`).
+Runtime state lives under `~/.cursor/egb/`. Primary environment variables are
+`EGB_HOOK_PROFILE`, `EGB_DISABLED_HOOKS`, `EGB_CLV2_MIN_TURNS`, and
+`EGB_CLV2_MIN_MINUTES`, with legacy `ECC_*` fallbacks when the `EGB_*`
+variable is unset. Plugin homepage and repository are
+`https://github.com/balloutcode/everything-grok-build`. The source factory
+remains `https://github.com/balloutcode/ecc-cursor`.
+
 ## [1.0.0] - 2026-12-31 - Everything Grok Build
 
 Phase 9 release. The plugin id is `everything-grok-build`, display name

@@ -200,9 +200,10 @@ function runTests() {
       }, {}, home);
       assert.strictEqual(result.status, 0, result.stderr);
       const out = JSON.parse(result.stdout);
-      assert.ok(out.env && out.env.ECC_AGENT_DATA_HOME);
-      assert.ok(String(out.env.ECC_AGENT_DATA_HOME).includes(path.join('.cursor', 'ecc'))
-        || out.env.ECC_AGENT_DATA_HOME.startsWith(home));
+      assert.ok(out.env && (out.env.EGB_DATA_HOME || out.env.ECC_AGENT_DATA_HOME));
+      const dataHomeValue = String(out.env.EGB_DATA_HOME || out.env.ECC_AGENT_DATA_HOME);
+      assert.ok(dataHomeValue.includes(path.join('.cursor', 'egb'))
+        || dataHomeValue.startsWith(home));
       assert.ok(typeof out.additional_context === 'string' && out.additional_context.length > 0);
     });
   });
@@ -248,7 +249,7 @@ function runTests() {
         workspace_roots: [REPO_ROOT],
       }, {}, home);
       assert.strictEqual(result.status, 0, result.stderr);
-      const edited = path.join(home, '.cursor', 'ecc', 'hooks', 'edited-files.json');
+      const edited = path.join(home, '.cursor', 'egb', 'hooks', 'edited-files.json');
       assert.ok(fs.existsSync(edited), 'edited-files.json missing');
     });
   });
@@ -262,7 +263,7 @@ function runTests() {
         workspace_roots: [REPO_ROOT],
       }, {}, home);
       assert.strictEqual(result.status, 0, result.stderr);
-      assert.ok(fs.existsSync(path.join(home, '.cursor', 'ecc', 'hooks', 'pre-compact.json')));
+      assert.ok(fs.existsSync(path.join(home, '.cursor', 'egb', 'hooks', 'pre-compact.json')));
     });
   });
 
@@ -279,9 +280,9 @@ function runTests() {
       };
       const first = runHook('stop', payload, {}, home);
       assert.strictEqual(first.status, 0, first.stderr);
-      const summary = path.join(home, '.cursor', 'ecc', 'session-data', 'c-stop.json');
+      const summary = path.join(home, '.cursor', 'egb', 'session-data', 'c-stop.json');
       assert.ok(fs.existsSync(summary), 'stop summary missing');
-      const foundation = path.join(home, '.cursor', 'ecc', 'hooks', 'clv2-stop-foundation.json');
+      const foundation = path.join(home, '.cursor', 'egb', 'hooks', 'clv2-stop-foundation.json');
       assert.ok(fs.existsSync(foundation), 'CLv2 foundation missing');
       const before = fs.readFileSync(summary, 'utf8');
       const second = runHook('stop', payload, {}, home);
@@ -496,7 +497,7 @@ function runTests() {
         workspace_roots: [REPO_ROOT],
       }, {}, home);
       assert.strictEqual(result.status, 0, result.stderr);
-      const dataHome = path.join(home, '.cursor', 'ecc');
+      const dataHome = path.join(home, '.cursor', 'egb');
       const escaped = path.join(home, '.cursor', 'ecc-escape-probe.json');
       assert.strictEqual(fs.existsSync(escaped), false, 'write escaped ~/.cursor/ecc');
       const written = listFilesRecursive(home);
@@ -571,7 +572,7 @@ function runTests() {
 
   t('symlinked files and directories under the data home cannot escape', () => {
     withTempHome(home => {
-      const dataHome = path.join(home, '.cursor', 'ecc');
+      const dataHome = path.join(home, '.cursor', 'egb');
       const hooksDir = path.join(dataHome, 'hooks');
       fs.mkdirSync(hooksDir, { recursive: true });
       const outsideFile = path.join(home, 'outside.json');
@@ -610,7 +611,7 @@ function runTests() {
       assert.strictEqual(blocked.status, 2, blocked.stdout + blocked.stderr);
       assertPermission(blocked, 'deny');
 
-      const hooksDir = path.join(home, '.cursor', 'ecc', 'hooks');
+      const hooksDir = path.join(home, '.cursor', 'egb', 'hooks');
       fs.mkdirSync(hooksDir, { recursive: true });
       fs.mkdirSync(path.join(hooksDir, 'stop-seen.json'));
       const stop = runHook('stop', {

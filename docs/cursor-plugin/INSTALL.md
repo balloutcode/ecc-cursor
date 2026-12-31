@@ -1,10 +1,12 @@
 # Install Everything Grok Build
 
 Plugin id: `everything-grok-build`. Display name: Everything Grok Build.
-Version: 1.0.0. Source repository (until rename):
+Version: 1.0.1. Source factory:
 https://github.com/balloutcode/ecc-cursor.
+Distribution repository:
+https://github.com/balloutcode/everything-grok-build.
 
-Runtime hook and CLv2 state stay under `~/.cursor/ecc/`.
+Runtime hook and CLv2 state live under `~/.cursor/egb/`.
 
 ## Local install (works today)
 
@@ -24,8 +26,9 @@ to perform that copy. Cloud agents must not execute it.
 
 ## Marketplace / GitHub Repository import
 
-Publish the built `build/cursor-plugin/everything-grok-build/` bundle to a
-distribution branch or repository that contains
+Publish the built `build/cursor-plugin/everything-grok-build/` bundle to
+https://github.com/balloutcode/everything-grok-build or another distribution
+branch or repository that contains
 `.cursor-plugin/marketplace.json` (or a root `.cursor-plugin/plugin.json`),
 then import that published source in Grok Build.
 
@@ -40,18 +43,19 @@ today.
 manifest schema. Team Marketplace admins set those values in
 Dashboard → Plugins & MCPs → Configure variables.
 
-Local hook and CLv2 runtime reads `ECC_HOOK_PROFILE`, `ECC_DISABLED_HOOKS`,
-`ECC_CLV2_MIN_TURNS`, and `ECC_CLV2_MIN_MINUTES` from environment variables.
+Local hook and CLv2 runtime reads `EGB_HOOK_PROFILE`, `EGB_DISABLED_HOOKS`,
+`EGB_CLV2_MIN_TURNS`, and `EGB_CLV2_MIN_MINUTES` from environment variables.
+When an `EGB_*` variable is unset, the matching legacy `ECC_*` variable is used.
 
 ## Submission checklist
 
-Use this list when submitting the 1.0.0 plugin for review:
+Use this list when submitting the 1.0.1 plugin for review:
 
 - `.cursor-plugin/plugin.json` validates against the official plugin schema
   (`additionalProperties: false`)
 - `name` is `everything-grok-build` (lowercase kebab-case)
 - `displayName` is Everything Grok Build
-- `version` is `1.0.0`
+- `version` is `1.0.1`
 - `description`, `author.name`, `license`, and `repository` are present
 - Component paths are relative and exist
 - `README.md` documents usage, counts, and configuration

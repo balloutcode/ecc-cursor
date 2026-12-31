@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Canonical plugin identity for the Everything Grok Build 1.0.0 bundle.
+ * Canonical plugin identity for the Everything Grok Build 1.0.1 bundle.
  * Build output lives under build/cursor-plugin/<PLUGIN_SLUG>/.
  * Base commits from before the rebrand still emit the legacy slug; resolvers
  * accept either tree so bundle-diff can compare HEAD to origin/main.
@@ -13,7 +13,7 @@ const path = require('path');
 const PLUGIN_SLUG = 'everything-grok-build';
 const LEGACY_PLUGIN_SLUG = 'ecc-cursor';
 const PLUGIN_DISPLAY_NAME = 'Everything Grok Build';
-const PLUGIN_VERSION = '1.0.0';
+const PLUGIN_VERSION = '1.0.1';
 const PLUGIN_PHASE = 9;
 const BUNDLE_PARENT_REL = path.join('build', 'cursor-plugin');
 const BUNDLE_REL = path.join(BUNDLE_PARENT_REL, PLUGIN_SLUG);

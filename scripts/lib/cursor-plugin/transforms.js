@@ -87,7 +87,7 @@ const PLUGIN_ROOT_SHELL_RESOLVER =
  * link and script-closure scanners still see pre-upgrade text.
  */
 const PLUGIN_ROOT_SHELL_PATTERN =
-  String.raw`(?:\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/everything-grok-build\}\}|\$ECC_PLUGIN_ROOT|\$\{ECC_PLUGIN_ROOT\})`;
+  String.raw`(?:\$\{EGB_PLUGIN_ROOT:-\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/everything-grok-build\}\}\}|\$\{ECC_PLUGIN_ROOT:-\$\{CURSOR_PLUGIN_ROOT:-\$HOME/\.cursor/plugins/local/everything-grok-build\}\}|\$EGB_PLUGIN_ROOT|\$\{EGB_PLUGIN_ROOT\}|\$ECC_PLUGIN_ROOT|\$\{ECC_PLUGIN_ROOT\})`;
 
 module.exports = {
   identity,

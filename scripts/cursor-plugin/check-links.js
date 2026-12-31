@@ -112,11 +112,11 @@ function collectBuiltWorkflows(root) {
 }
 
 function commandRenamedToSkill(name, ctx) {
-  return ctx.builtSkills.has(name) && ctx.builtCommands.has(`ecc-${name}`);
+  return ctx.builtSkills.has(name) && (ctx.builtCommands.has(`egb-${name}`) || ctx.builtCommands.has(`ecc-${name}`));
 }
 
 function commandRenamedAway(name, ctx) {
-  return ctx.builtCommands.has(`ecc-${name}`) && !ctx.builtCommands.has(name);
+  return (ctx.builtCommands.has(`egb-${name}`) || ctx.builtCommands.has(`ecc-${name}`)) && !ctx.builtCommands.has(name);
 }
 
 function scanTokenRefs(tokens, file, ctx) {
@@ -167,7 +167,7 @@ function scanPathRefs(content, file, ctx) {
     if (!ctx.repoCommands.has(name) || ctx.builtCommands.has(name)) continue;
     // Inside commands, a collision slash (/plan-canvas, /ecc-guide) must
     // already have been rewritten to the plugin command name.
-    if (inCommands && ctx.builtCommands.has(`ecc-${name}`)) {
+    if (inCommands && (ctx.builtCommands.has(`egb-${name}`) || ctx.builtCommands.has(`ecc-${name}`))) {
       ctx.add('commands', `/${name}`, file);
       continue;
     }
@@ -525,7 +525,7 @@ function checkLinks() {
   };
 
   const agentNameMap = loadAgentNameMap(REPO_ROOT);
-  const eccAgentNames = new Set(Object.values(agentNameMap));
+  const eccAgentNames = new Set(Object.values(agentNameMap).map(name => String(name).replace(/^ecc-/, 'egb-')));
   const builtWorkflows = collectBuiltWorkflows(PLUGIN_ROOT);
   const scanCtx = { repoSkills, repoCommands, builtAgents, builtSkills, builtCommands, builtRules, builtScripts, builtWorkflows, eccAgentNames, add };
   for (const file of collectMarkdown(PLUGIN_ROOT)) {

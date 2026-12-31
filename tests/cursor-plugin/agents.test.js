@@ -1,5 +1,5 @@
 /**
- * Phase-3 tests for the ecc-cursor build: agent emitter + agent references.
+ * Phase-3 tests for the egb-cursor build: agent emitter + agent references.
  *
  * Covers: Cursor subagent frontmatter validity (name/description/model/
  * readonly allowlist per cursor.com/docs/subagents), hard rule 4 (no Claude
@@ -120,7 +120,7 @@ function runTests() {
   }
 
   // 1. all built agents have valid Cursor frontmatter
-  t('72 agents, name == ecc-<filename>, description, model inherit, allowlist keys only', () => {
+  t('72 agents, name == egb-<filename>, description, model inherit, allowlist keys only', () => {
     const files = listBuiltAgents();
     assert.strictEqual(files.length, 72, `expected 72 agents, got ${files.length}`);
     for (const f of files) {
@@ -129,7 +129,7 @@ function runTests() {
       assert.ok(fm, `${f}: no frontmatter`);
       const name = T.getFrontmatterField(fm, 'name');
       assert.strictEqual(name, f.slice(0, -3), `${f}: name != filename`);
-      assert.ok(name.startsWith('ecc-'), `${f}: name without ecc- prefix`);
+      assert.ok(name.startsWith('egb-'), `${f}: name without egb- prefix`);
       assert.ok(T.getFrontmatterField(fm, 'description'), `${f}: no description`);
       assert.strictEqual(T.getFrontmatterField(fm, 'model'), 'inherit', `${f}: model not inherit`);
       assert.ok(!/^tools:/m.test(fm), `${f}: tools: key leaked into frontmatter`);
@@ -157,7 +157,7 @@ function runTests() {
       const fm = T.splitFrontmatter(fs.readFileSync(path.join(OUT_ROOT, 'agents', f), 'utf8')).frontmatter;
       return T.getFrontmatterField(fm, 'readonly') === 'true';
     });
-    const expected = READONLY_IDS.map(id => `ecc-${id}.md`).sort();
+    const expected = READONLY_IDS.map(id => `egb-${id}.md`).sort();
     assert.deepStrictEqual(readonly, expected, `readonly set differs: ${readonly.join(', ')}`);
     assert.strictEqual(report.agents.readonly, 11);
     assert.deepStrictEqual(report.agents.readonlyAgents, READONLY_IDS.slice().sort());
@@ -170,19 +170,19 @@ function runTests() {
       assert.ok(content.includes('## Recommended tools'), `${f}: no Recommended tools section`);
       assert.ok(!/^tools:/m.test(content), `${f}: tools list in frontmatter position`);
     }
-    const docsLookup = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-docs-lookup.md'), 'utf8');
+    const docsLookup = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-docs-lookup.md'), 'utf8');
     assert.ok(docsLookup.includes('MCP tools required:'), 'docs-lookup: no MCP requirement');
     assert.ok(docsLookup.includes('`context7` MCP server'), 'docs-lookup: context7 not named');
     assert.ok(docsLookup.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md'), 'docs-lookup: MCP doc URL missing');
     assert.ok(!docsLookup.includes('`docs/cursor-plugin/MCP.md`'), 'docs-lookup: bundled-relative MCP doc path leaked');
     assert.ok(!/mcp__context7/.test(docsLookup), 'docs-lookup: raw mcp__ tool leaked');
-    const ganEval = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-gan-evaluator.md'), 'utf8');
+    const ganEval = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-gan-evaluator.md'), 'utf8');
     assert.ok(ganEval.includes('`playwright` MCP server'), 'gan-evaluator: playwright not named');
     assert.ok(ganEval.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/MCP.md'), 'gan-evaluator: MCP doc URL missing');
     assert.ok(!ganEval.includes('`docs/cursor-plugin/MCP.md`'), 'gan-evaluator: bundled-relative MCP doc path leaked');
     assert.ok(!/mcp__playwright/.test(ganEval), 'gan-evaluator: raw mcp__ tool leaked');
     // Bash is rendered under its Grok Build name, without a source-tool gloss.
-    const codeReviewer = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-code-reviewer.md'), 'utf8');
+    const codeReviewer = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-code-reviewer.md'), 'utf8');
     const tools = codeReviewer.split('## Recommended tools')[1] || '';
     assert.ok(tools.includes('Shell'), 'code-reviewer: Bash not mapped to Shell');
     assert.ok(!tools.includes('source Claude'), 'code-reviewer tools section still names Claude');
@@ -209,7 +209,7 @@ function runTests() {
   });
 
   // 6. renamed references in agents: no bare names in reference contexts
-  t('agent bodies: backticked/bold/X-agent references all carry ecc- prefix', () => {
+  t('agent bodies: backticked/bold/X-agent references all carry egb- prefix', () => {
     const map = N.loadAgentNameMap(REPO_ROOT);
     const bareAlt = Object.keys(map).sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const contexts = [
@@ -229,7 +229,7 @@ function runTests() {
   });
 
   // 7. renamed references in rules (native copies included)
-  t('rule bodies: agent references carry ecc- prefix (incl. native common-agents)', () => {
+  t('rule bodies: agent references carry egb- prefix (incl. native common-agents)', () => {
     const map = N.loadAgentNameMap(REPO_ROOT);
     const bareAlt = Object.keys(map).sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const contexts = [
@@ -248,21 +248,21 @@ function runTests() {
       }
     }
     const commonAgents = fs.readFileSync(path.join(rulesDir, 'common-agents.mdc'), 'utf8');
-    assert.ok(commonAgents.includes('| ecc-planner |'), 'common-agents: table cell not renamed');
-    assert.ok(commonAgents.includes('**ecc-code-reviewer** agent'), 'common-agents: bold ref not renamed');
+    assert.ok(commonAgents.includes('| egb-planner |'), 'common-agents: table cell not renamed');
+    assert.ok(commonAgents.includes('**egb-code-reviewer** agent'), 'common-agents: bold ref not renamed');
     assert.ok(report.rules.renamedAgentRefs > 0, 'expected renames in rule bodies');
   });
 
-  // 8. no references to nonexistent ecc-* agents in agents and rules
-  t('every ecc-* agent token in agents/rules resolves to a built agent', () => {
+  // 8. no references to nonexistent egb-* agents in agents and rules
+  t('every egb-* agent token in agents/rules resolves to a built agent', () => {
     const built = new Set(listBuiltAgents().map(f => f.slice(0, -3)));
     const map = N.loadAgentNameMap(REPO_ROOT);
-    const knownNonAgents = new Set(['ecc-cursor', 'everything-grok-build', 'ecc-guide']); // plugin name, command/skill names
+    const knownNonAgents = new Set(['egb-cursor', 'everything-grok-build', 'egb-guide']); // plugin name, command/skill names
     const roots = [path.join(OUT_ROOT, 'agents'), path.join(OUT_ROOT, 'rules')];
     for (const root of roots) {
       for (const file of listMarkdown(root)) {
         const content = fs.readFileSync(file, 'utf8');
-        const tokens = content.match(/\becc-[a-z0-9-]+\b/g) || [];
+        const tokens = content.match(/\begb-[a-z0-9-]+\b/g) || [];
         for (const tok of tokens) {
           if (built.has(tok) || knownNonAgents.has(tok)) continue;
           const bare = tok.slice(4);
@@ -274,13 +274,13 @@ function runTests() {
 
   // 9. false positives: ordinary words and self-signatures stay untouched
   t('false positives untouched: software architect, architecture planner, signatures', () => {
-    const architect = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-architect.md'), 'utf8');
+    const architect = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-architect.md'), 'utf8');
     assert.ok(architect.includes('senior software architect specializing'), 'architect prose must stay bare');
-    const network = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-network-architect.md'), 'utf8');
+    const network = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-network-architect.md'), 'utf8');
     assert.ok(network.includes('senior network architecture planner.'), 'planner prose must stay bare');
-    const homelab = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-homelab-architect.md'), 'utf8');
+    const homelab = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-homelab-architect.md'), 'utf8');
     assert.ok(homelab.includes('practical homelab network architect'), 'homelab prose must stay bare');
-    const specMiner = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-spec-miner.md'), 'utf8');
+    const specMiner = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-spec-miner.md'), 'utf8');
     assert.ok(specMiner.includes('Auto-extracted by spec-miner.'), 'output template signature must stay bare');
   });
 
@@ -321,43 +321,43 @@ function runTests() {
   // 12. unit: reference transform patterns and idempotency
   t('agent-refs: all patterns rename, false positives safe, idempotent', () => {
     const map = {
-      planner: 'ecc-planner',
-      architect: 'ecc-architect',
-      'homelab-architect': 'ecc-homelab-architect',
-      'gan-planner': 'ecc-gan-planner',
-      'opensource-sanitizer': 'ecc-opensource-sanitizer',
-      'opensource-forker': 'ecc-opensource-forker',
-      'typescript-reviewer': 'ecc-typescript-reviewer',
-      'tdd-guide': 'ecc-tdd-guide',
-      'code-reviewer': 'ecc-code-reviewer',
-      'spec-miner': 'ecc-spec-miner',
-      search: 'ecc-search',
-      'pubmed-search': 'ecc-pubmed-search',
+      planner: 'egb-planner',
+      architect: 'egb-architect',
+      'homelab-architect': 'egb-homelab-architect',
+      'gan-planner': 'egb-gan-planner',
+      'opensource-sanitizer': 'egb-opensource-sanitizer',
+      'opensource-forker': 'egb-opensource-forker',
+      'typescript-reviewer': 'egb-typescript-reviewer',
+      'tdd-guide': 'egb-tdd-guide',
+      'code-reviewer': 'egb-code-reviewer',
+      'spec-miner': 'egb-spec-miner',
+      search: 'egb-search',
+      'pubmed-search': 'egb-pubmed-search',
     };
     const tr = createAgentRefTransform(map);
     const cases = [
-      ['ecc:planner', 'ecc-planner'], // P1
-      ['subagent_type: "planner"', 'subagent_type: "ecc-planner"'], // P6
-      ['use `planner` now', 'use `ecc-planner` now'], // P2
-      ['Use **planner** agent', 'Use **ecc-planner** agent'], // P3
-      ['call @planner next', 'call @ecc-planner next'], // P4
-      ['| planner | x |', '| ecc-planner | x |'], // P5
-      ['use planner agent when', 'use ecc-planner agent when'], // P7
-      ['## Scope vs typescript-reviewer', '## Scope vs ecc-typescript-reviewer'], // P8
-      ['Run opensource-sanitizer to verify', 'Run ecc-opensource-sanitizer to verify'], // P9
+      ['ecc:planner', 'egb-planner'], // P1
+      ['subagent_type: "planner"', 'subagent_type: "egb-planner"'], // P6
+      ['use `planner` now', 'use `egb-planner` now'], // P2
+      ['Use **planner** agent', 'Use **egb-planner** agent'], // P3
+      ['call @planner next', 'call @egb-planner next'], // P4
+      ['| planner | x |', '| egb-planner | x |'], // P5
+      ['use planner agent when', 'use egb-planner agent when'], // P7
+      ['## Scope vs typescript-reviewer', '## Scope vs egb-typescript-reviewer'], // P8
+      ['Run opensource-sanitizer to verify', 'Run egb-opensource-sanitizer to verify'], // P9
       // suffix-name safety: longest alternative wins
-      ['`gan-planner`', '`ecc-gan-planner`'],
-      ['**homelab-architect**', '**ecc-homelab-architect**'],
-      ['| architect |', '| ecc-architect |'],
+      ['`gan-planner`', '`egb-gan-planner`'],
+      ['**homelab-architect**', '**egb-homelab-architect**'],
+      ['| architect |', '| egb-architect |'],
     ];
     const structured = [
-      ['subagent_type="opensource-forker"', 'subagent_type="ecc-opensource-forker"', 1],
-      ['agents/planner.md', 'agents/ecc-planner.md', 1],
-      ['| planner, architect |', '| ecc-planner, ecc-architect |', 2],
-      ['planner (scope the row)', 'ecc-planner (scope the row)', 1],
-      ['add tests with tdd-guide', 'add tests with ecc-tdd-guide', 1],
-      ['see spec-miner now', 'see ecc-spec-miner now', 1],
-      ['planner, tdd-guide, code-reviewer', 'ecc-planner, ecc-tdd-guide, ecc-code-reviewer', 3],
+      ['subagent_type="opensource-forker"', 'subagent_type="egb-opensource-forker"', 1],
+      ['agents/planner.md', 'agents/egb-planner.md', 1],
+      ['| planner, architect |', '| egb-planner, egb-architect |', 2],
+      ['planner (scope the row)', 'egb-planner (scope the row)', 1],
+      ['add tests with tdd-guide', 'add tests with egb-tdd-guide', 1],
+      ['see spec-miner now', 'see egb-spec-miner now', 1],
+      ['planner, tdd-guide, code-reviewer', 'egb-planner, egb-tdd-guide, egb-code-reviewer', 3],
     ];
     for (const [input, expected] of cases) {
       const r = tr(input);
@@ -380,11 +380,11 @@ function runTests() {
       'the planner notebook layout',
       'the planner, architect, and team met',
       'opensource-sanitizer v1.0.0',
-      'see ecc-pubmed-search for articles',
-      'ecc-planner already renamed',
-      'Use **ecc-planner** agent',
-      '| ecc-architect | x |',
-      'Run ecc-opensource-sanitizer again',
+      'see egb-pubmed-search for articles',
+      'egb-planner already renamed',
+      'Use **egb-planner** agent',
+      '| egb-architect | x |',
+      'Run egb-opensource-sanitizer again',
     ];
     for (const input of untouched) {
       const r = tr(input);

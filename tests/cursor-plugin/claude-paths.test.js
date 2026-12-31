@@ -389,7 +389,7 @@ function runTests() {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  t('bundled resolver defaults to .cursor/ecc without Cursor or Claude env', () => {
+  t('bundled resolver defaults to .cursor/egb without Cursor or Claude env', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cursor-home-'));
     const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-cursor-proj-'));
     const bundled = path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js');
@@ -399,12 +399,12 @@ function runTests() {
       `process.env.HOME = ${JSON.stringify(home)};`,
       `process.env.USERPROFILE = ${JSON.stringify(home)};`,
       `const resolved = require(${JSON.stringify(bundled)}).resolveAgentDataHome({ projectDir: ${JSON.stringify(projectDir)} });`,
-      'if (!resolved.endsWith(path.join(".cursor", "ecc"))) { console.error(resolved); process.exit(1); }',
+      'if (!resolved.endsWith(path.join(".cursor", "egb"))) { console.error(resolved); process.exit(1); }',
       'console.log(resolved);',
     ].join('\n');
     const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', cwd: projectDir });
     assert.strictEqual(result.status, 0, `${result.stderr}\n${result.stdout}`);
-    assert.ok(result.stdout.trim().endsWith(`${path.sep}.cursor${path.sep}ecc`));
+    assert.ok(result.stdout.trim().endsWith(`${path.sep}.cursor${path.sep}egb`));
     const bundledHome = fs.readFileSync(bundled, 'utf8');
     assert.ok(!bundledHome.includes('CLAUDE_CONFIG_DIR'));
     const sessions = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'lib', 'plan-canvas', 'sessions.js'), 'utf8');
@@ -448,20 +448,20 @@ function runTests() {
 
   t('project package-manager and plan examples were retargeted', () => {
     const pm = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'lib', 'package-manager.js'), 'utf8');
-    assert.ok(pm.includes("path.join(projectDir, '.cursor', 'ecc', 'package-manager.json')"));
-    assert.ok(pm.includes("path.join(projectDir, '.cursor', 'ecc')"));
-    assert.ok(pm.includes('Project-specific config (in .cursor/ecc/package-manager.json)'));
+    assert.ok(pm.includes("path.join(projectDir, '.cursor', 'egb', 'package-manager.json')"));
+    assert.ok(pm.includes("path.join(projectDir, '.cursor', 'egb')"));
+    assert.ok(pm.includes('Project-specific config (in .cursor/egb/package-manager.json)'));
     assert.ok(pm.includes("message += '  - Or add to ' + getConfigPath()"), 'selection prompt does not print getConfigPath()');
     assert.ok(pm.includes('getConfigPath'), 'getConfigPath is not exported or called');
     assert.ok(!pm.includes('~/.claude/package-manager.json'), 'global message still hardcodes ~/.claude/package-manager.json');
     const setup = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'setup-package-manager.js'), 'utf8');
-    assert.ok(setup.includes('saves to .cursor/ecc/package-manager.json'));
-    assert.ok(setup.includes('Saved to: .cursor/ecc/package-manager.json'));
+    assert.ok(setup.includes('saves to .cursor/egb/package-manager.json'));
+    assert.ok(setup.includes('Saved to: .cursor/egb/package-manager.json'));
     assert.ok(setup.includes('Saved to: ${getConfigPath()}'), 'global Saved to does not print getConfigPath()');
     assert.ok(!setup.includes('~/.claude/'), 'setup-package-manager still names ~/.claude/');
     assert.ok(setup.includes('Project package manager and agent data home'), 'setup title was not retargeted');
     const plan = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'plan-canvas.js'), 'utf8');
-    assert.ok(plan.includes('.ecc/plans/feature.plan.md'));
+    assert.ok(plan.includes('.egb/plans/feature.plan.md'));
     assert.ok(!plan.includes('.claude/plans/'));
   });
 

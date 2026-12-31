@@ -15,6 +15,7 @@
       ".cursor-plugin/plugin.json",
       "README.md",
       "CHANGELOG.md",
+      "package.json",
       "skills/**",
       "commands/**",
       "scripts/**",

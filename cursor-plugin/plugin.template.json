@@ -1,13 +1,13 @@
 {
   "name": "everything-grok-build",
   "displayName": "Everything Grok Build",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Production-ready agents, skills, commands, rules, hooks, and memory workflows from ECC, packaged as a native Grok Build plugin named Everything Grok Build.",
   "author": {
     "name": "balloutcode"
   },
-  "homepage": "https://github.com/balloutcode",
-  "repository": "https://github.com/balloutcode/ecc-cursor",
+  "homepage": "https://github.com/balloutcode/everything-grok-build",
+  "repository": "https://github.com/balloutcode/everything-grok-build",
   "license": "MIT",
   "keywords": [
     "agents",
@@ -39,27 +39,27 @@
   "variables": {
     "type": "object",
     "properties": {
-      "ECC_HOOK_PROFILE": {
+      "EGB_HOOK_PROFILE": {
         "type": "string",
         "title": "Hook profile",
-        "description": "Hook profile used by plugin hooks: minimal, standard, or strict.",
+        "description": "EGB hook profile used by plugin hooks: minimal, standard, or strict. Legacy ECC_HOOK_PROFILE is read when this variable is unset.",
         "enum": ["minimal", "standard", "strict"],
         "default": "standard"
       },
-      "ECC_DISABLED_HOOKS": {
+      "EGB_DISABLED_HOOKS": {
         "type": "string",
         "title": "Disabled hooks",
-        "description": "Comma-separated hook ids to disable."
+        "description": "Comma-separated EGB hook ids to disable. Legacy ECC_DISABLED_HOOKS is read when this variable is unset."
       },
-      "ECC_CLV2_MIN_TURNS": {
+      "EGB_CLV2_MIN_TURNS": {
         "type": "string",
         "title": "CLv2 minimum turns",
-        "description": "Minimum conversation turns before CLv2 extraction on stop."
+        "description": "Minimum conversation turns before EGB CLv2 extraction on stop. Legacy ECC_CLV2_MIN_TURNS is read when this variable is unset."
       },
-      "ECC_CLV2_MIN_MINUTES": {
+      "EGB_CLV2_MIN_MINUTES": {
         "type": "string",
         "title": "CLv2 minimum minutes",
-        "description": "Minimum minutes between CLv2 extractions."
+        "description": "Minimum minutes between EGB CLv2 extractions. Legacy ECC_CLV2_MIN_MINUTES is read when this variable is unset."
       }
     }
   }

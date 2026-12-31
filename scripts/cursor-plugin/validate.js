@@ -27,6 +27,7 @@ const S = require('../lib/cursor-plugin/skills');
 const H = require('../lib/cursor-plugin/hooks');
 const AC = require('../lib/cursor-plugin/agents-commands');
 const { validatePluginManifest } = require('../lib/cursor-plugin/plugin-schema');
+const { inspectEgbBundle } = require('../lib/cursor-plugin/egb-rebrand');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
@@ -528,6 +529,11 @@ if (S.same(require.main, module)) {
     };
     if (manifest) validateMcp(manifest);
     validateHooksFile();
+    try {
+      for (const message of inspectEgbBundle(PLUGIN_ROOT)) fail(message);
+    } catch (err) {
+      fail(`egb rebrand inspect failed: ${cliErrorMessage(err)}`);
+    }
 
     console.log(`everything-grok-build validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
     for (const w of warnings) console.log(`  WARN: ${w}`);
