@@ -30,7 +30,12 @@ function minMinutes(env) {
 }
 
 function emptyIndex() {
-  return { version: INDEX_VERSION, conversations: {}, transcripts: {} };
+  return { version: INDEX_VERSION, conversations: store.nullMap(), transcripts: store.nullMap() };
+}
+
+function finiteOrZero(value) {
+  const num = store.finiteNumberOrNull(value);
+  return num == null ? 0 : num;
 }
 
 function indexPath(env) {
@@ -43,31 +48,27 @@ function loadIndex(env) {
     const file = indexPath(env);
     const doc = store.readJsonSafe(file);
     if (!doc || doc.version !== INDEX_VERSION) return emptyIndex();
-    const conversations = {};
+    const conversations = store.nullMap();
     const src = doc.conversations && typeof doc.conversations === 'object' && !Array.isArray(doc.conversations)
       ? doc.conversations
       : {};
     for (const [key, value] of Object.entries(src)) {
       const id = store.safeId(key, '');
       if (!id || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const turns = store.finiteNumberOrNull(value.turnsSinceLastRun);
       conversations[id] = {
-        lastRunAtMs: Number.isFinite(Number(value.lastRunAtMs)) ? Number(value.lastRunAtMs) : 0,
-        turnsSinceLastRun: Number.isFinite(Number(value.turnsSinceLastRun)) && Number(value.turnsSinceLastRun) >= 0
-          ? Math.floor(Number(value.turnsSinceLastRun))
-          : 0,
-        lastTranscriptMtimeMs: Number.isFinite(Number(value.lastTranscriptMtimeMs))
-          ? Number(value.lastTranscriptMtimeMs)
-          : null,
-        lastTranscriptSize: Number.isFinite(Number(value.lastTranscriptSize))
-          ? Number(value.lastTranscriptSize)
-          : null,
+        lastRunAtMs: finiteOrZero(value.lastRunAtMs),
+        firstSeenAtMs: finiteOrZero(value.firstSeenAtMs),
+        turnsSinceLastRun: turns != null && turns >= 0 ? Math.floor(turns) : 0,
+        lastTranscriptMtimeMs: store.finiteNumberOrNull(value.lastTranscriptMtimeMs),
+        lastTranscriptSize: store.finiteNumberOrNull(value.lastTranscriptSize),
         lastProcessedGenerationId: typeof value.lastProcessedGenerationId === 'string'
           ? store.safeId(value.lastProcessedGenerationId, '')
           : '',
-        updatedAtMs: Number.isFinite(Number(value.updatedAtMs)) ? Number(value.updatedAtMs) : 0,
+        updatedAtMs: finiteOrZero(value.updatedAtMs),
       };
     }
-    return { version: INDEX_VERSION, conversations, transcripts: {} };
+    return { version: INDEX_VERSION, conversations, transcripts: store.nullMap() };
   } catch {
     return emptyIndex();
   }
@@ -87,15 +88,18 @@ function saveIndex(env, index) {
   store.atomicWriteJson(env, ['memory', 'index.json'], {
     version: INDEX_VERSION,
     conversations,
-    transcripts: {},
+    transcripts: store.nullMap(),
   });
 }
 
 function conversationState(index, conversationId) {
-  const current = index.conversations[conversationId];
+  const current = Object.hasOwn(index.conversations, conversationId)
+    ? index.conversations[conversationId]
+    : null;
   if (current) return current;
   return {
     lastRunAtMs: 0,
+    firstSeenAtMs: 0,
     turnsSinceLastRun: 0,
     lastTranscriptMtimeMs: null,
     lastTranscriptSize: null,
@@ -118,7 +122,7 @@ function transcriptStat(transcriptPath) {
 
 function hasTranscriptGrowth(state, stat) {
   if (!stat) return false;
-  if (state.lastTranscriptMtimeMs == null && state.lastTranscriptSize == null) return true;
+  if (state.lastTranscriptMtimeMs == null && state.lastTranscriptSize == null) return false;
   if (state.lastTranscriptMtimeMs != null && stat.mtimeMs > state.lastTranscriptMtimeMs) return true;
   if (state.lastTranscriptSize != null && stat.size > state.lastTranscriptSize) return true;
   return false;
@@ -132,8 +136,9 @@ function shouldCountTurn(payload) {
 }
 
 function minutesSinceLastRun(state, now) {
-  if (!state.lastRunAtMs) return 0;
-  return Math.floor((now - state.lastRunAtMs) / 60000);
+  const baseline = state.lastRunAtMs || state.firstSeenAtMs;
+  if (!baseline) return 0;
+  return Math.max(0, Math.floor((now - baseline) / 60000));
 }
 
 function evaluateGate(env, payload, state, now = Date.now()) {
@@ -166,9 +171,17 @@ function onStop(ctx) {
   if (generationId) state.lastProcessedGenerationId = generationId;
   if (shouldCountTurn(payload)) state.turnsSinceLastRun += 1;
   const now = Date.now();
+  if (!state.firstSeenAtMs) state.firstSeenAtMs = now;
   const gate = evaluateGate(env, payload, state, now);
+  const missingBaseline = Boolean(
+    gate.stat && state.lastTranscriptMtimeMs == null && state.lastTranscriptSize == null
+  );
+  if (missingBaseline) {
+    state.lastTranscriptMtimeMs = gate.stat.mtimeMs;
+    state.lastTranscriptSize = gate.stat.size;
+  }
   let extracted = false;
-  if (gate.run) {
+  if (gate.run && !missingBaseline) {
     store.extractFromObservations(env, payload, ctx.projectDir);
     state.lastRunAtMs = now;
     state.turnsSinceLastRun = 0;

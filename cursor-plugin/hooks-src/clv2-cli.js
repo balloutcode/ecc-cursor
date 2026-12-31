@@ -18,7 +18,19 @@ function usage() {
     '  import --in <file>',
     '  evolve',
     '  learn --id <id> --action <text> [--trigger <text>] [--confidence <n>] [--scope project|global]',
+    '  --help, -h    Show this help and exit 0',
+    '',
+    'Examples:',
+    '  node clv2-cli.js status',
+    '  node clv2-cli.js learn --id prefer-small-diffs --action "Keep patches small." --confidence 0.8',
+    '  node clv2-cli.js export',
+    '  node clv2-cli.js import --in ./instincts.json',
+    '  node clv2-cli.js evolve',
   ].join('\n');
+}
+
+function wantsHelp(argv) {
+  return argv.includes('--help') || argv.includes('-h');
 }
 
 function parseArgs(argv) {
@@ -53,6 +65,7 @@ function readImportFile(file) {
 }
 
 function run(argv, env = process.env) {
+  if (wantsHelp(argv)) return { ok: true, help: true, text: usage() };
   const args = parseArgs(argv);
   const cmd = args._[0] || 'status';
   const project = projectDir(env, args);
@@ -95,6 +108,10 @@ function run(argv, env = process.env) {
 function main() {
   try {
     const result = run(process.argv.slice(2), process.env);
+    if (result && result.help) {
+      process.stdout.write(`${result.text}\n`);
+      process.exit(0);
+    }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exit(result && result.ok === false ? 1 : 0);
   } catch (err) {
@@ -105,4 +122,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { run, parseArgs };
+module.exports = { run, parseArgs, usage };

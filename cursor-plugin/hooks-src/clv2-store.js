@@ -11,7 +11,9 @@ const os = require('os');
 const path = require('path');
 
 const SAFE_ID_RE = /^[A-Za-z0-9._-]+$/;
-const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const DANGEROUS_KEYS = new Set([
+  '__proto__', 'prototype', 'constructor', 'toString', 'valueOf', 'hasOwnProperty',
+]);
 const SECRET_PATTERNS = [
   /sk-[a-zA-Z0-9]{20,}/,
   /ghp_[a-zA-Z0-9]{36,}/,
@@ -94,14 +96,35 @@ function assertSafeDataPath(root, target) {
   return resolvedTarget;
 }
 
+function hashId(raw) {
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function isDangerousKey(value) {
+  return DANGEROUS_KEYS.has(String(value || ''));
+}
+
 function safeId(value, fallback = 'unknown') {
   const raw = String(value || '').trim();
   if (!raw) return fallback;
-  if (raw.includes('\0') || raw.includes('..') || raw.includes('/') || raw.includes('\\')) {
-    return crypto.createHash('sha256').update(raw).digest('hex');
+  if (
+    raw.includes('\0') || raw.includes('..') || raw.includes('/') || raw.includes('\\')
+    || isDangerousKey(raw)
+  ) {
+    return hashId(raw);
   }
   if (SAFE_ID_RE.test(raw) && raw !== '.' && raw !== '..') return raw;
-  return crypto.createHash('sha256').update(raw).digest('hex');
+  return hashId(raw);
+}
+
+function finiteNumberOrNull(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return null;
+}
+
+function nullMap() {
+  return Object.create(null);
 }
 
 function projectKey(projectDir) {
@@ -110,8 +133,8 @@ function projectKey(projectDir) {
 }
 
 function clampConfidence(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 0.5;
+  const num = finiteNumberOrNull(value);
+  if (num == null) return 0.5;
   if (num < 0) return 0;
   if (num > 1) return 1;
   return Math.round(num * 1000) / 1000;
@@ -130,12 +153,22 @@ function sanitizeText(value, fallback = '') {
   return text;
 }
 
-function hasDangerousKey(value, depth = 0) {
-  if (!value || typeof value !== 'object' || depth > 8) return false;
-  if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, depth + 1));
-  for (const key of Object.keys(value)) {
-    if (DANGEROUS_KEYS.has(key)) return true;
-    if (hasDangerousKey(value[key], depth + 1)) return true;
+function hasDangerousKey(value) {
+  if (!value || typeof value !== 'object') return false;
+  const stack = [value];
+  const seen = new Set();
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    if (Array.isArray(current)) {
+      for (const item of current) stack.push(item);
+      continue;
+    }
+    for (const key of Object.keys(current)) {
+      if (DANGEROUS_KEYS.has(key) || key === '__proto__') return true;
+      stack.push(current[key]);
+    }
   }
   return false;
 }
@@ -216,6 +249,8 @@ function normalizeInstinct(raw, scope, projectDir) {
   const trigger = sanitizeText(raw.trigger, 'session observation');
   const action = sanitizeText(raw.action, '');
   if (!action) return null;
+  const uses = finiteNumberOrNull(raw.uses);
+  const updatedAt = finiteNumberOrNull(raw.updated_at);
   return {
     id,
     trigger,
@@ -225,8 +260,8 @@ function normalizeInstinct(raw, scope, projectDir) {
     source: sanitizeText(raw.source, 'clv2') || 'clv2',
     scope: scope === 'global' ? 'global' : 'project',
     project_id: scope === 'global' ? null : projectKey(projectDir),
-    uses: Number.isFinite(Number(raw.uses)) && Number(raw.uses) > 0 ? Math.min(10000, Math.floor(Number(raw.uses))) : 1,
-    updated_at: Number.isFinite(Number(raw.updated_at)) ? Number(raw.updated_at) : Date.now(),
+    uses: uses != null && uses > 0 ? Math.min(10000, Math.floor(uses)) : 1,
+    updated_at: updatedAt != null ? updatedAt : Date.now(),
   };
 }
 
@@ -391,34 +426,36 @@ function evolveInstincts(env, projectDir) {
 
 function recordObservation(env, payload, projectDir) {
   const conversation = safeId((payload && (payload.conversation_id || payload.session_id)) || 'unknown');
-  const tool = sanitizeText((payload && payload.tool_name) || (payload && payload.hook_event_name) || 'event', 'event')
+  const rawTool = sanitizeText((payload && payload.tool_name) || (payload && payload.hook_event_name) || 'event', 'event')
     .replace(/[^A-Za-z0-9._-]/g, '')
     .slice(0, 64) || 'event';
+  const tool = safeId(rawTool, 'event');
   const root = dataHome(env);
   const parts = memoryParts('observations', `${conversation}.json`);
-  let doc = { version: STORE_VERSION, tools: {}, events: 0, project_id: projectKey(projectDir) };
+  let doc = { version: STORE_VERSION, tools: nullMap(), events: 0, project_id: projectKey(projectDir) };
   try {
     const file = assertSafeDataPath(root, containedPath(root, ...parts));
     const existing = readJsonSafe(file);
     if (existing && existing.tools && typeof existing.tools === 'object' && !Array.isArray(existing.tools)) {
       doc = {
         version: STORE_VERSION,
-        tools: {},
-        events: Number(existing.events) || 0,
+        tools: nullMap(),
+        events: finiteNumberOrNull(existing.events) || 0,
         project_id: projectKey(projectDir),
       };
       for (const [key, count] of Object.entries(existing.tools)) {
-        const safeKey = sanitizeText(key, '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64);
-        if (!safeKey || DANGEROUS_KEYS.has(safeKey)) continue;
-        const n = Number(count);
-        if (Number.isFinite(n) && n > 0) doc.tools[safeKey] = Math.min(10000, Math.floor(n));
+        const safeKey = safeId(sanitizeText(key, '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64), '');
+        if (!safeKey) continue;
+        const n = finiteNumberOrNull(count);
+        if (n != null && n > 0) doc.tools[safeKey] = Math.min(10000, Math.floor(n));
       }
     }
   } catch {
     return;
   }
   doc.events = Math.min(100000, (doc.events || 0) + 1);
-  doc.tools[tool] = Math.min(10000, (doc.tools[tool] || 0) + 1);
+  const prev = Object.hasOwn(doc.tools, tool) ? doc.tools[tool] : 0;
+  doc.tools[tool] = Math.min(10000, prev + 1);
   try {
     atomicWriteJson(env, parts, doc);
   } catch {
@@ -448,7 +485,8 @@ function extractFromObservations(env, payload, projectDir) {
   }, projectDir);
   if (observed && observed.tools && typeof observed.tools === 'object') {
     for (const [tool, count] of Object.entries(observed.tools)) {
-      if (!Number.isFinite(Number(count)) || Number(count) < 2) continue;
+      const n = finiteNumberOrNull(count);
+      if (n == null || n < 2) continue;
       const id = safeId(`tool-${tool}`, '');
       if (!id) continue;
       upsertInstinct(env, {
@@ -471,7 +509,7 @@ function writeCheckpoint(env, payload, projectDir, turnCount) {
     conversation_id: conversation,
     generation_id: safeId((payload && payload.generation_id) || '', ''),
     project_id: projectKey(projectDir),
-    turn_count: Number.isFinite(Number(turnCount)) ? Number(turnCount) : 0,
+    turn_count: finiteNumberOrNull(turnCount) ?? 0,
     instincts: topInstincts(env, projectDir, 8).map(item => ({
       id: item.id,
       confidence: item.confidence,
@@ -492,6 +530,9 @@ module.exports = {
   containedPath,
   assertSafeDataPath,
   safeId,
+  isDangerousKey,
+  finiteNumberOrNull,
+  nullMap,
   projectKey,
   clampConfidence,
   sanitizeText,

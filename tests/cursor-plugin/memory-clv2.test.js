@@ -488,6 +488,108 @@ function runTests() {
     });
   });
 
+  t('unchanged transcript does not extract after 10 turns on a fresh index', () => {
+    withTempHome(home => {
+      const transcript = writeTranscript(home, 't.jsonl', '{"n":1}\n');
+      fireStops(home, transcript, 10, 'g-fresh');
+      const skipped = readIndex(home);
+      assert.ok(skipped && skipped.conversations['c-clv2']);
+      assert.strictEqual(skipped.conversations['c-clv2'].turnsSinceLastRun, 10);
+      assert.strictEqual(fs.existsSync(path.join(dataHome(home), 'memory', 'instincts')), false);
+      bumpTranscript(transcript, '{"n":2}\n');
+      const grown = runHook('stop', stopPayload('g-fresh-grow', transcript), {}, home);
+      assert.strictEqual(grown.status, 0, grown.stderr);
+      const after = readIndex(home);
+      assert.strictEqual(after.conversations['c-clv2'].turnsSinceLastRun, 0);
+      assert.ok(fs.existsSync(path.join(dataHome(home), 'memory', 'instincts')), 'extraction missing after growth');
+    });
+  });
+
+  t('fresh conversation extracts after 121 minutes when transcript grows', () => {
+    withTempHome(home => {
+      const transcript = writeTranscript(home, 't.jsonl', '{"n":1}\n');
+      const first = runHook('stop', stopPayload('g-fresh-time-1', transcript), {}, home);
+      assert.strictEqual(first.status, 0, first.stderr);
+      const index = readIndex(home);
+      assert.ok(index && index.conversations['c-clv2']);
+      assert.strictEqual(fs.existsSync(path.join(dataHome(home), 'memory', 'instincts')), false);
+      const aged = Date.now() - (121 * 60 * 1000);
+      index.conversations['c-clv2'].firstSeenAtMs = aged;
+      index.conversations['c-clv2'].lastRunAtMs = 0;
+      fs.writeFileSync(path.join(dataHome(home), 'memory', 'index.json'), `${JSON.stringify(index, null, 2)}\n`);
+      bumpTranscript(transcript, '{"n":2}\n');
+      const second = runHook('stop', stopPayload('g-fresh-time-2', transcript), {}, home);
+      assert.strictEqual(second.status, 0, second.stderr);
+      const after = readIndex(home);
+      assert.strictEqual(after.conversations['c-clv2'].turnsSinceLastRun, 0);
+      assert.ok(after.conversations['c-clv2'].lastRunAtMs > Date.now() - 60_000);
+      assert.ok(fs.existsSync(path.join(dataHome(home), 'memory', 'instincts')));
+    });
+  });
+
+  t('prototype keys in conversation_id and tool_name do not pollute Object.prototype', () => {
+    withTempHome(home => {
+      const transcript = writeTranscript(home, 't.jsonl', '{"n":1}\n');
+      const beforeProto = Object.prototype.lastProcessedGenerationId;
+      const beforeCtor = Object.prototype.tools;
+      for (const conversationId of ['__proto__', 'constructor']) {
+        const stop = runHook('stop', stopPayload(`g-${conversationId}`, transcript, { conversation_id: conversationId }), {}, home);
+        assert.strictEqual(stop.status, 0, stop.stderr);
+        const observe = runHook('preToolUse', {
+          conversation_id: conversationId,
+          generation_id: `g-obs-${conversationId}`,
+          hook_event_name: 'preToolUse',
+          tool_name: conversationId,
+          tool_input: { file_path: 'src/app.js' },
+          workspace_roots: [REPO_ROOT],
+        }, {}, home);
+        assert.strictEqual(observe.status, 0, observe.stderr);
+      }
+      assert.strictEqual(Object.prototype.lastProcessedGenerationId, beforeProto);
+      assert.strictEqual(Object.prototype.tools, beforeCtor);
+      assert.strictEqual(Object.prototype.constructor === Object, true);
+      const index = readIndex(home);
+      assert.ok(index && index.conversations);
+      assert.strictEqual(Object.keys(index.conversations).length, 2);
+      assert.strictEqual(Object.hasOwn(index.conversations, '__proto__'), false);
+      assert.strictEqual(Object.hasOwn(index.conversations, 'constructor'), false);
+      const obsDir = path.join(dataHome(home), 'memory', 'observations');
+      assert.ok(fs.existsSync(obsDir));
+      for (const name of fs.readdirSync(obsDir)) {
+        const doc = JSON.parse(fs.readFileSync(path.join(obsDir, name), 'utf8'));
+        assert.ok(doc.tools && typeof doc.tools === 'object');
+        assert.strictEqual(Object.hasOwn(doc.tools, '__proto__'), false);
+        assert.strictEqual(Object.hasOwn(doc.tools, 'constructor'), false);
+        assert.ok(Object.keys(doc.tools).length >= 1);
+      }
+    });
+  });
+
+  t('import rejects 10-level nested __proto__ payloads', () => {
+    withTempHome(home => {
+      let nested = '{"__proto__":{"polluted":true}}';
+      for (let i = 0; i < 10; i += 1) nested = `{"wrap":${nested}}`;
+      const file = path.join(home, 'deep-proto.json');
+      fs.writeFileSync(file, `{"instincts":[{"id":"deep","action":"nope","extra":${nested}}]}\n`);
+      const result = runCli(['import', '--in', file], home);
+      assert.notStrictEqual(result.status, 0);
+      assert.ok(/prototype pollution/i.test(result.stdout));
+    });
+  });
+
+  t('CLI --help and -h print usage and exit 0', () => {
+    withTempHome(home => {
+      for (const flag of ['--help', '-h']) {
+        const result = runCli([flag], home);
+        assert.strictEqual(result.status, 0, `${flag} -> ${result.status} ${result.stdout} ${result.stderr}`);
+        assert.ok(/Usage:/i.test(result.stdout));
+        assert.ok(/Examples:/i.test(result.stdout));
+      }
+      const unknown = runCli(['not-a-command'], home);
+      assert.notStrictEqual(unknown.status, 0);
+    });
+  });
+
   console.log(`\n=== ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed > 0 ? 1 : 0);
 }
