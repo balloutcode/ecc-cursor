@@ -918,13 +918,16 @@ function runTests() {
     assert.strictEqual((r.stderr || '').trim(), 'unknown option: --nope');
   });
 
-  check('CLI rejects short option -h with exit 1', () => {
-    const r = spawnSync(process.execPath, [LEDGER_CLI, '-h'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    });
-    assert.strictEqual(r.status, 1);
-    assert.strictEqual((r.stderr || '').trim(), 'unknown option: -h');
+  check('CLI --help and -h print usage and exit 0', () => {
+    for (const flag of ['--help', '-h']) {
+      const r = spawnSync(process.execPath, [LEDGER_CLI, flag], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+      });
+      assert.strictEqual(r.status, 0, `${flag} exit ${r.status}: ${r.stderr}`);
+      assert.ok(/Usage:/i.test(r.stdout), `${flag} missing Usage`);
+      assert.ok(/Examples:/i.test(r.stdout), `${flag} missing Examples`);
+    }
   });
 
   check('CLI rejects a second positional argument', () => {
