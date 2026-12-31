@@ -577,6 +577,28 @@ function runTests() {
     });
   });
 
+  t('CLI learn --confidence 0.8 stores 0.8 and evolve retains it', () => {
+    withTempHome(home => {
+      const learned = runCli([
+        'learn', '--id', 'built-conf', '--action', 'Built confidence', '--confidence', '0.8',
+      ], home);
+      assert.strictEqual(learned.status, 0, learned.stderr + learned.stdout);
+      const saved = JSON.parse(learned.stdout);
+      assert.strictEqual(saved.ok, true);
+      assert.strictEqual(saved.instinct.confidence, 0.8);
+      const status = JSON.parse(runCli(['status'], home).stdout);
+      const stored = status.project.find(item => item.id === 'built-conf');
+      assert.ok(stored, 'built-conf missing from status');
+      assert.strictEqual(stored.confidence, 0.8);
+      const evolved = runCli(['evolve'], home);
+      assert.strictEqual(evolved.status, 0, evolved.stderr + evolved.stdout);
+      const summary = JSON.parse(evolved.stdout);
+      const kept = (summary.summary.instincts || []).find(item => item.id === 'built-conf');
+      assert.ok(kept, 'evolve dropped built-conf');
+      assert.strictEqual(kept.confidence, 0.8);
+    });
+  });
+
   t('CLI --help and -h print usage and exit 0', () => {
     withTempHome(home => {
       for (const flag of ['--help', '-h']) {

@@ -90,11 +90,17 @@ function run(argv, env = process.env) {
     return { ok: true, summary: store.evolveInstincts(env, project) };
   }
   if (cmd === 'learn') {
+    const confidence = args.confidence === undefined
+      ? undefined
+      : store.parseFiniteNumber(args.confidence);
+    if (args.confidence !== undefined && confidence == null) {
+      return { ok: false, error: 'invalid --confidence' };
+    }
     const saved = store.upsertInstinct(env, {
       id: args.id,
       trigger: args.trigger || 'explicit learn',
       action: args.action,
-      confidence: args.confidence,
+      confidence,
       scope: args.scope === 'global' ? 'global' : 'project',
       source: 'learn',
       domain: 'workflow',

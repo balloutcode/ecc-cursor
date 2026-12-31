@@ -123,6 +123,17 @@ function finiteNumberOrNull(value) {
   return null;
 }
 
+function parseFiniteNumber(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function nullMap() {
   return Object.create(null);
 }
@@ -133,7 +144,7 @@ function projectKey(projectDir) {
 }
 
 function clampConfidence(value) {
-  const num = finiteNumberOrNull(value);
+  const num = parseFiniteNumber(value);
   if (num == null) return 0.5;
   if (num < 0) return 0;
   if (num > 1) return 1;
@@ -532,6 +543,7 @@ module.exports = {
   safeId,
   isDangerousKey,
   finiteNumberOrNull,
+  parseFiniteNumber,
   nullMap,
   projectKey,
   clampConfidence,
