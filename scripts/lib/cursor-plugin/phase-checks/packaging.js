@@ -15,7 +15,7 @@ const { validatePluginManifest } = require('../plugin-schema');
 const { scanClaudeBundle } = require('../claude-bundle-scan');
 const { unresolvedRelativeLinks } = require('../../../cursor-plugin/check-links');
 
-const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const PLUGIN_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const SECRET_VALUE = /ghp_[A-Za-z0-9]|github_pat_[A-Za-z0-9]|npm_[A-Za-z0-9]|sk-[A-Za-z0-9]|xox[baprs]-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]+|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/;
 const PLACEHOLDER_USER = /^(?:name|user|username|example|yourname|you)$/i;
 const HOME_UNIX_RE = /\/Users\/([A-Za-z][A-Za-z0-9._-]*)/g;

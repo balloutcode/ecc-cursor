@@ -10,7 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const C = require('../../scripts/lib/cursor-plugin/commands');
 const S = require('../../scripts/lib/cursor-plugin/skills');
@@ -248,7 +248,8 @@ function runTests() {
   }
 
   t('report: 107 commands, 15 collisions, 12 shims, 10 replaced bodies, 14 argument hints', () => {
-    assert.strictEqual(report.phase, 8);
+    assert.strictEqual(report.phase, 9);
+    assert.strictEqual(report.plugin, 'everything-grok-build');
     assert.strictEqual(report.counts.commands.total, 107);
     assert.strictEqual(report.counts.commands.upstream, 95);
     assert.strictEqual(report.counts.commands.overrides, 12);

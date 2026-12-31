@@ -19,7 +19,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const T = require('../../scripts/lib/cursor-plugin/transforms');
 const N = require('../../scripts/lib/cursor-plugin/agent-names');
@@ -257,7 +257,7 @@ function runTests() {
   t('every ecc-* agent token in agents/rules resolves to a built agent', () => {
     const built = new Set(listBuiltAgents().map(f => f.slice(0, -3)));
     const map = N.loadAgentNameMap(REPO_ROOT);
-    const knownNonAgents = new Set(['ecc-cursor', 'ecc-guide']); // plugin name, command/skill names
+    const knownNonAgents = new Set(['ecc-cursor', 'everything-grok-build', 'ecc-guide']); // plugin name, command/skill names
     const roots = [path.join(OUT_ROOT, 'agents'), path.join(OUT_ROOT, 'rules')];
     for (const root of roots) {
       for (const file of listMarkdown(root)) {

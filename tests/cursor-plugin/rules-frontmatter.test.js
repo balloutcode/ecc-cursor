@@ -15,7 +15,7 @@ const { loadPhaseProfile } = require('../../scripts/lib/cursor-plugin/verify');
 const phaseCheck = require('../../scripts/lib/cursor-plugin/phase-checks/rules-frontmatter');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const RULES_DIR = ['build', 'cursor-plugin', 'ecc-cursor', 'rules'];
+const RULES_DIR = ['build', 'cursor-plugin', 'everything-grok-build', 'rules'];
 
 function test(name, fn) {
   try {
@@ -180,13 +180,13 @@ function runTests() {
     withRulesDir({}, dir => {
       const outcome = phaseCheck.run({ repoRoot: dir });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/ecc-cursor/rules');
+      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/everything-grok-build/rules');
     });
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-rules-fm-bare-'));
     try {
       const outcome = phaseCheck.run({ repoRoot: bare });
       assert.strictEqual(outcome.ok, false);
-      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/ecc-cursor/rules');
+      assert.strictEqual(outcome.details, 'no built rules under build/cursor-plugin/everything-grok-build/rules');
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
     }

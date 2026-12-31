@@ -26,7 +26,7 @@ const T = require('../../scripts/lib/cursor-plugin/transforms');
 const { claudeScanExitCode } = require('../../scripts/cursor-plugin/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const ALLOWLIST_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'claude-bundle-allowlist.json');
 
@@ -351,12 +351,12 @@ function runTests() {
     const errors = [];
     const out = { log: line => lines.push(line), error: line => errors.push(line) };
     assert.strictEqual(finishBuild({ warnings: [] }, out), 0);
-    assert.ok(lines.some(line => line.startsWith('ecc-cursor build OK')));
+    assert.ok(lines.some(line => line.startsWith('everything-grok-build build OK')));
     assert.strictEqual(errors.length, 0);
     const failed = { log: () => {}, error: line => errors.push(line) };
     assert.strictEqual(finishBuild({ warnings: ['claude-path: example'] }, failed), 1);
     assert.strictEqual(errors[0], 'claude-path: example');
-    assert.ok(errors.some(line => line.includes('ecc-cursor build failed')));
+    assert.ok(errors.some(line => line.includes('everything-grok-build build failed')));
   });
 
   t('claude and -p split across lines is a bundle violation', () => {

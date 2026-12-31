@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Bundle tree diff: compare build/cursor-plugin/ecc-cursor/ at base vs HEAD.
+ * Bundle tree diff: compare build/cursor-plugin/everything-grok-build/ at base vs HEAD.
  * Pure helpers are separate from git/worktree/spawn for unit tests.
  */
 
@@ -10,9 +10,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { runGit: runGitDefault } = require('./git-paths');
+const { resolveBuiltBundleRoot, BUNDLE_REL } = require('./plugin-id');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
-const DEFAULT_BUNDLE_REL = path.join('build', 'cursor-plugin', 'ecc-cursor');
+const DEFAULT_BUNDLE_REL = BUNDLE_REL;
 const DEFAULT_REPORT_REL = path.join('build', 'cursor-plugin', 'report.json');
 const MANIFEST_NAME = 'manifest.json';
 
@@ -759,7 +760,7 @@ function ensureBaseBundle(baseRef, options = {}) {
           error: formatBuildFailure(build.stderr || build.stdout || 'base build failed'),
         };
       }
-      const bundleBuilt = path.join(wtDir, DEFAULT_BUNDLE_REL);
+      const bundleBuilt = resolveBuiltBundleRoot(wtDir);
       const reportPath = path.join(wtDir, DEFAULT_REPORT_REL);
       if (!fs.existsSync(bundleBuilt)) {
         return { ok: false, error: 'base build missing bundle tree' };

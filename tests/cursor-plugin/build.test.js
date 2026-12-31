@@ -16,7 +16,7 @@ const { authorKeyErrors, hookEntryKeyErrors, HOOK_ENTRY_KEYS } = require('../../
 const { MCP_ALLOWLIST, loadPluginMcpCatalog, selectPluginMcpServers } = require('../../scripts/lib/cursor-plugin/mcp');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 const RUN_JS = path.join(REPO_ROOT, 'cursor-plugin', 'hooks-src', 'run.js');
 
@@ -368,7 +368,8 @@ function runTests() {
     assert.ok(!/\{\{[A-Z_]+\}\}/.test(readme), 'README still has unsubstituted count placeholders');
     assert.ok(!/`docs\/cursor-plugin\//.test(readme), 'README still uses a bundle-relative docs path');
     assert.ok(readme.includes('https://github.com/balloutcode/ecc-cursor/blob/main/docs/cursor-plugin/VERIFY.md'), 'README lost the VERIFY.md repo URL');
-    assert.ok(readme.includes('clone of the ecc-cursor fork'), 'README does not say install-local is from the fork clone');
+    assert.ok(readme.includes('https://github.com/balloutcode/ecc-cursor'), 'README lost the source repository URL');
+    assert.ok(readme.includes('Everything Grok Build'), 'README lost the Everything Grok Build display name');
     assert.ok(readme.includes('Restart Grok Build, or run Developer: Reload Window'), 'README lost the Grok Build reload wording');
     assert.ok(!/fully quit and reopen Cursor/i.test(readme), 'README still tells the user to quit Cursor');
     assert.ok(!/Hooks require node/i.test(readme), 'README still ties Node to hooks');

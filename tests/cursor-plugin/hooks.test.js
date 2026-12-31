@@ -24,7 +24,7 @@ const {
 const { run: runPhaseCheck } = require('../../scripts/lib/cursor-plugin/phase-checks/hooks');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const RUN_JS = path.join(OUT_ROOT, 'hooks', 'run.js');
 
 let passed = 0;

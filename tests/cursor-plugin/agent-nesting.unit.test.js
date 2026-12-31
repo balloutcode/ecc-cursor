@@ -9,7 +9,7 @@ const { inspectPlugin } = require('../../scripts/lib/cursor-plugin/agents-comman
 const nesting = require('../../scripts/lib/cursor-plugin/agent-nesting');
 const { createAgentRefTransform, rewriteDocsLookupAlias } = require('../../scripts/lib/cursor-plugin/agent-refs');
 
-const BUNDLE_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const BUNDLE_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const temps = [];
 let passed = 0;
 let failed = 0;

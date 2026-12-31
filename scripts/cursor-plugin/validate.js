@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Validates build/cursor-plugin/ecc-cursor against the Cursor plugin
+ * Validates build/cursor-plugin/everything-grok-build against the Cursor plugin
  * checklist (cursor.com/docs/reference/plugins; PLAN.md section 3):
  *   - .cursor-plugin/plugin.json with kebab-case name
  *   - component paths relative, no '..', existing (hooks is optional;
@@ -29,7 +29,7 @@ const AC = require('../lib/cursor-plugin/agents-commands');
 const { validatePluginManifest } = require('../lib/cursor-plugin/plugin-schema');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const DEFAULT_PLUGIN_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 let PLUGIN_ROOT = DEFAULT_PLUGIN_ROOT;
 
 const SKILL_FRONTMATTER_ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
@@ -496,15 +496,15 @@ module.exports = {
 function printHelp() {
   console.log(`Usage: node scripts/cursor-plugin/validate.js [--root <plugin-dir>]
 
-Validate the built ecc-cursor plugin bundle.
+Validate the built everything-grok-build plugin bundle.
 
 Options:
-  --root <dir>   Plugin root (default: build/cursor-plugin/ecc-cursor)
+  --root <dir>   Plugin root (default: build/cursor-plugin/everything-grok-build)
   -h, --help     Show this help
 
 Examples:
   node scripts/cursor-plugin/validate.js
-  node scripts/cursor-plugin/validate.js --root build/cursor-plugin/ecc-cursor
+  node scripts/cursor-plugin/validate.js --root build/cursor-plugin/everything-grok-build
 `);
 }
 
@@ -529,7 +529,7 @@ if (S.same(require.main, module)) {
     if (manifest) validateMcp(manifest);
     validateHooksFile();
 
-    console.log(`ecc-cursor validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
+    console.log(`everything-grok-build validate: agents ${counts.agents}, commands ${counts.commands}, skills ${counts.skills}, rules ${counts.rules}`);
     for (const w of warnings) console.log(`  WARN: ${w}`);
     for (const f of failures) console.error(`  FAIL: ${f}`);
     if (failures.length > 0) {

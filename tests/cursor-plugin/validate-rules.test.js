@@ -58,7 +58,7 @@ function runTests() {
   t('validateRules default failFn fails a bundle copy with globs: []', () => {
     const tmp = fs.mkdtempSync(path.join('/tmp', 'ecc-validate-default-fail-'));
     try {
-      const bundle = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+      const bundle = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
       if (fs.existsSync(bundle)) fs.cpSync(bundle, tmp, { recursive: true });
       const rulesDir = path.join(tmp, 'rules');
       fs.mkdirSync(rulesDir, { recursive: true });

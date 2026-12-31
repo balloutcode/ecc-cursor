@@ -19,7 +19,7 @@ const {
 const packaging = require('../../scripts/lib/cursor-plugin/phase-checks/packaging');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const OUT_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const SCHEMA_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'schemas', 'plugin.schema.json');
 const CLI_DIR = path.join(REPO_ROOT, 'scripts', 'cursor-plugin');
 
@@ -93,7 +93,9 @@ function runTests() {
     const manifest = readManifest();
     const result = validatePluginManifest(manifest, { marketplace: true });
     assert.ok(result.ok, result.errors.join('; '));
-    assert.strictEqual(manifest.name, 'ecc-cursor');
+    assert.strictEqual(manifest.name, 'everything-grok-build');
+    assert.strictEqual(manifest.displayName, 'Everything Grok Build');
+    assert.strictEqual(manifest.version, '1.0.0');
     assert.ok(manifest.displayName);
     assert.ok(manifest.tags && manifest.tags.length > 0);
     assert.strictEqual(manifest.variables.type, 'object');

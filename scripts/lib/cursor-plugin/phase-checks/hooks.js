@@ -8,7 +8,7 @@ const {
   GROK_HOOK_EVENTS,
 } = require('../hooks');
 
-const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const PLUGIN_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 
 function pluginRoot(repoRoot) {
   return path.join(repoRoot, ...PLUGIN_REL);
@@ -27,7 +27,7 @@ function run(ctx) {
   const mapPath = path.join(repoRoot, 'cursor-plugin', 'maps', 'hook-map.json');
 
   if (!fs.existsSync(hooksPath)) {
-    return { ok: false, details: 'missing build/cursor-plugin/ecc-cursor/hooks/hooks.json' };
+    return { ok: false, details: 'missing build/cursor-plugin/everything-grok-build/hooks/hooks.json' };
   }
   for (const [label, file] of [
     ['hooks/run.js', runPath],

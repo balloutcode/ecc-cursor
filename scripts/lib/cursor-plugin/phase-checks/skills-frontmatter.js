@@ -7,7 +7,7 @@ const T = require('../transforms');
 const S = require('../skills');
 const { findBundleSymlinks } = require('../../../cursor-plugin/validate');
 
-const PLUGIN_REL = ['build', 'cursor-plugin', 'ecc-cursor'];
+const PLUGIN_REL = ['build', 'cursor-plugin', 'everything-grok-build'];
 const ALLOWLIST = S.FRONTMATTER_ALLOWLIST;
 
 function pluginRoot(repoRoot) {
@@ -91,7 +91,7 @@ function run(ctx) {
     rootStat = fs.lstatSync(root);
   } catch (err) {
     if (S.same(err.code, 'ENOENT')) {
-      return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
+      return { ok: false, details: 'no built plugin under build/cursor-plugin/everything-grok-build' };
     }
     return { ok: false, details: `plugin root unreadable: ${err.message}` };
   }
@@ -99,7 +99,7 @@ function run(ctx) {
     return { ok: false, details: 'symlink in plugin bundle: .' };
   }
   if (!rootStat.isDirectory()) {
-    return { ok: false, details: 'no built plugin under build/cursor-plugin/ecc-cursor' };
+    return { ok: false, details: 'no built plugin under build/cursor-plugin/everything-grok-build' };
   }
 
   const symlinks = findBundleSymlinks(root);
@@ -113,7 +113,7 @@ function run(ctx) {
   }
   const dirs = listed.names;
   if (S.same(dirs.length, 0)) {
-    return { ok: false, details: 'no built skills under build/cursor-plugin/ecc-cursor/skills' };
+    return { ok: false, details: 'no built skills under build/cursor-plugin/everything-grok-build/skills' };
   }
 
   let hintN = 0;

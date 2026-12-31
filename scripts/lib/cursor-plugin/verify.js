@@ -52,7 +52,7 @@ const PHASES_DIR = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'phases');
 const BASELINE_PATH = path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'verify-baseline.json');
 const CURRENT_PHASE_PATH = path.join(PHASES_DIR, 'current.json');
 const PHASE_CHECKS_DIR = path.join(REPO_ROOT, 'scripts', 'lib', 'cursor-plugin', 'phase-checks');
-const BUNDLE_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'ecc-cursor');
+const BUNDLE_ROOT = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build');
 const REPORT_JSON_PATH = path.join(REPO_ROOT, 'build', 'cursor-plugin', 'report.json');
 
 const FIVE_TREES = [
@@ -1574,7 +1574,7 @@ function runVerify(options = {}) {
       const buildStep = steps.find(s => s.id === 'build');
       const buildOk = Boolean(buildStep && buildStep.status === 'ok');
       const bundleRoot = options.bundleRoot
-        || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor');
+        || path.join(repoRoot, 'build', 'cursor-plugin', 'everything-grok-build');
       const factsRunner = options.runBundleFacts || runBundleFactsStep;
       const factsResult = factsRunner({
         bundleRoot,
@@ -1657,7 +1657,7 @@ function runVerify(options = {}) {
     if (!skipped) {
       const t0 = Date.now();
       const bundleFiles = (options.collectBundleJsFiles || collectBundleJsFiles)(
-        options.bundleRoot || path.join(repoRoot, 'build', 'cursor-plugin', 'ecc-cursor')
+        options.bundleRoot || path.join(repoRoot, 'build', 'cursor-plugin', 'everything-grok-build')
       );
       const bundleSyn = (options.runSyntaxChecks || runSyntaxChecks)(bundleFiles);
       const changedSyn = (options.runChangedJsSyntaxChecks || runChangedJsSyntaxChecks)(

@@ -6,7 +6,7 @@ const yaml = require('js-yaml');
 const T = require('../transforms');
 const { parseGlobsField, formatCanonicalGlobsLine } = require('../rules');
 
-const PLUGIN_RULES = ['build', 'cursor-plugin', 'ecc-cursor', 'rules'];
+const PLUGIN_RULES = ['build', 'cursor-plugin', 'everything-grok-build', 'rules'];
 
 function listBuiltRules(repoRoot) {
   const dir = path.join(repoRoot, ...PLUGIN_RULES);
@@ -21,7 +21,7 @@ function run(ctx) {
   }
   const files = listBuiltRules(repoRoot);
   if (files.length === 0) {
-    return { ok: false, details: 'no built rules under build/cursor-plugin/ecc-cursor/rules' };
+    return { ok: false, details: 'no built rules under build/cursor-plugin/everything-grok-build/rules' };
   }
 
   let rulesN = 0;
