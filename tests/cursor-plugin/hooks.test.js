@@ -62,9 +62,56 @@ function withTempHome(fn) {
 }
 
 function ensureBuild() {
-  if (fs.existsSync(RUN_JS) && fs.existsSync(path.join(OUT_ROOT, 'hooks', 'hooks.json'))) return;
   const built = runNode([path.join('scripts', 'cursor-plugin', 'build.js')], { timeout: 120000 });
   assert.strictEqual(built.status, 0, `build failed:\n${built.stderr}\n${built.stdout}`);
+}
+
+const PERMISSION_EVENTS = [
+  'preToolUse',
+  'beforeShellExecution',
+  'beforeMCPExecution',
+  'beforeReadFile',
+  'beforeTabFileRead',
+  'subagentStart',
+];
+
+function permissionPayload(event) {
+  const base = {
+    conversation_id: 'c-perm',
+    generation_id: 'g-perm',
+    hook_event_name: event,
+    workspace_roots: [REPO_ROOT],
+  };
+  if (event === 'preToolUse') return { ...base, tool_name: 'Write', tool_input: { file_path: 'src/app.js' } };
+  if (event === 'beforeShellExecution') return { ...base, command: 'echo ok' };
+  if (event === 'beforeMCPExecution') return { ...base, tool_name: 'search', mcp_server_name: 'demo' };
+  if (event === 'beforeReadFile' || event === 'beforeTabFileRead') return { ...base, file_path: 'README.md' };
+  if (event === 'subagentStart') {
+    return { ...base, subagent_type: 'generalPurpose', task: 'review', subagent_id: 's1' };
+  }
+  return base;
+}
+
+function assertPermission(result, expected) {
+  assert.ok(result.stdout && result.stdout.trim(), `empty stdout: ${result.stderr}`);
+  const out = JSON.parse(result.stdout);
+  assert.strictEqual(out.permission, expected, result.stdout);
+  return out;
+}
+
+function listFilesRecursive(dir) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  const walk = current => {
+    for (const name of fs.readdirSync(current)) {
+      const full = path.join(current, name);
+      const st = fs.lstatSync(full);
+      if (st.isDirectory()) walk(full);
+      else out.push(full);
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 function runHook(event, payload, env = {}, home) {
@@ -287,6 +334,160 @@ function runTests() {
         workspace_roots: [REPO_ROOT],
       }, {}, home);
       assert.strictEqual(result.status, 0, result.stderr);
+      const out = JSON.parse(result.stdout);
+      assert.strictEqual(out.permission, 'allow');
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(out, 'agent_message'), false);
+      if (out.user_message) assert.strictEqual(typeof out.user_message, 'string');
+    });
+  });
+
+  t('subagentStart returns permission allow on a real payload', () => {
+    withTempHome(home => {
+      const result = runHook('subagentStart', permissionPayload('subagentStart'), {}, home);
+      assert.strictEqual(result.status, 0, result.stderr);
+      assertPermission(result, 'allow');
+    });
+  });
+
+  t('subagentStart returns permission allow on minimal profile and hooks disabled', () => {
+    withTempHome(home => {
+      const minimal = runHook('subagentStart', permissionPayload('subagentStart'), { ECC_HOOK_PROFILE: 'minimal' }, home);
+      assert.strictEqual(minimal.status, 0, minimal.stderr);
+      assertPermission(minimal, 'allow');
+      const disabled = runHook('subagentStart', permissionPayload('subagentStart'), { ECC_HOOKS_ENABLED: '0' }, home);
+      assert.strictEqual(disabled.status, 0, disabled.stderr);
+      assertPermission(disabled, 'allow');
+    });
+  });
+
+  t('every permission event returns permission on disabled and filtered paths', () => {
+    withTempHome(home => {
+      for (const event of PERMISSION_EVENTS) {
+        const payload = permissionPayload(event);
+        for (const env of [
+          { ECC_HOOKS_ENABLED: '0' },
+          { ECC_DISABLED_HOOKS: 'pre:bash:block-no-verify,pre:bash:dispatcher,pre:read:sensitive-file-warning,pre:tab-read:sensitive-file-block,subagent:start:audit,pre:mcp:audit,pre:config-protection' },
+          { ECC_HOOK_PROFILE: 'minimal' },
+          { ECC_HOOK_PROFILE: 'standard' },
+          { ECC_HOOK_PROFILE: 'strict' },
+        ]) {
+          const result = runHook(event, payload, env, home);
+          assert.ok(result.status === 0 || result.status === 2, `${event} ${JSON.stringify(env)} status ${result.status}`);
+          const out = JSON.parse(result.stdout);
+          assert.ok(out && typeof out === 'object' && !Array.isArray(out), `${event} stdout ${result.stdout}`);
+          assert.ok(['allow', 'deny', 'ask'].includes(out.permission), `${event} ${JSON.stringify(env)} ${result.stdout}`);
+        }
+        const empty = runHook(event, '', {}, home);
+        assert.strictEqual(empty.status, 0, empty.stderr);
+        assertPermission(empty, 'allow');
+        const bad = runHook(event, '{not-json', {}, home);
+        assert.strictEqual(bad.status, 0, bad.stderr);
+        assertPermission(bad, 'allow');
+      }
+    });
+  });
+
+  t('beforeSubmitPrompt secret block uses continue/user_message only', () => {
+    withTempHome(home => {
+      const result = runHook('beforeSubmitPrompt', {
+        conversation_id: 'c1',
+        generation_id: 'g8b',
+        prompt: 'use key sk-abcdefghijklmnopqrstuvwxyz1234',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(result.status, 2, result.stdout);
+      const out = JSON.parse(result.stdout);
+      assert.strictEqual(out.continue, false);
+      assert.ok(typeof out.user_message === 'string' && out.user_message.length > 0);
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(out, 'permission'), false);
+    });
+  });
+
+  t('block-no-verify ignores quoted flag text and still blocks real bypasses', () => {
+    withTempHome(home => {
+      const cases = [
+        ['git commit -m "docs: explain why we never pass --no-verify"', 0, 'allow'],
+        ['git commit -m "fix: handle -n flag in parser"', 0, 'allow'],
+        ['git push --no-verify', 2, 'deny'],
+        ['git commit --no-verify -m "skip"', 2, 'deny'],
+        ['git -c core.hooksPath=/dev/null commit -m "msg"', 2, 'deny'],
+        ['git commit -m ok && git push --no-verify', 2, 'deny'],
+        ['git commit -m ok; git commit --no-verify -m x', 2, 'deny'],
+      ];
+      for (const [command, status, permission] of cases) {
+        const result = runHook('beforeShellExecution', {
+          conversation_id: 'c-bnv',
+          generation_id: 'g-bnv',
+          command,
+          workspace_roots: [REPO_ROOT],
+        }, {}, home);
+        assert.strictEqual(result.status, status, `${command} -> ${result.status} ${result.stdout}`);
+        assertPermission(result, permission);
+      }
+    });
+  });
+
+  t('gateguard rm policy allows single-file rm, asks on recursive delete, denies root wipe', () => {
+    withTempHome(home => {
+      const allowFile = runHook('beforeShellExecution', {
+        conversation_id: 'c-rm',
+        generation_id: 'g-rm1',
+        command: 'rm -f /tmp/file',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(allowFile.status, 0, allowFile.stdout);
+      assertPermission(allowFile, 'allow');
+
+      const askDir = runHook('beforeShellExecution', {
+        conversation_id: 'c-rm',
+        generation_id: 'g-rm2',
+        command: 'rm -rf ./some-dir',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(askDir.status, 0, askDir.stdout);
+      assertPermission(askDir, 'ask');
+
+      const denyRoot = runHook('beforeShellExecution', {
+        conversation_id: 'c-rm',
+        generation_id: 'g-rm3',
+        command: 'rm -rf /',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(denyRoot.status, 2, denyRoot.stdout);
+      const denied = assertPermission(denyRoot, 'deny');
+      assert.ok(!/confirmation path/i.test(String(denied.user_message || '') + String(denied.agent_message || '')));
+
+      const normal = runHook('beforeShellExecution', {
+        conversation_id: 'c-rm',
+        generation_id: 'g-rm4',
+        command: 'echo hello',
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(normal.status, 0, normal.stdout);
+      assertPermission(normal, 'allow');
+    });
+  });
+
+  t('conversation_id path traversal stays inside the agent data home', () => {
+    withTempHome(home => {
+      const result = runHook('stop', {
+        conversation_id: '../../ecc-escape-probe',
+        generation_id: 'g-escape',
+        hook_event_name: 'stop',
+        status: 'completed',
+        loop_count: 0,
+        workspace_roots: [REPO_ROOT],
+      }, {}, home);
+      assert.strictEqual(result.status, 0, result.stderr);
+      const dataHome = path.join(home, '.cursor', 'ecc');
+      const escaped = path.join(home, '.cursor', 'ecc-escape-probe.json');
+      assert.strictEqual(fs.existsSync(escaped), false, 'write escaped ~/.cursor/ecc');
+      const written = listFilesRecursive(home);
+      for (const file of written) {
+        const rel = path.relative(dataHome, file);
+        assert.ok(rel && !rel.startsWith('..') && !path.isAbsolute(rel), `escaped write: ${file}`);
+      }
+      assert.ok(written.length > 0, 'expected a contained session write');
     });
   });
 

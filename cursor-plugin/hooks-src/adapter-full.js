@@ -6,9 +6,11 @@
  * stdout JSON. No shell, no bash, no repo writes.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { findGitBypass, classifyRmCommand } = require('./shell-parse');
 
 const VALID_PROFILES = new Set(['minimal', 'standard', 'strict']);
 const SECRET_PATTERNS = [
@@ -21,8 +23,16 @@ const SECRET_PATTERNS = [
 const SENSITIVE_FILE_RE = /\.(env|key|pem)$|\.env\.|credentials|secret/i;
 const PROTECTED_CONFIG_RE = /(^|[\\/])(\.eslintrc(\.(js|cjs|json|yml|yaml))?|eslint\.config\.[cm]?[jt]s|\.prettierrc(\.(js|cjs|json|yml|yaml))?|prettier\.config\.[cm]?js|tsconfig(\..+)?\.json|biome\.jsonc?)$/i;
 const DOC_FILE_RE = /\.(md|mdc|txt)$/i;
-const GIT_BYPASS_RE = /\bgit\b[\s\S]*\bcommit\b[\s\S]*(--no-verify|\s-n\b)|core\.hooksPath\s*=/i;
 const DEV_SERVER_RE = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start)\b|\bnext\s+dev\b|\bvite\b/i;
+const PERMISSION_EVENTS = new Set([
+  'preToolUse',
+  'beforeShellExecution',
+  'beforeMCPExecution',
+  'beforeReadFile',
+  'beforeTabFileRead',
+  'subagentStart',
+]);
+const SAFE_ID_RE = /^[A-Za-z0-9._-]+$/;
 
 function homeDir(env) {
   const explicit = (env && (env.HOME || env.USERPROFILE)) || '';
@@ -48,14 +58,37 @@ function readJsonSafe(file) {
   }
 }
 
+function containedPath(root, ...parts) {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, ...parts);
+  const prefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : `${resolvedRoot}${path.sep}`;
+  if (resolved !== resolvedRoot && !resolved.startsWith(prefix)) {
+    throw new Error('path escapes agent data home');
+  }
+  return resolved;
+}
+
+function safeId(value, fallback = 'unknown') {
+  const raw = String(value || '').trim();
+  if (raw && SAFE_ID_RE.test(raw) && raw !== '.' && raw !== '..') return raw;
+  if (!raw) return fallback;
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
 function writeJson(file, value) {
   ensureDir(path.dirname(file));
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
+function writeDataJson(env, parts, value) {
+  const file = containedPath(dataHome(env), ...parts);
+  writeJson(file, value);
+  return file;
+}
+
 function appendLog(env, line) {
   try {
-    const file = path.join(dataHome(env), 'hooks.log');
+    const file = containedPath(dataHome(env), 'hooks.log');
     ensureDir(path.dirname(file));
     fs.appendFileSync(file, `${line}\n`, 'utf8');
   } catch {
@@ -165,17 +198,19 @@ function promptOf(payload) {
 }
 
 function conversationKey(payload) {
-  return String((payload && (payload.conversation_id || payload.session_id)) || 'unknown');
+  return safeId((payload && (payload.conversation_id || payload.session_id)) || 'unknown');
 }
 
 function generationKey(payload) {
-  return String((payload && payload.generation_id) || '');
+  const raw = payload && payload.generation_id;
+  if (raw == null || String(raw) === '') return '';
+  return safeId(raw, '');
 }
 
 function seenGeneration(env, payload, bucket) {
   const gen = generationKey(payload);
   if (!gen) return false;
-  const file = path.join(dataHome(env), 'hooks', `${bucket}.json`);
+  const file = containedPath(dataHome(env), 'hooks', `${safeId(bucket, 'bucket')}.json`);
   const doc = readJsonSafe(file) || {};
   const key = `${conversationKey(payload)}:${gen}`;
   if (doc[key]) return true;
@@ -199,8 +234,24 @@ function deny(message) {
   };
 }
 
+function ask(message) {
+  return {
+    permission: 'ask',
+    user_message: message,
+    agent_message: message,
+  };
+}
+
 function allow() {
   return { permission: 'allow' };
+}
+
+function permissionAllowResult() {
+  return { stdout: allow(), exitCode: 0 };
+}
+
+function isPermissionEvent(event) {
+  return PERMISSION_EVENTS.has(event);
 }
 
 function detectDoubleLoad(projectDir, env) {
@@ -276,7 +327,7 @@ function handleSessionStart(ctx) {
     chunks.push(`Double-load warning:\n- ${warnings.join('\n- ')}\nRemove the legacy copy or disable third-party ECC hooks.`);
   }
   try {
-    writeJson(path.join(dataHome(ctx.env), 'hooks', 'last-session-start.json'), {
+    writeDataJson(ctx.env, ['hooks', 'last-session-start.json'], {
       conversation_id: conversationKey(ctx.payload),
       generation_id: generationKey(ctx.payload),
       at: Date.now(),
@@ -300,19 +351,14 @@ function handleStop(ctx) {
     `generation_id=${generationKey(ctx.payload)}`,
   ].join('\n');
   try {
-    const file = path.join(
-      dataHome(ctx.env),
-      'session-data',
-      `${conversationKey(ctx.payload) || 'session'}.json`
-    );
-    writeJson(file, {
+    writeDataJson(ctx.env, ['session-data', `${conversationKey(ctx.payload) || 'session'}.json`], {
       summary,
       status,
       loop_count: loopCount,
       transcript_path: ctx.payload && ctx.payload.transcript_path ? ctx.payload.transcript_path : null,
       updated_at: Date.now(),
     });
-    writeJson(path.join(dataHome(ctx.env), 'hooks', 'clv2-stop-foundation.json'), {
+    writeDataJson(ctx.env, ['hooks', 'clv2-stop-foundation.json'], {
       conversation_id: conversationKey(ctx.payload),
       generation_id: generationKey(ctx.payload),
       status,
@@ -327,7 +373,7 @@ function handleStop(ctx) {
 
 function handlePreCompact(ctx) {
   try {
-    writeJson(path.join(dataHome(ctx.env), 'hooks', 'pre-compact.json'), {
+    writeDataJson(ctx.env, ['hooks', 'pre-compact.json'], {
       conversation_id: conversationKey(ctx.payload),
       generation_id: generationKey(ctx.payload),
       at: Date.now(),
@@ -340,7 +386,7 @@ function handlePreCompact(ctx) {
 
 function handleSessionEnd(ctx) {
   try {
-    writeJson(path.join(dataHome(ctx.env), 'hooks', 'session-end.json'), {
+    writeDataJson(ctx.env, ['hooks', 'session-end.json'], {
       conversation_id: conversationKey(ctx.payload),
       at: Date.now(),
     });
@@ -352,14 +398,20 @@ function handleSessionEnd(ctx) {
 
 function handleBeforeShell(ctx, enabled) {
   const command = commandOf(ctx.payload);
-  if (enabled.has('pre:bash:block-no-verify') && GIT_BYPASS_RE.test(command)) {
+  if (enabled.has('pre:bash:block-no-verify') && findGitBypass(command)) {
     return deny('Blocked git hook bypass (--no-verify / core.hooksPath).');
   }
   if (enabled.has('pre:bash:dev-server-block') && DEV_SERVER_RE.test(command)) {
     return deny('Blocked starting a long-running dev server from the agent shell.');
   }
-  if (enabled.has('pre:bash:gateguard-fact-force') && /\brm\s+(-[a-zA-Z]*r|-[a-zA-Z]*f)/.test(command)) {
-    return deny('Destructive rm requires an explicit confirmation path; rewrite the command.');
+  if (enabled.has('pre:bash:gateguard-fact-force')) {
+    const rm = classifyRmCommand(command);
+    if (rm && rm.action === 'deny') {
+      return deny('Blocked catastrophic recursive delete of a root, home, or wildcard path.');
+    }
+    if (rm && rm.action === 'ask') {
+      return ask('Recursive delete needs confirmation before it runs.');
+    }
   }
   const notes = [];
   if (enabled.has('pre:bash:git-push-reminder') && /\bgit\s+push\b/.test(command)) {
@@ -396,7 +448,7 @@ function handlePreToolUse(ctx, enabled) {
   }
   if (enabled.has('pre:observe:continuous-learning')) {
     try {
-      writeJson(path.join(dataHome(ctx.env), 'hooks', 'observe-marker.json'), {
+      writeDataJson(ctx.env, ['hooks', 'observe-marker.json'], {
         conversation_id: conversationKey(ctx.payload),
         generation_id: generationKey(ctx.payload),
         tool_name: tool,
@@ -413,7 +465,7 @@ function handleBeforeRead(ctx, enabled) {
   if (enabled.has('pre:read:sensitive-file-warning') && SENSITIVE_FILE_RE.test(filePath)) {
     return {
       permission: 'allow',
-      agent_message: `Sensitive file read: ${filePath}. Do not expose secrets in outputs.`,
+      user_message: `Sensitive file read: ${filePath}. Do not expose secrets in outputs.`,
     };
   }
   return allow();
@@ -426,7 +478,6 @@ function handleBeforePrompt(ctx, enabled) {
       if (pattern.test(prompt)) {
         return {
           continue: false,
-          permission: 'deny',
           user_message: 'Potential secret detected in the prompt. Remove it and use environment variables.',
           exitCode: 2,
         };
@@ -460,7 +511,7 @@ function handleAfterFileEdit(ctx, enabled) {
   }
   if (enabled.has('post:edit:accumulator') && filePath) {
     try {
-      const file = path.join(dataHome(ctx.env), 'hooks', 'edited-files.json');
+      const file = containedPath(dataHome(ctx.env), 'hooks', 'edited-files.json');
       const doc = readJsonSafe(file) || { files: [] };
       if (!doc.files.includes(filePath)) doc.files.push(filePath);
       writeJson(file, doc);
@@ -478,10 +529,21 @@ function handleGenericObserve(ctx, label) {
 }
 
 function permissionResult(decision) {
-  if (!decision) return { stdout: allow(), exitCode: 0 };
+  if (!decision) return permissionAllowResult();
   const stdout = { ...decision };
   const exitCode = stdout.exitCode === 2 || stdout.permission === 'deny' ? 2 : 0;
   delete stdout.exitCode;
+  if (!stdout.permission) stdout.permission = 'allow';
+  return { stdout, exitCode };
+}
+
+function promptResult(decision) {
+  if (!decision) return { stdout: { continue: true }, exitCode: 0 };
+  const stdout = {
+    continue: decision.continue !== false,
+  };
+  if (decision.user_message) stdout.user_message = decision.user_message;
+  const exitCode = decision.exitCode === 2 || stdout.continue === false ? 2 : 0;
   return { stdout, exitCode };
 }
 
@@ -491,16 +553,7 @@ function dispatch(ctx) {
   if (!payload) {
     if (event === 'sessionStart') return { stdout: {} };
     if (event === 'beforeSubmitPrompt') return { stdout: { continue: true } };
-    if (
-      event === 'preToolUse'
-      || event === 'beforeShellExecution'
-      || event === 'beforeMCPExecution'
-      || event === 'beforeReadFile'
-      || event === 'beforeTabFileRead'
-      || event === 'subagentStart'
-    ) {
-      return { stdout: allow() };
-    }
+    if (isPermissionEvent(event)) return permissionAllowResult();
     return { stdout: {} };
   }
 
@@ -517,15 +570,7 @@ function dispatch(ctx) {
   if (!hooksEnabled(ctx.env) || enabled.size === 0) {
     if (event === 'sessionStart') return { stdout: {} };
     if (event === 'beforeSubmitPrompt') return { stdout: { continue: true } };
-    if (
-      event === 'preToolUse'
-      || event === 'beforeShellExecution'
-      || event === 'beforeMCPExecution'
-      || event === 'beforeReadFile'
-      || event === 'beforeTabFileRead'
-    ) {
-      return { stdout: allow() };
-    }
+    if (isPermissionEvent(event)) return permissionAllowResult();
     return { stdout: {} };
   }
 
@@ -538,9 +583,9 @@ function dispatch(ctx) {
   if (event === 'beforeReadFile') return permissionResult(handleBeforeRead(ctx, enabled));
   if (event === 'beforeTabFileRead') return permissionResult(handleTabRead(ctx, enabled));
   if (event === 'beforeSubmitPrompt') {
-    const decision = handleBeforePrompt(ctx, enabled);
-    return permissionResult(decision);
+    return promptResult(handleBeforePrompt(ctx, enabled));
   }
+  if (event === 'subagentStart') return permissionAllowResult();
   if (event === 'beforeMCPExecution') {
     appendLog(ctx.env, `mcp ${payload.tool_name || payload.server || ''}`);
     return permissionResult(allow());
@@ -550,7 +595,7 @@ function dispatch(ctx) {
   }
   if (event === 'afterAgentResponse' && enabled.has('post:skill:track')) {
     try {
-      writeJson(path.join(dataHome(ctx.env), 'hooks', 'skill-track.json'), {
+      writeDataJson(ctx.env, ['hooks', 'skill-track.json'], {
         conversation_id: conversationKey(ctx.payload),
         transcript_path: payload.transcript_path || null,
       });
@@ -568,5 +613,8 @@ module.exports = {
   hookProfile,
   isHookEnabled,
   detectDoubleLoad,
-  GIT_BYPASS_RE,
+  findGitBypass,
+  classifyRmCommand,
+  safeId,
+  containedPath,
 };

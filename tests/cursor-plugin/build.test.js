@@ -544,6 +544,7 @@ function runTests() {
     assert.ok(bundled.includes('hooks/hooks.json'), 'hooks/hooks.json must be shipped');
     assert.ok(bundled.includes('hooks/run.js'), 'run.js is copied when entries exist');
     assert.ok(bundled.includes('hooks/adapter-full.js'), 'adapter-full.js is copied');
+    assert.ok(bundled.includes('hooks/shell-parse.js'), 'shell-parse.js is copied');
     assert.ok(bundled.includes('hooks/catalog.json'), 'catalog.json is copied');
     assert.ok(!bundled.includes('hooks/probe.js'), 'probe.js must not be in the bundle');
     assert.ok(!bundled.some(rel => rel.endsWith('/probe.js') || rel === 'probe.js'));
