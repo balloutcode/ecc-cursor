@@ -42,20 +42,30 @@ function bodyOf(markdown, options) {
   return parts.frontmatter ? parts.body : text;
 }
 
-function isSpawnInstruction(text) {
+function isSpawnClause(text) {
   const s = String(text || '');
-  if (!s || PARENT_RE.test(s) || PAST_RE.test(s)) return false;
+  if (!s || PARENT_RE.test(s)) return false;
   if (SPAWN_AGENT_RE.test(s) || HANDOFF_RE.test(s) || BOTH_INVOKE_RE.test(s)) return true;
   return SHOULD_INVOKE_RE.test(s) && AGENT_RE.test(s);
 }
 
+function isSpawnInstruction(text) {
+  const s = String(text || '');
+  if (!s || PAST_RE.test(s)) return false;
+  return s.split(/[.!?;](?=\s|$)/).some(isSpawnClause);
+}
+
+function isMultiWordExample(span) {
+  return /\S\s+\S/.test(String(span).slice(1, -1));
+}
+
 function stripQuotedExamples(line) {
   return String(line)
-    .replace(/"[^"]*"/g, (span) => (/\s/.test(span) ? ' ' : span))
-    .replace(/`[^`]*`/g, (span) => (/\s/.test(span) ? ' ' : span))
-    .replace(/“[^”]*”/g, (span) => (/\s/.test(span) ? ' ' : span))
-    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match))
-    .replace(/(^|[^A-Za-z0-9])(‘[^’]*’)(?![A-Za-z0-9])/g, (match, pre, quoted) => (/\s/.test(quoted) ? pre + ' ' : match));
+    .replace(/"[^"]*"/g, (span) => (isMultiWordExample(span) ? ' ' : span))
+    .replace(/`[^`]*`/g, (span) => (isMultiWordExample(span) ? ' ' : span))
+    .replace(/“[^”]*”/g, (span) => (isMultiWordExample(span) ? ' ' : span))
+    .replace(/(^|[^A-Za-z0-9])('[^']*')(?![A-Za-z0-9])/g, (match, pre, quoted) => (isMultiWordExample(quoted) ? pre + ' ' : match))
+    .replace(/(^|[^A-Za-z0-9])(‘[^’]*’)(?![A-Za-z0-9])/g, (match, pre, quoted) => (isMultiWordExample(quoted) ? pre + ' ' : match));
 }
 
 function isQuotedOutputExample(line) {
@@ -91,12 +101,12 @@ function findNestedSpawns(markdown, options) {
 function maskQuotedExamples(line) {
   const spans = [];
   const maskSpan = (span) => {
-    if (!/\s/.test(span)) return span;
+    if (!isMultiWordExample(span)) return span;
     spans.push(span);
     return `\u0000${spans.length - 1}\u0000`;
   };
   const maskBounded = (match, pre, quoted) => {
-    if (!/\s/.test(quoted)) return match;
+    if (!isMultiWordExample(quoted)) return match;
     spans.push(quoted);
     return `${pre}\u0000${spans.length - 1}\u0000`;
   };
@@ -113,19 +123,29 @@ function restoreQuotedExamples(line, spans) {
   return String(line).replace(/\u0000(\d+)\u0000/g, (_, idx) => spans[Number(idx)]);
 }
 
-function rewriteLine(line) {
-  if (!isSpawnInstruction(line)) return line;
-  if (/\bshould be invoked\b/i.test(line)) {
-    return String(line)
+function rewriteSpawnClause(line) {
+  let out = String(line);
+  if (/\bshould be invoked\b/i.test(out)) {
+    out = out
       .replace(/\bboth agents should be invoked\b/i, 'the parent agent should invoke both agents')
       .replace(/\bshould be invoked\b/i, 'should be invoked by the parent agent');
+    if (!SPAWN_AGENT_RE.test(out) && !HANDOFF_RE.test(out)) return out;
   }
-  const { masked, spans } = maskQuotedExamples(line);
-  const out = masked
+  const { masked, spans } = maskQuotedExamples(out);
+  const rewritten = masked
     .replace(/\b(use|launch|invoke|spawn|run|call|ask)\b/gi, 'ask the parent agent to $1')
     .replace(/\b(escalate to|hand off to|delegate to)\b/gi, 'ask the parent agent to $1');
-  return restoreQuotedExamples(out, spans)
-    .replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
+  return restoreQuotedExamples(rewritten, spans);
+}
+
+function rewriteLine(line) {
+  if (!isSpawnInstruction(line)) return line;
+  const rewritten = String(line).split(/([.!?;](?=\s|$))/).map((part, idx) => {
+    if (idx % 2 === 1) return part;
+    if (!isSpawnClause(part)) return part;
+    return rewriteSpawnClause(part);
+  }).join('');
+  return rewritten.replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
 }
 
 function rewriteNestedAgentSpawns(markdown, options) {

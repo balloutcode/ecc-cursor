@@ -712,6 +712,95 @@ t('falsy hasFrontmatter values other than false still strip YAML', () => {
 });
 
 
+t('review 9: clause rewrite, parent scope, padded quotes, empty frontmatter', () => {
+  const mixedInvoke = 'Use ecc-other and ecc-other should be invoked\n';
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other and ecc-other should be invoked'), true);
+  assert.deepEqual(nesting.findNestedSpawns(mixedInvoke), ['Use ecc-other and ecc-other should be invoked']);
+  const mixedRewritten = nesting.rewriteNestedAgentSpawns(mixedInvoke);
+  assert.equal(
+    mixedRewritten,
+    'Ask the parent agent to use ecc-other and ecc-other should be invoked by the parent agent\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(mixedRewritten), []);
+
+  const laterParent = 'Use ecc-other. Ask the parent agent later.\n';
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other. Ask the parent agent later.'), true);
+  assert.deepEqual(nesting.findNestedSpawns(laterParent), ['Use ecc-other. Ask the parent agent later.']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(laterParent),
+    'Ask the parent agent to use ecc-other. Ask the parent agent later.\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('Ask the parent agent to run ecc-other.'), false);
+  assert.deepEqual(nesting.findNestedSpawns('Ask the parent agent to run ecc-other.\n'), []);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Ask the parent agent to run ecc-other.\n'),
+    'Ask the parent agent to run ecc-other.\n'
+  );
+
+  const padded = 'Use “ecc-other ”\n';
+  assert.equal(nesting.isSpawnInstruction('Use “ecc-other ”'), true);
+  assert.deepEqual(nesting.findNestedSpawns(padded), ['Use “ecc-other ”']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(padded),
+    'Ask the parent agent to use “ecc-other ”\n'
+  );
+  const example = '"Next step: run ecc-demo"\n';
+  assert.deepEqual(nesting.findNestedSpawns(example), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns(example), example);
+
+  const emptyFm = '---\n\n---\nUse ecc-other\n';
+  assert.deepEqual(nesting.findNestedSpawns(emptyFm), ['Use ecc-other']);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(emptyFm),
+    '---\n\n---\nAsk the parent agent to use ecc-other\n'
+  );
+
+  assert.equal(nesting.isSpawnInstruction(12), false);
+  for (const mark of ['?', '!', ';']) {
+    const line = `Use ecc-other${mark} Ask the parent agent later.`;
+    assert.equal(nesting.isSpawnInstruction(line), true);
+    assert.deepEqual(nesting.findNestedSpawns(`${line}\n`), [line]);
+    assert.equal(
+      nesting.rewriteNestedAgentSpawns(`${line}\n`),
+      `Ask the parent agent to use ecc-other${mark} Ask the parent agent later.\n`
+    );
+  }
+  assert.deepEqual(nesting.findNestedSpawns('"a run ecc-demo"\n'), []);
+  assert.equal(nesting.rewriteNestedAgentSpawns('"a run ecc-demo"\n'), '"a run ecc-demo"\n');
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo and "a run"\n'),
+    'Ask the parent agent to use ecc-demo and "a run"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-demo and "run x"\n'),
+    'Ask the parent agent to use ecc-demo and "run x"\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('invoke both agents\n'),
+    'ask the parent agent to invoke both agents\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('hand off to ecc-other and ecc-other should be invoked\n'),
+    'ask the parent agent to hand off to ecc-other and ecc-other should be invoked by the parent agent\n'
+  );
+  const dotted = 'Ask the parent agent to invoke both agents. For a pure `.ts` change, invoke only `ecc-typescript-reviewer`.';
+  assert.equal(nesting.isSpawnInstruction(dotted), true);
+  assert.deepEqual(nesting.findNestedSpawns(`${dotted}\n`), [dotted]);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns(`${dotted}\n`),
+    'Ask the parent agent to invoke both agents. For a pure `.ts` change, ask the parent agent to invoke only `ecc-typescript-reviewer`.\n'
+  );
+  assert.deepEqual(
+    nesting.findNestedSpawns(nesting.rewriteNestedAgentSpawns(`${dotted}\n`)),
+    []
+  );
+  assert.equal(
+    nesting.isSpawnInstruction('Ask the parent agent to review file.ts and use ecc-other'),
+    false
+  );
+});
+
+
 after(() => {
   for (const dir of temps) {
     try { fs.chmodSync(dir, 0o755); } catch { /* ignore */ }
