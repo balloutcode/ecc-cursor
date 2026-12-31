@@ -149,7 +149,7 @@ function runTests() {
     const installer = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'cursor-plugin', 'install-local.js'), 'utf8');
     assert.ok(installer.includes("path.join(os.homedir(), '.cursor', 'plugins', 'local', 'everything-grok-build')"));
     assert.ok(!/DEST = path\.join\(os\.homedir\(\), '\.cursor', 'plugins', 'local', 'ecc-cursor'\)/.test(installer));
-    const resolver = fs.readFileSync(path.join(OUT_ROOT, 'commands', 'ecc-sessions.md'), 'utf8');
+    const resolver = fs.readFileSync(path.join(OUT_ROOT, 'commands', 'egb-sessions.md'), 'utf8');
     assert.ok(resolver.includes("plugins','local','everything-grok-build'"));
     const audit = fs.readFileSync(path.join(OUT_ROOT, 'scripts', 'harness-audit.js'), 'utf8');
     assert.ok(audit.includes("local', 'everything-grok-build'"));

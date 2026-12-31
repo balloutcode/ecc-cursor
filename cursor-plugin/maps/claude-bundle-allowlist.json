@@ -53,43 +53,43 @@
   ],
   "words": [
     {
-      "path": "skills/ecc-contribution-review/docs/WORKFLOW.md",
+      "path": "skills/egb-contribution-review/docs/WORKFLOW.md",
       "contains": "Claude, Codex, and Grok Build",
       "count": 1,
       "reason": "The review contract names Claude as another harness, not the agent running this plugin."
     },
     {
-      "path": "skills/ecc-contribution-review/references/contribution-review-contract.md",
+      "path": "skills/egb-contribution-review/references/contribution-review-contract.md",
       "contains": "Claude, Codex, and cursor (the Grok Build surface)",
       "count": 1,
       "reason": "Parity requirement uses harness id cursor; Grok Build is that surface. Claude is another product."
     },
     {
-      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "path": "skills/egb-contribution-review/scripts/contribution_review_validation.py",
       "contains": "Claude, Codex, and cursor (the Grok Build surface)",
       "count": 1,
       "reason": "Validation message keeps harness id cursor and names Grok Build as that surface."
     },
     {
-      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "path": "skills/egb-contribution-review/scripts/contribution_review_validation.py",
       "contains": "\"claude\"",
       "count": 2,
       "reason": "Harness id in the validator. Changing it would stop the script from recognizing that other product."
     },
     {
-      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "path": "skills/egb-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
       "contains": "\"claude\"",
       "count": 1,
       "reason": "Fixture harness id for the other product."
     },
     {
-      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "path": "skills/egb-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
       "contains": "claude,codex,cursor",
       "count": 1,
       "reason": "Fixture target list. The id is the other harness, not this agent."
     },
     {
-      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "path": "skills/egb-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
       "contains": "parity:claude",
       "count": 1,
       "reason": "Fixture evidence id for the other harness."
@@ -119,13 +119,13 @@
       "reason": "Citation of a third-party post. The hostname and the post slug are that site, not this agent."
     },
     {
-      "path": "skills/ecc-contribution-review/scripts/contribution_review_validation.py",
+      "path": "skills/egb-contribution-review/scripts/contribution_review_validation.py",
       "contains": "everything-claude-code",
       "count": 2,
       "reason": "Fixture repo root name for the upstream repository identity check."
     },
     {
-      "path": "skills/ecc-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
+      "path": "skills/egb-contribution-review/tests/fixtures/synthetic-contribution-review-observation.json",
       "contains": "everything-claude-code",
       "count": 3,
       "reason": "Synthetic fixture names the upstream repository, not this agent."

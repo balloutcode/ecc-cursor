@@ -21,12 +21,18 @@ function parsePositiveInt(value, fallback) {
   return parsed;
 }
 
+function envOrLegacy(env, primary, legacy) {
+  if (!env) return undefined;
+  if (env[primary] !== undefined && env[primary] !== null && String(env[primary]).trim() !== '') return env[primary];
+  return env[legacy];
+}
+
 function minTurns(env) {
-  return parsePositiveInt(env && env.ECC_CLV2_MIN_TURNS, DEFAULT_MIN_TURNS);
+  return parsePositiveInt(envOrLegacy(env, 'EGB_CLV2_MIN_TURNS', 'ECC_CLV2_MIN_TURNS'), DEFAULT_MIN_TURNS);
 }
 
 function minMinutes(env) {
-  return parsePositiveInt(env && env.ECC_CLV2_MIN_MINUTES, DEFAULT_MIN_MINUTES);
+  return parsePositiveInt(envOrLegacy(env, 'EGB_CLV2_MIN_MINUTES', 'ECC_CLV2_MIN_MINUTES'), DEFAULT_MIN_MINUTES);
 }
 
 function emptyIndex() {

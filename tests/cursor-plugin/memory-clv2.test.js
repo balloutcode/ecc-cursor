@@ -58,7 +58,7 @@ function ensureBuild() {
 }
 
 function dataHome(home) {
-  return path.join(home, '.cursor', 'ecc');
+  return path.join(home, '.cursor', 'egb');
 }
 
 function runHook(event, payload, env, home) {

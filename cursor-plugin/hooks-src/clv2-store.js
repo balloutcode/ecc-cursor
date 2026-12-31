@@ -34,9 +34,11 @@ function homeDir(env) {
 }
 
 function dataHome(env) {
-  const override = env && typeof env.ECC_AGENT_DATA_HOME === 'string' ? env.ECC_AGENT_DATA_HOME.trim() : '';
-  if (override) return path.resolve(override);
-  return path.join(homeDir(env), '.cursor', 'ecc');
+  const primary = env && typeof env.EGB_DATA_HOME === 'string' ? env.EGB_DATA_HOME.trim() : '';
+  if (primary) return path.resolve(primary);
+  const legacy = env && typeof env.ECC_AGENT_DATA_HOME === 'string' ? env.ECC_AGENT_DATA_HOME.trim() : '';
+  if (legacy) return path.resolve(legacy);
+  return path.join(homeDir(env), '.cursor', 'egb');
 }
 
 function lstatOrNull(item) {
@@ -354,7 +356,7 @@ function topInstincts(env, projectDir, limit = 8) {
 }
 
 function formatContext(env, projectDir, extraLines = []) {
-  const lines = ['ECC CLv2 memory (bounded, project + global):'];
+  const lines = ['EGB CLv2 memory (bounded, project + global):'];
   const top = topInstincts(env, projectDir, 8);
   if (!top.length) lines.push('- No high-confidence instincts stored yet.');
   for (const item of top) {

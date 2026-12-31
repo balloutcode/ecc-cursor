@@ -172,7 +172,8 @@ function runTests() {
       const nativeDoc = fmDoc(nativeFm);
       const builtDoc = fmDoc(builtFm);
       assert.strictEqual(builtDoc.alwaysApply, nativeDoc.alwaysApply, `${name}: alwaysApply mismatch`);
-      assert.strictEqual(builtDoc.description, nativeDoc.description, `${name}: description mismatch`);
+      const expectedDescription = String(nativeDoc.description || '').replace(/\bECC\b/g, 'EGB');
+      assert.strictEqual(builtDoc.description, expectedDescription, `${name}: description mismatch`);
       const nativeGlobs = R.parseGlobsField(nativeFm);
       const builtGlobs = R.parseGlobsField(builtFm);
       if (nativeDoc.alwaysApply) {
@@ -260,7 +261,7 @@ function runTests() {
   // 7. context skills
   t('3 ecc-context-* skills: name == folder, disable-model-invocation', () => {
     for (const id of ['dev', 'research', 'review']) {
-      const name = `ecc-context-${id}`;
+      const name = `egb-context-${id}`;
       const file = path.join(OUT_ROOT, 'skills', name, 'SKILL.md');
       assert.ok(fs.existsSync(file), `missing ${name}/SKILL.md`);
       const fm = T.splitFrontmatter(fs.readFileSync(file, 'utf8')).frontmatter;

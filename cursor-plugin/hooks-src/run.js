@@ -6,7 +6,7 @@
  * - Event name is ALWAYS process.argv.at(-1).
  * - Never depend on cwd: stop/subagentStop run with cwd = workspace root.
  * - Plugin root comes from process.env.CURSOR_PLUGIN_ROOT, then __dirname.
- * - Runtime state is written only under the agent data home (~/.cursor/ecc).
+ * - Runtime state is written only under the agent data home (~/.cursor/egb).
  * - Empty or malformed stdin fails open (exit 0) unless a security handler
  *   returns an explicit deny on a parsed payload.
  */
@@ -44,6 +44,9 @@ function resolvePluginRoot(env, dirname) {
   if (env && typeof env.CURSOR_PLUGIN_ROOT === 'string' && env.CURSOR_PLUGIN_ROOT.trim()) {
     return env.CURSOR_PLUGIN_ROOT.trim();
   }
+  if (env && typeof env.EGB_PLUGIN_ROOT === 'string' && env.EGB_PLUGIN_ROOT.trim()) {
+    return env.EGB_PLUGIN_ROOT.trim();
+  }
   if (env && typeof env.ECC_PLUGIN_ROOT === 'string' && env.ECC_PLUGIN_ROOT.trim()) {
     return env.ECC_PLUGIN_ROOT.trim();
   }
@@ -51,7 +54,10 @@ function resolvePluginRoot(env, dirname) {
 }
 
 function setupEnv(env, projectDir, pluginRoot) {
-  if (pluginRoot) env.ECC_PLUGIN_ROOT = pluginRoot;
+  if (pluginRoot) {
+    env.EGB_PLUGIN_ROOT = pluginRoot;
+    env.ECC_PLUGIN_ROOT = pluginRoot;
+  }
   if (projectDir) env.CURSOR_PROJECT_DIR = env.CURSOR_PROJECT_DIR || projectDir;
   return { pluginRoot: pluginRoot || null, projectDir: projectDir || null };
 }

@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Native Grok Build hook adapter for ecc-cursor.
- * Translates event payloads into ECC hook-id handlers and Cursor/Grok
+ * Native Grok Build hook adapter for Everything Grok Build.
+ * Translates event payloads into EGB hook-id handlers and Cursor/Grok
  * stdout JSON. No shell, no bash, no repo writes.
  */
 
@@ -44,10 +44,18 @@ function homeDir(env) {
   return os.homedir();
 }
 
+function envOrLegacy(env, primary, legacy) {
+  if (!env) return undefined;
+  if (env[primary] !== undefined && env[primary] !== null && String(env[primary]).trim() !== '') return env[primary];
+  return env[legacy];
+}
+
 function dataHome(env) {
-  const override = env && typeof env.ECC_AGENT_DATA_HOME === 'string' ? env.ECC_AGENT_DATA_HOME.trim() : '';
-  if (override) return path.resolve(override);
-  return path.join(homeDir(env), '.cursor', 'ecc');
+  const primary = env && typeof env.EGB_DATA_HOME === 'string' ? env.EGB_DATA_HOME.trim() : '';
+  if (primary) return path.resolve(primary);
+  const legacy = env && typeof env.ECC_AGENT_DATA_HOME === 'string' ? env.ECC_AGENT_DATA_HOME.trim() : '';
+  if (legacy) return path.resolve(legacy);
+  return path.join(homeDir(env), '.cursor', 'egb');
 }
 
 function ensureDir(dir) {
@@ -182,20 +190,22 @@ function readSetup(env) {
 
 function hooksEnabled(env) {
   const managed = readSetup(env);
-  const raw = env.ECC_HOOKS_ENABLED !== undefined ? env.ECC_HOOKS_ENABLED : managed.enabled;
+  const selectedEnabled = envOrLegacy(env, 'EGB_HOOKS_ENABLED', 'ECC_HOOKS_ENABLED');
+  const raw = selectedEnabled !== undefined ? selectedEnabled : managed.enabled;
   return parseBoolean(raw, true);
 }
 
 function hookProfile(env) {
   const managed = readSetup(env);
-  const selected = env.ECC_HOOK_PROFILE !== undefined ? env.ECC_HOOK_PROFILE : managed.profile;
-  const raw = String(selected ?? 'standard').trim().toLowerCase();
+  const selected = envOrLegacy(env, 'EGB_HOOK_PROFILE', 'ECC_HOOK_PROFILE');
+  const chosen = selected !== undefined ? selected : managed.profile;
+  const raw = String(chosen ?? 'standard').trim().toLowerCase();
   return VALID_PROFILES.has(raw) ? raw : 'standard';
 }
 
 function disabledIds(env) {
   return new Set(
-    String(env.ECC_DISABLED_HOOKS || '')
+    String(envOrLegacy(env, 'EGB_DISABLED_HOOKS', 'ECC_DISABLED_HOOKS') || '')
       .split(',')
       .map(value => value.trim().toLowerCase())
       .filter(Boolean)
@@ -330,7 +340,7 @@ function detectDoubleLoad(projectDir, env) {
       try {
         const text = fs.readFileSync(projectHooks, 'utf8');
         if (text.includes('adapter.js') || text.includes('.cursor/hooks/')) {
-          notes.push('Project .cursor/hooks.json looks like a legacy ECC adapter install.');
+          notes.push('Project .cursor/hooks.json looks like a legacy EGB adapter install.');
         }
       } catch {
         // ignore unreadable project hooks
@@ -339,8 +349,8 @@ function detectDoubleLoad(projectDir, env) {
     if (fs.existsSync(agentsDir)) {
       try {
         const names = fs.readdirSync(agentsDir);
-        if (names.some(name => /^ecc-.*\.md$/i.test(name))) {
-          notes.push('Project .cursor/agents contains ecc-* files from a previous copy install.');
+        if (names.some(name => /^(?:ecc|egb)-.*\.md$/i.test(name))) {
+          notes.push('Project .cursor/agents contains egb-* files from a previous copy install.');
         }
       } catch {
         // ignore
@@ -353,7 +363,7 @@ function detectDoubleLoad(projectDir, env) {
     try {
       const text = fs.readFileSync(legacySettings, 'utf8');
       if (text.includes('scripts/hooks/') || text.includes('plugin-hook-bootstrap') || text.includes('run-with-flags')) {
-        notes.push('User settings still load ECC hooks through third-party imports.');
+        notes.push('User settings still load EGB hooks through third-party imports.');
       }
     } catch {
       // ignore
@@ -380,12 +390,15 @@ function latestSessionSummary(env) {
 
 function handleSessionStart(ctx, enabled) {
   const envOut = {
+    EGB_DATA_HOME: dataHome(ctx.env),
     ECC_AGENT_DATA_HOME: dataHome(ctx.env),
+    EGB_PLUGIN_ROOT: ctx.pluginRoot || '',
     ECC_PLUGIN_ROOT: ctx.pluginRoot || '',
+    EGB_HOOK_PROFILE: hookProfile(ctx.env),
     ECC_HOOK_PROFILE: hookProfile(ctx.env),
   };
   const chunks = [
-    `ECC agent data home: ${envOut.ECC_AGENT_DATA_HOME}`,
+    `EGB agent data home: ${envOut.EGB_DATA_HOME}`,
   ];
   const summary = latestSessionSummary(ctx.env);
   if (summary) chunks.push(`Previous session summary:\n${summary}`);
@@ -399,7 +412,7 @@ function handleSessionStart(ctx, enabled) {
   }
   const warnings = detectDoubleLoad(ctx.projectDir, ctx.env);
   if (warnings.length) {
-    chunks.push(`Double-load warning:\n- ${warnings.join('\n- ')}\nRemove the legacy copy or disable third-party ECC hooks.`);
+    chunks.push(`Double-load warning:\n- ${warnings.join('\n- ')}\nRemove the legacy copy or disable third-party EGB hooks.`);
   }
   try {
     writeDataJson(ctx.env, ['hooks', 'last-session-start.json'], {

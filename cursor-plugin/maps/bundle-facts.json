@@ -66,12 +66,12 @@
           "count": 1
         },
         {
-          "file": "skills/ecc-guide/SKILL.md",
+          "file": "skills/egb-guide/SKILL.md",
           "substring": "Restart Grok Build, or run Developer: Reload Window",
           "count": 2
         },
         {
-          "file": "skills/configure-ecc/SKILL.md",
+          "file": "skills/configure-egb/SKILL.md",
           "substring": "Restart Grok Build, or run Developer: Reload Window",
           "count": 4
         }

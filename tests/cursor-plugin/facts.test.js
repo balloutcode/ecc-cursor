@@ -85,8 +85,8 @@ function seedValidBundle(dir) {
     'README.md': `${phrase}\n`,
     'scripts/skills-health.js': `// ${phrase}\n`,
     'skills/docker-patterns/SKILL.md': `# x\n${phrase}\n`,
-    'skills/ecc-guide/SKILL.md': `# x\n${phrase}\n${phrase}\n`,
-    'skills/configure-ecc/SKILL.md': `# x\n${phrase}\n${phrase}\n${phrase}\n${phrase}\n`,
+    'skills/egb-guide/SKILL.md': `# x\n${phrase}\n${phrase}\n`,
+    'skills/configure-egb/SKILL.md': `# x\n${phrase}\n${phrase}\n${phrase}\n${phrase}\n`,
     'agents/ecc-sample.md': '---\nname: ecc-sample\ndescription: d\nmodel: inherit\n---\nBody\n',
     'rules/ok.mdc': '---\ndescription: d\nglobs: "**/*.ts,**/*.tsx"\nalwaysApply: false\n---\nBody\n',
   });

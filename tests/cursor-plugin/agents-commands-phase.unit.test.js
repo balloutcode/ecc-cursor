@@ -439,7 +439,7 @@ t('inspectPlugin reports exact content and frontmatter failures', () => {
 t('inspectPlugin reports exact agent and command field failures', () => {
   inspectExact({ agents: { 'ECC-DEMO': validAgent('ECC-DEMO') } }, 'agents/ECC-DEMO.md: filename must be lowercase kebab-case');
   inspectExact({ agents: { ecc_demo: validAgent('ecc_demo') } }, 'agents/ecc_demo.md: filename must be lowercase kebab-case');
-  inspectExact({ agents: { planner: validAgent('planner') } }, 'agents/planner.md: agent name without ecc- prefix');
+  inspectExact({ agents: { planner: validAgent('planner') } }, 'agents/planner.md: agent name without egb- prefix');
   inspectExact({
     agents: { 'ecc-demo': '---\nname: 1\ndescription: x\nmodel: inherit\n---\n\n# x\n' },
   }, 'agents/ecc-demo.md: name must be a non-empty string');
@@ -663,7 +663,7 @@ t('mutation kill: refs, schema, fifo, order, and exact failures', () => {
     agents: { 'ecc-demo': '---\nname: 012\ndescription: x\nmodel: inherit\n---\n\n# x\n' },
   }), [
     "agents/ecc-demo.md: name '012' != filename 'ecc-demo'",
-    'agents/ecc-demo.md: agent name without ecc- prefix',
+    'agents/ecc-demo.md: agent name without egb- prefix',
   ]);
   inspectExact({
     agents: { 'ecc-demo': validAgent('ecc-demo', 'readonly: 0') },

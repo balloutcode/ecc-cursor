@@ -11,8 +11,8 @@ const AGENT_KEYS = new Set(['name', 'description', 'model', 'readonly', 'is_back
 const COMMAND_KEYS = new Set(['name', 'description']);
 const KEBAB_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const PLUGIN_TOKENS = new Set(['ecc-cursor', 'ecc-agentshield', 'ecc-agent-data']);
-const ECC_RE = /\becc-[a-z0-9-]+\b/g;
+const PLUGIN_TOKENS = new Set(['ecc-cursor', 'ecc-agentshield', 'ecc-agent-data', 'egb-agent-data', 'egb-agentshield']);
+const ECC_RE = /\b(?:ecc|egb)-[a-z0-9-]+\b/g;
 
 function fail(failures, msg) {
   failures.push(msg);
@@ -161,7 +161,9 @@ function inspectAgent(file, text, agentNames, skillNames, commandNames, failures
   } else {
     if (!KEBAB_RE.test(doc.name)) fail(failures, `${file.rel}: name must be lowercase kebab-case`);
     if (doc.name !== file.stem) fail(failures, `${file.rel}: name '${doc.name}' != filename '${file.stem}'`);
-    if (!doc.name.startsWith('ecc-')) fail(failures, `${file.rel}: agent name without ecc- prefix`);
+    if (!doc.name.startsWith('egb-') && !doc.name.startsWith('ecc-')) {
+      fail(failures, `${file.rel}: agent name without egb- prefix`);
+    }
   }
   if (typeof doc.description !== 'string' || !doc.description.trim()) {
     fail(failures, `${file.rel}: description must be a non-empty string`);

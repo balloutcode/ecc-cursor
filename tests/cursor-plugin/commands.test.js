@@ -275,11 +275,14 @@ function runTests() {
   const builtSkills = new Set(fs.readdirSync(path.join(OUT_ROOT, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name));
 
   t('built commands: name matches file, no Claude command tokens, collisions renamed', () => {
+    const { rebrandSegment } = require('../../scripts/lib/cursor-plugin/egb-rebrand');
     for (const name of COLLISIONS) {
-      assert.ok(!builtCommands.has(name), `colliding command kept its skill name: ${name}`);
-      assert.ok(builtCommands.has(`ecc-${name}`), `missing renamed command ecc-${name}`);
+      const skill = rebrandSegment(name);
+      const command = rebrandSegment(`ecc-${name}`);
+      assert.ok(!builtCommands.has(skill) || skill === command, `colliding command kept its skill name: ${name}`);
+      assert.ok(builtCommands.has(command), `missing renamed command ${command}`);
       if (!S.collidesWithBuiltinSlashCommand(name)) {
-        assert.ok(builtSkills.has(name), `skill removed while renaming the command: ${name}`);
+        assert.ok(builtSkills.has(skill), `skill removed while renaming the command: ${name}`);
       }
     }
     for (const file of walkMd(commandsDir)) {
@@ -300,15 +303,16 @@ function runTests() {
     for (const name of WRAPPER_COMMANDS) {
       const content = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
       assert.ok(content.includes('own environment'), `${name} does not say own environment`);
-      assert.ok(/`ecc-[a-z0-9-]+`/.test(content), `${name} names no ecc- subagent`);
+      assert.ok(/`egb-[a-z0-9-]+`/.test(content), `${name} names no egb- subagent`);
       assert.ok(!/Codex|Antigravity|antigravity/.test(content), `${name} still names an external model CLI`);
     }
   });
 
   t('legacy shims alias a skill that is in the build', () => {
     for (const name of SHIMS) {
-      const pluginName = C.pluginCommandName(name, builtSkills);
-      const content = fs.readFileSync(path.join(commandsDir, `${pluginName}.md`), 'utf8');
+      const pluginName = C.pluginCommandName(name, new Set([...builtSkills].map(s => s.replace(/^egb-/, 'ecc-')).concat([...builtSkills])));
+      const builtName = pluginName.replace(/^ecc-/, 'egb-');
+      const content = fs.readFileSync(path.join(commandsDir, `${builtName}.md`), 'utf8');
       const tokens = content.split(/[^a-z0-9-]+/).filter(token => builtSkills.has(token));
       assert.ok(tokens.length > 0, `${name} does not name a built skill`);
     }
@@ -318,7 +322,7 @@ function runTests() {
     const allowlist = S.loadPathMap(REPO_ROOT).commandAllowlist;
     for (const file of walkMd(commandsDir)) {
       const base = path.basename(file, '.md');
-      const stem = base.startsWith('ecc-') && COLLISIONS.includes(base.slice(4)) ? base.slice(4) : base;
+      const stem = base.startsWith('egb-') && COLLISIONS.includes(base.slice(4)) ? base.slice(4) : base;
       const lines = fs.readFileSync(file, 'utf8').split(/\n/);
       lines.forEach((line, i) => {
         if (!lineHasMarker(line)) return;
@@ -329,7 +333,7 @@ function runTests() {
       });
     }
     for (const [stem, entry] of Object.entries(allowlist)) {
-      const pluginName = COLLISIONS.includes(stem) ? `ecc-${stem}` : stem;
+      const pluginName = COLLISIONS.includes(stem) ? `egb-${stem}` : stem;
       const content = fs.readFileSync(path.join(commandsDir, `${pluginName}.md`), 'utf8');
       for (const pattern of entry.patterns) {
         assert.ok(content.includes(pattern), `command allowlist stale for ${stem}: '${pattern}'`);
@@ -348,7 +352,7 @@ function runTests() {
     };
     for (const file of walkMd(commandsDir)) {
       const shellVarRe = new RegExp(
-        `(?:\\$(ECC_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
+        `(?:\\$(EGB_ROOT|PLUGIN_ROOT)|${T.PLUGIN_ROOT_SHELL_PATTERN})\\/(scripts\\/[\\w@+.,~/-]+\\.(?:js|cjs|mjs|py|sh))`,
         'g'
       );
       const concatRe = /require\(\s*_r\s*\+\s*['"]\/(scripts\/[\w@+.,~/-]+)['"]\s*\)/g;
@@ -396,17 +400,17 @@ function runTests() {
   });
 
   t('plan-prd -> plan -> tdd-workflow -> code-review -> pr nodes exist and name real agents', () => {
-    const requiredCommands = ['plan-prd', 'ecc-plan', 'code-review', 'pr'];
+    const requiredCommands = ['plan-prd', 'egb-plan', 'code-review', 'pr'];
     for (const name of requiredCommands) assert.ok(builtCommands.has(name), `missing command ${name}`);
     assert.ok(builtSkills.has('tdd-workflow'), 'missing tdd-workflow skill');
-    const plan = fs.readFileSync(path.join(commandsDir, 'ecc-plan.md'), 'utf8');
+    const plan = fs.readFileSync(path.join(commandsDir, 'egb-plan.md'), 'utf8');
     const review = fs.readFileSync(path.join(commandsDir, 'code-review.md'), 'utf8');
     const agentsDir = path.join(OUT_ROOT, 'agents');
-    assert.ok(plan.includes('ecc-planner'), 'plan does not name ecc-planner');
-    assert.ok(fs.existsSync(path.join(agentsDir, 'ecc-planner.md')));
-    assert.ok(review.includes('ecc-code-reviewer') && review.includes('ecc-security-reviewer'));
-    assert.ok(fs.existsSync(path.join(agentsDir, 'ecc-code-reviewer.md')));
-    assert.ok(fs.existsSync(path.join(agentsDir, 'ecc-security-reviewer.md')));
+    assert.ok(plan.includes('egb-planner'), 'plan does not name egb-planner');
+    assert.ok(fs.existsSync(path.join(agentsDir, 'egb-planner.md')));
+    assert.ok(review.includes('egb-code-reviewer') && review.includes('egb-security-reviewer'));
+    assert.ok(fs.existsSync(path.join(agentsDir, 'egb-code-reviewer.md')));
+    assert.ok(fs.existsSync(path.join(agentsDir, 'egb-security-reviewer.md')));
     assert.ok(!plan.includes('Codex') && !plan.includes('Antigravity'), 'plan still points at external model CLIs');
     const docs = [
       plan,
@@ -435,16 +439,16 @@ function runTests() {
     const orch = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'orch-add-feature', 'SKILL.md'), 'utf8');
     const orchestrate = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'plan-orchestrate', 'SKILL.md'), 'utf8');
     const tdd = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'tdd-workflow', 'SKILL.md'), 'utf8');
-    assert.ok(prompt.includes('ecc-planner, ecc-tdd-guide, ecc-code-reviewer'), 'prompt-optimizer table not rewritten');
+    assert.ok(prompt.includes('egb-planner, egb-tdd-guide, egb-code-reviewer'), 'prompt-optimizer table not rewritten');
     assert.ok(!pipeline.includes('subagent_type='), 'Agent(subagent_type=...) survived');
     assert.ok(!pipeline.includes('Agent('), 'Agent() tool call survived');
-    assert.ok(pipeline.includes('ecc-opensource-forker'));
-    assert.ok(brown.includes('ecc-planner (scope the row)'));
-    assert.ok(orch.includes('ecc-security-reviewer'));
-    assert.ok(orchestrate.includes('ecc-tdd-guide') && orchestrate.includes('ecc-python-reviewer'));
-    assert.ok(tdd.includes('Prefer `.ecc/tdd/` when the project has no documentation directory of its own.'));
-    assert.ok(!tdd.includes('Claude-specific local artifacts, the `.ecc/tdd/`'), 'tdd sentence still contradicts itself');
-    const spec = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'ecc-spec-miner.md'), 'utf8');
+    assert.ok(pipeline.includes('egb-opensource-forker'));
+    assert.ok(brown.includes('egb-planner (scope the row)'));
+    assert.ok(orch.includes('egb-security-reviewer'));
+    assert.ok(orchestrate.includes('egb-tdd-guide') && orchestrate.includes('egb-python-reviewer'));
+    assert.ok(tdd.includes('Prefer `.egb/tdd/` when the project has no documentation directory of its own.'));
+    assert.ok(!tdd.includes('Claude-specific local artifacts, the `.egb/tdd/`'), 'tdd sentence still contradicts itself');
+    const spec = fs.readFileSync(path.join(OUT_ROOT, 'agents', 'egb-spec-miner.md'), 'utf8');
     assert.ok(spec.includes('Auto-extracted by spec-miner.'), 'output signature was rewritten');
   });
 
@@ -452,26 +456,26 @@ function runTests() {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
     for (const name of ['evolve', 'instinct-import', 'prune', 'promote', 'projects']) {
       const text = read(name);
-      assert.ok(text.includes('The path resolves from `ECC_PLUGIN_ROOT`, otherwise `CURSOR_PLUGIN_ROOT`, otherwise the installed plugin copy.'), `${name} resolver prose missing`);
+      assert.ok(text.includes('The path resolves from `EGB_PLUGIN_ROOT`, otherwise `CURSOR_PLUGIN_ROOT`, otherwise the installed plugin copy.'), `${name} resolver prose missing`);
       assert.ok(text.includes('python3 "$INSTINCT_CLI"'), `${name} does not call the resolved instinct CLI`);
       assert.ok(text.includes("p.join(") && text.includes("'skills/continuous-learning-v2/scripts/instinct-cli.py'"), `${name} does not resolve instinct-cli.py from the plugin root`);
       assert.ok(!text.includes('%USERPROFILE%/.cursor/plugins/local/ecc-cursor'), `${name} still uses an unexpanded USERPROFILE path`);
       assert.ok(!text.includes('%USERPROFILE%/.cursor/plugins/local/everything-grok-build'), `${name} still uses an unexpanded USERPROFILE path`);
-      assert.ok(!text.includes('$ECC_PLUGIN_ROOT/skills/continuous-learning-v2/scripts/instinct-cli.py'), `${name} still expands an empty ECC_PLUGIN_ROOT`);
+      assert.ok(!text.includes('$EGB_PLUGIN_ROOT/skills/continuous-learning-v2/scripts/instinct-cli.py'), `${name} still expands an empty EGB_PLUGIN_ROOT`);
       assert.ok(!text.includes('CLAUDE_PLUGIN_ROOT'), `${name} still names CLAUDE_PLUGIN_ROOT`);
       assert.ok(!text.includes(')")""'), `${name} instinct resolver has a doubled quote`);
     }
     const status = read('instinct-status');
     assert.ok(!status.includes('~/.claude/skills/continuous-learning-v2/'), 'legacy skill warning was kept');
-    assert.ok(status.includes('`ECC_PLUGIN_ROOT`'), 'instinct-status prose still says CLAUDE_PLUGIN_ROOT');
+    assert.ok(status.includes('`EGB_PLUGIN_ROOT`'), 'instinct-status prose still says CLAUDE_PLUGIN_ROOT');
     assert.ok(!status.includes('CLAUDE_PLUGIN_ROOT'), 'instinct-status still names CLAUDE_PLUGIN_ROOT');
-    assert.ok(status.includes('~/.cursor/ecc/homunculus/projects/'), 'instinct-status store was not aligned');
+    assert.ok(status.includes('~/.cursor/egb/homunculus/projects/'), 'instinct-status store was not aligned');
     assert.ok(!status.includes('~/.local/share/ecc-homunculus'), 'instinct-status still uses the XDG store');
-    assert.ok(!status.includes('<ECC_AGENT_DATA_HOME>/homunculus'), 'instincts used an unexplained placeholder');
+    assert.ok(!status.includes('<EGB_DATA_HOME>/homunculus'), 'instincts used an unexplained placeholder');
     for (const name of ['evolve', 'instinct-import', 'promote', 'projects']) {
       const text = read(name);
-      assert.ok(text.includes('~/.cursor/ecc/homunculus'), `${name} homunculus path not aligned`);
-      assert.ok(!text.includes('~/.local/share/ecc-homunculus') && !text.includes('~/.claude/homunculus') && !text.includes('<ECC_AGENT_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
+      assert.ok(text.includes('~/.cursor/egb/homunculus'), `${name} homunculus path not aligned`);
+      assert.ok(!text.includes('~/.local/share/ecc-homunculus') && !text.includes('~/.claude/homunculus') && !text.includes('<EGB_DATA_HOME>/homunculus'), `${name} homunculus path still wrong`);
     }
     const learn = read('learn-eval');
     const created = read('skill-create');
@@ -482,32 +486,32 @@ function runTests() {
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'scripts', 'hooks', 'cost-tracker.js')), 'cost-tracker.js is excluded until phase 6');
     assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', 'cost-tracking')), 'cost-tracking is excluded until phase 6');
     const quoted = /['"]\.claude['"]/;
-    const slashCollision = /(?:^|[\s`"(])\/(?:plan-canvas|ecc-guide)(?![\w-])/m;
+    const slashCollision = /(?:^|[\s`"(])\/(?:plan-canvas|egb-guide)(?![\w-])/m;
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');
       const base = path.basename(file);
       assert.ok(!quoted.test(text), `${base} still has a quoted .claude path`);
-      assert.ok(!slashCollision.test(text), `${base} still has /plan-canvas or /ecc-guide`);
+      assert.ok(!slashCollision.test(text), `${base} still has /plan-canvas or /egb-guide`);
     }
     const cli = path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'scripts', 'instinct-cli.py');
     assert.ok(fs.existsSync(cli), 'plugin skill script instinct-cli.py missing');
   });
 
-  const SESSION_HOME_LINE = "if (!(process.env.ECC_AGENT_DATA_HOME||'').trim()) process.env.ECC_AGENT_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
+  const SESSION_HOME_LINE = "if (!(((process.env.EGB_DATA_HOME != null && String(process.env.EGB_DATA_HOME).trim() !== '') ? process.env.EGB_DATA_HOME : process.env.ECC_AGENT_DATA_HOME)||'').trim()) process.env.EGB_DATA_HOME = require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome();";
 
   t('review fixes: setup-pm, astra-review, project-init, sessions, observer model', () => {
     const read = name => fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
     const pm = read('setup-pm');
-    assert.ok(pm.includes('**Project config**: `.cursor/ecc/package-manager.json`'), 'project package-manager path was not retargeted');
-    assert.ok(pm.includes('// .cursor/ecc/package-manager.json'), 'project example was not retargeted');
+    assert.ok(pm.includes('**Project config**: `.cursor/egb/package-manager.json`'), 'project package-manager path was not retargeted');
+    assert.ok(pm.includes('// .cursor/egb/package-manager.json'), 'project example was not retargeted');
     assert.ok(!pm.includes('.claude/package-manager.json'), 'project package-manager path still says .claude/');
     assert.ok(!pm.includes('.ecc/package-manager.json'), 'project config became .ecc');
-    assert.ok(pm.includes('~/.cursor/ecc/package-manager.json'), 'Cursor default global path missing');
-    assert.ok(pm.includes('ECC_AGENT_DATA_HOME') && pm.includes('.cursor/ecc-agent-data.json') && pm.includes('~/.cursor/ecc'), 'global resolution prose missing');
+    assert.ok(pm.includes('~/.cursor/egb/package-manager.json'), 'Cursor default global path missing');
+    assert.ok(pm.includes('EGB_DATA_HOME') && pm.includes('.cursor/egb-agent-data.json') && pm.includes('~/.cursor/egb'), 'global resolution prose missing');
     assert.ok(!pm.includes('~/.claude') && !pm.includes('legacy config directory'), 'setup-pm still names a legacy directory');
-    assert.ok(!pm.includes('<ECC_AGENT_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
+    assert.ok(!pm.includes('<EGB_DATA_HOME>'), 'global path is still an angle-bracket placeholder');
     const astra = read('astra-review');
-    assert.ok(astra.includes('`ecc-code-reviewer`') && astra.includes('`ecc-security-reviewer`'), 'astra does not delegate to plugin reviewers');
+    assert.ok(astra.includes('`egb-code-reviewer`') && astra.includes('`egb-security-reviewer`'), 'astra does not delegate to plugin reviewers');
     assert.ok(astra.includes('--base') && astra.includes('--commit') && astra.includes('--files') && astra.includes('--files-from-commit'), 'astra lost the scope flags');
     for (const banned of ['codex', 'Codex', 'GPT-6-Astra', 'astra-review.js', 'consent-to-openai']) {
       assert.ok(!astra.includes(banned), `astra still contains ${banned}`);
@@ -519,12 +523,12 @@ function runTests() {
     const commandExclusions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cursor-plugin', 'maps', 'exclusions.json'), 'utf8')).commands;
     assert.ok(Object.prototype.hasOwnProperty.call(commandExclusions, 'loop-status'), 'loop-status exclusion missing');
     assert.ok(!fs.existsSync(path.join(commandsDir, 'cost-report.md')), 'cost-report is excluded until phase 6');
-    assert.ok(!read('ecc-sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
+    assert.ok(!read('egb-sessions').includes('scripts/hooks/cost-tracker.js'), 'sessions still points at cost-tracker.js');
     assert.ok(fs.existsSync(path.join(OUT_ROOT, 'scripts', 'lib', 'agent-data-home.js')), 'agent-data-home.js is not in the build');
     for (const file of walkMd(commandsDir)) {
       const text = fs.readFileSync(file, 'utf8');
-      if (!text.includes('<ECC_AGENT_DATA_HOME>')) continue;
-      assert.ok(text.includes('process.env.ECC_AGENT_DATA_HOME') && text.includes('~/.cursor/ecc'), `${path.basename(file)} has an unexplained agent-data placeholder`);
+      if (!text.includes('<EGB_DATA_HOME>')) continue;
+      assert.ok(text.includes('process.env.EGB_DATA_HOME') && text.includes('~/.cursor/egb'), `${path.basename(file)} has an unexplained agent-data placeholder`);
     }
     assert.ok(init.includes('.cursor/hooks.json'), 'project-init does not read .cursor/hooks.json');
     assert.ok(init.includes('Third-Party Imports'), 'project-init does not name the third-party import switch');
@@ -549,25 +553,25 @@ function runTests() {
     assert.ok(save.includes('mkdir -p "$SESSION_DIR"'), 'save-session mkdir is not the resolved directory');
     assert.ok(save.includes("resolveAgentDataHome(),'session-data'"), 'save-session resolver missing');
     assert.ok(save.includes('Create `$SESSION_DIR/'), 'save-session file path is not the resolved directory');
-    assert.ok(save.includes('~/.cursor/ecc/session-data/'), 'save-session prose default missing');
-    assert.ok(save.includes('agent data home (`~/.cursor/ecc` by default'), 'save-session does not name ~/.cursor/ecc as the agent data home');
+    assert.ok(save.includes('~/.cursor/egb/session-data/'), 'save-session prose default missing');
+    assert.ok(save.includes('agent data home (`~/.cursor/egb` by default'), 'save-session does not name ~/.cursor/egb as the agent data home');
     assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(save), 'save-session still calls session-data the agent data home');
-    assert.ok(!save.includes('<ECC_AGENT_DATA_HOME>'), 'save-session still has an angle-bracket path');
-    const sessions = read('ecc-sessions');
-    assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default ECC_AGENT_DATA_HOME');
-    assert.ok(sessions.includes('agent data home (`~/.cursor/ecc` by default)'), 'sessions does not name ~/.cursor/ecc as the agent data home');
-    assert.ok(sessions.includes('sessions directory `~/.cursor/ecc/session-data/`'), 'sessions does not name the sessions directory');
+    assert.ok(!save.includes('<EGB_DATA_HOME>'), 'save-session still has an angle-bracket path');
+    const sessions = read('egb-sessions');
+    assert.ok(sessions.includes(SESSION_HOME_LINE), 'sessions snippets do not default EGB_DATA_HOME');
+    assert.ok(sessions.includes('agent data home (`~/.cursor/egb` by default)'), 'sessions does not name ~/.cursor/egb as the agent data home');
+    assert.ok(sessions.includes('sessions directory `~/.cursor/egb/session-data/`'), 'sessions does not name the sessions directory');
     assert.ok(!/agent data home is `~\/\.cursor\/ecc\/session-data/i.test(sessions), 'sessions still calls session-data the agent data home');
     assert.ok(!/On Cursor the default/i.test(sessions), 'sessions still names Cursor as the product for the default path');
-    assert.ok(sessions.includes('~/.cursor/ecc/session-data/'), 'sessions default session-data path missing');
-    assert.ok(sessions.includes('~/.cursor/ecc/sessions/'), 'sessions legacy path missing');
-    assert.ok(sessions.includes('~/.cursor/ecc/session-aliases.json'), 'sessions alias path missing');
-    assert.ok(!sessions.includes('<ECC_AGENT_DATA_HOME>'), 'sessions still has an angle-bracket agent data path');
+    assert.ok(sessions.includes('~/.cursor/egb/session-data/'), 'sessions default session-data path missing');
+    assert.ok(sessions.includes('~/.cursor/egb/sessions/'), 'sessions legacy path missing');
+    assert.ok(sessions.includes('~/.cursor/egb/session-aliases.json'), 'sessions alias path missing');
+    assert.ok(!sessions.includes('<EGB_DATA_HOME>'), 'sessions still has an angle-bracket agent data path');
     assert.ok(save.includes('resolveAgentDataHome') && sessions.includes("require(_r + '/scripts/lib/agent-data-home').resolveAgentDataHome()"), 'save-session and sessions do not share resolveAgentDataHome');
     const resume = read('resume-session');
     assert.ok(resume.includes('Check `$SESSION_DIR`'), 'resume-session does not open the resolved directory');
     assert.ok(resume.includes("resolveAgentDataHome(),'session-data'"), 'resume-session resolver missing');
-    assert.ok(!resume.includes('<ECC_AGENT_DATA_HOME>'), 'resume-session still has an angle-bracket path');
+    assert.ok(!resume.includes('<EGB_DATA_HOME>'), 'resume-session still has an angle-bracket path');
     const observer = fs.readFileSync(path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'agents', 'observer.md'), 'utf8');
     assert.strictEqual(T.getFrontmatterField(T.splitFrontmatter(observer).frontmatter, 'model'), 'inherit');
     const evolve = read('evolve');
@@ -575,22 +579,22 @@ function runTests() {
     assert.ok(!/\bmodel:\s*["']?sonnet(?![\w-])/i.test(evolve), 'evolve template still says model: sonnet');
   });
 
-  t('ECC_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
+  t('EGB_ROOT resolver closes with one quote; sessions _r resolver stays intact', () => {
     const names = ['instinct-status', 'skill-health'];
     for (const name of names) {
       const text = fs.readFileSync(path.join(commandsDir, `${name}.md`), 'utf8');
       assert.ok(!text.includes(')")""'), `${name} still has a doubled closing quote`);
-      const lines = text.split('\n').filter(line => line.includes('ECC_ROOT="$(node -e "'));
-      assert.ok(lines.length > 0, `${name} has no ECC_ROOT line`);
+      const lines = text.split('\n').filter(line => line.includes('EGB_ROOT="$(node -e "'));
+      assert.ok(lines.length > 0, `${name} has no EGB_ROOT line`);
       for (const line of lines) {
-        assert.ok(line.includes('console.log(e)")" &&'), `${name} ECC_ROOT tail: ${line.slice(-40)}`);
+        assert.ok(line.includes('console.log(e)")" &&'), `${name} EGB_ROOT tail: ${line.slice(-40)}`);
       }
     }
-    const sessions = fs.readFileSync(path.join(commandsDir, 'ecc-sessions.md'), 'utf8');
+    const sessions = fs.readFileSync(path.join(commandsDir, 'egb-sessions.md'), 'utf8');
     assert.ok(!sessions.includes(')")""'), 'sessions.md has a doubled closing quote');
     assert.ok(sessions.includes("const _r = (function(){var p=require('path'),o=require('os');"), 'sessions.md lost the _r resolver');
     assert.ok(sessions.includes("return p.join(h,'.cursor','plugins','local','everything-grok-build');})();"), 'sessions.md _r resolver is incomplete');
-    assert.ok(!sessions.includes('ECC_ROOT="$(node -e "'), 'sessions.md was rewritten into the ECC_ROOT form');
+    assert.ok(!sessions.includes('EGB_ROOT="$(node -e "'), 'sessions.md was rewritten into the EGB_ROOT form');
   });
 
   t('shell fences use <arguments>; orch-review delegates to ecc-* reviewers', () => {
@@ -621,7 +625,7 @@ function runTests() {
         assert.ok(argumentQuotedOnce(body), `${path.basename(file)} has an angle placeholder outside one pair of quotes`);
       }
     }
-    const sessions = fs.readFileSync(path.join(commandsDir, 'ecc-sessions.md'), 'utf8');
+    const sessions = fs.readFileSync(path.join(commandsDir, 'egb-sessions.md'), 'utf8');
     const sessionsFences = shellBodies(sessions, /^(?:bash|sh|shell|zsh)$/i);
     assert.ok(sessionsFences.some(body => body.includes('node -e "') && argumentQuotedOnce(body, '<arguments>')), 'sessions node -e argument is not inside one pair of quotes');
     assert.ok(!sessions.includes('""<arguments>""'), 'sessions argument was quoted twice');
@@ -637,8 +641,8 @@ function runTests() {
     assert.ok(prp.includes('cat "<arguments>"'), 'prp-implement cat still quotes prose');
     assert.ok(prp.includes('mv "<arguments>"'), 'prp-implement mv still quotes prose');
     const review = fs.readFileSync(path.join(commandsDir, 'orch-review.md'), 'utf8');
-    assert.ok(review.includes('`ecc-code-reviewer`'), 'orch-review does not delegate to ecc-code-reviewer');
-    assert.ok(review.includes('`ecc-security-reviewer`'), 'orch-review does not delegate to ecc-security-reviewer');
+    assert.ok(review.includes('`egb-code-reviewer`'), 'orch-review does not delegate to egb-code-reviewer');
+    assert.ok(review.includes('`egb-security-reviewer`'), 'orch-review does not delegate to egb-security-reviewer');
     assert.ok(review.includes('own environment'), 'orch-review reviewers do not get their own environment');
     assert.ok(!review.includes('workflows/'), 'orch-review still points at a workflow file');
     assert.ok(!review.includes('scriptPath'), 'orch-review still calls a Workflow scriptPath');

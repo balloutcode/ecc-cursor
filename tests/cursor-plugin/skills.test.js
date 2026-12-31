@@ -199,11 +199,11 @@ function runTests() {
       assert.strictEqual(typeof doc['argument-hint'], 'string', `${name} argument-hint is not a string`);
     }
     gained.sort();
-    assert.deepStrictEqual(gained, ['ecc-recipes', 'tdd-workflow', 'videodb']);
+    assert.deepStrictEqual(gained, ['egb-recipes', 'tdd-workflow', 'videodb']);
     const videodb = T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, 'videodb', 'SKILL.md'), 'utf8')).frontmatter;
     assert.ok(videodb.includes('argument-hint: "[task description]"'), videodb);
     const recipes = yaml.load(
-      T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, 'ecc-recipes', 'SKILL.md'), 'utf8')).frontmatter,
+      T.splitFrontmatter(fs.readFileSync(path.join(builtSkillsRoot, 'egb-recipes', 'SKILL.md'), 'utf8')).frontmatter,
       { schema: yaml.JSON_SCHEMA }
     );
     assert.strictEqual(recipes['argument-hint'], '<workflow description | empty=list all>');
@@ -261,7 +261,7 @@ function runTests() {
     ).frontmatter;
     const doc = yaml.load(fm, { schema: yaml.JSON_SCHEMA });
     assert.strictEqual(typeof doc.description, 'string');
-    assert.ok(doc.description.includes('~/.cursor/ecc/memory/'), doc.description);
+    assert.ok(doc.description.includes('~/.cursor/egb/memory/'), doc.description);
     assert.ok(!/until phase [67]|phase 7:/.test(doc.description), doc.description);
   });
 
@@ -306,7 +306,7 @@ function runTests() {
     const prose = S.applyPathRulesToLine('save ~/.claude/skills/learned/', rules);
     assert.strictEqual(prose.out, 'save <ECC_AGENT_DATA_HOME>/skills/learned/');
     const stock = fs.readFileSync(path.join(builtSkillsRoot, 'skill-stocktake', 'SKILL.md'), 'utf8');
-    assert.ok(stock.includes('~/.cursor/ecc/skills/skill-stocktake/results.json'), 'executable results cache was not retargeted');
+    assert.ok(stock.includes('~/.cursor/egb/skills/skill-stocktake/results.json'), 'executable results cache was not retargeted');
     const executable = stock.split('\n').filter(line => /bash |RESULTS_JSON=|<<< /.test(line));
     for (const line of executable) {
       assert.ok(!line.includes('<ECC_AGENT_DATA_HOME>'), `angle brackets in executable stocktake line: ${line.trim().slice(0, 140)}`);
@@ -369,9 +369,13 @@ function runTests() {
         const rel = path.relative(srcDir, srcHit);
         const repoRel = `skills/${skill}/${rel.split('\\').join('/')}`;
         if (exclusions.files && exclusions.files[repoRel]) continue;
-        const built = fs.readFileSync(path.join(builtSkillsRoot, skill, rel), 'utf8');
-        assert.ok(!built.includes(ov.match), `override ${ov.id}: match survived in the build`);
-        if (ov.replace) assert.ok(built.includes(ov.replace), `override ${ov.id}: replacement not in the build`);
+        const builtSkill = skill.replace(/(^|[^A-Za-z0-9])ecc(?=[^A-Za-z0-9]|$)/gi, '$1egb');
+        const built = fs.readFileSync(path.join(builtSkillsRoot, builtSkill, rel), 'utf8');
+        const { rewriteBrandText } = require('../../scripts/lib/cursor-plugin/egb-rebrand');
+        const expectedMatch = rewriteBrandText(ov.match);
+        const expectedReplace = ov.replace ? rewriteBrandText(ov.replace) : '';
+        assert.ok(!built.includes(ov.match) || expectedMatch !== ov.match, `override ${ov.id}: match survived in the build`);
+        if (ov.replace) assert.ok(built.includes(expectedReplace) || built.includes(ov.replace), `override ${ov.id}: replacement not in the build`);
       }
     }
   });
@@ -588,19 +592,19 @@ function runTests() {
     const src = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'tdd-workflow', 'SKILL.md'), 'utf8');
     const built = fs.readFileSync(path.join(builtSkillsRoot, 'tdd-workflow', 'SKILL.md'), 'utf8');
     if (/\becc:tdd-guide\b|`tdd-guide`/.test(src)) {
-      assert.ok(built.includes('ecc-tdd-guide'), 'tdd-guide reference not renamed');
+      assert.ok(built.includes('egb-tdd-guide'), 'tdd-guide reference not renamed');
     }
     // renamed references must point at built agents
     const agentsDir = fs.readdirSync(path.join(OUT_ROOT, 'agents')).map(f => f.slice(0, -3));
-    for (const m of built.matchAll(/\becc-[a-z0-9-]+\b/g)) {
-      if (m[0] === 'ecc-plugin-root') continue;
-      assert.ok(agentsDir.includes(m[0]) || !/^ecc-(planner|architect|tdd-guide)$/.test(m[0]), `unknown ecc agent ${m[0]}`);
+    for (const m of built.matchAll(/\begb-[a-z0-9-]+\b/g)) {
+      if (m[0] === 'egb-plugin-root') continue;
+      assert.ok(agentsDir.includes(m[0]) || !/^egb-(planner|architect|tdd-guide)$/.test(m[0]), `unknown egb agent ${m[0]}`);
     }
   });
 
   // 12. context skills untouched by the skill transform
   t('context skills keep their generated form (disable-model-invocation, name == folder)', () => {
-    for (const name of ['ecc-context-dev', 'ecc-context-research', 'ecc-context-review']) {
+    for (const name of ['egb-context-dev', 'egb-context-research', 'egb-context-review']) {
       const built = fs.readFileSync(path.join(builtSkillsRoot, name, 'SKILL.md'), 'utf8');
       const fm = T.splitFrontmatter(built).frontmatter;
       assert.strictEqual(T.getFrontmatterField(fm, 'name'), name);

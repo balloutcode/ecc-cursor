@@ -217,8 +217,10 @@ function stripAllowlisted(line, entries) {
  */
 function lineHasBareEccPluginRoot(line) {
   const text = String(line);
-  if (/\$ECC_PLUGIN_ROOT(?![A-Za-z0-9_])/.test(text)) return true;
-  if (/\$\{ECC_PLUGIN_ROOT\}/.test(text)) return true;
+  if (/\$EGB_PLUGIN_ROOT(?![A-Za-z0-9_])/.test(text)) return true;
+  if (/\$\{EGB_PLUGIN_ROOT\}/.test(text)) return true;
+  if (/\$ECC_PLUGIN_ROOT(?![A-Za-z0-9_])/.test(text) && !/\$\{EGB_PLUGIN_ROOT:-\$ECC_PLUGIN_ROOT/.test(text) && !/\$\{EGB_PLUGIN_ROOT:-\$\{ECC_PLUGIN_ROOT/.test(text)) return true;
+  if (/\$\{ECC_PLUGIN_ROOT\}/.test(text) && !/\$\{EGB_PLUGIN_ROOT:-\$\{ECC_PLUGIN_ROOT\}\}/.test(text)) return true;
   return false;
 }
 

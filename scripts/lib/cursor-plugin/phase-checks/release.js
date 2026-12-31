@@ -17,10 +17,11 @@ const {
   resolveBuiltBundleRoot,
 } = require('../plugin-id');
 const { unresolvedRelativeLinks } = require('../../../cursor-plugin/check-links');
+const { inspectEgbBundle } = require('../egb-rebrand');
 
 const REPO_URL_RE = /https?:\/\/github\.com\/balloutcode\/ecc-cursor(?:\/[^\s)`'"\]]*)?/gi;
 const CLI_RE = /scripts\/cursor-plugin\/[A-Za-z0-9._-]+\.js/g;
-const ENV_RE = /\bECC_[A-Z0-9_]+\b/g;
+const ENV_RE = /\b(?:ECC|EGB)_[A-Z0-9_]+\b/g;
 const BACKTICK_RE = /`([^`]+)`/g;
 const BUNDLE_PATH_RE = /^(?:\.\/)?(?:hooks|rules|agents|skills|commands|assets|\.cursor-plugin)\/[A-Za-z0-9._@+/-]+$|^(?:README\.md|LICENSE|CHANGELOG\.md|package\.json)$/;
 const REPO_PATH_RE = /^(?:\.\/)?(?:scripts|docs)\/[A-Za-z0-9._@+/-]+$/;
@@ -311,6 +312,7 @@ function inspectDocs(options = {}) {
 
   errors.push(...inspectInstallLocal(repoRoot));
   errors.push(...inspectBundleHygiene(pluginRoot));
+  errors.push(...inspectEgbBundle(pluginRoot));
   return { ok: errors.length === 0, errors, manifest };
 }
 

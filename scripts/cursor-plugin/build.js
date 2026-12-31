@@ -50,6 +50,7 @@ const { scanClaudeBundle, scanBarePluginRoot, scanUnbalancedMarkdownFences } = r
 const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 const { catalogFromHookMap, dispatchableEntries } = require('../lib/cursor-plugin/hooks');
+const { rebrandBundle } = require('../lib/cursor-plugin/egb-rebrand');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
@@ -1055,6 +1056,8 @@ function build() {
   if (hooks.catalogJson) writeRaw(path.join('hooks', 'catalog.json'), hooks.catalogJson);
   if (mcpJson) writeRaw('mcp.json', mcpJson);
 
+  const rebrand = rebrandBundle(OUT_ROOT);
+
   const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
   warnings.push(...claudeScan.warnings);
   const barePluginRootWarnings = scanBarePluginRoot(OUT_ROOT);
@@ -1103,7 +1106,11 @@ function build() {
       renamedAgentRefs: rules.stats.renamedAgentRefs,
       renamedAgentRefsStructured: rules.stats.renamedAgentRefsStructured,
     },
-    contextSkills: contexts.ids.map(id => `ecc-context-${id}`).sort(),
+    contextSkills: contexts.ids.map(id => `egb-context-${id}`).sort(),
+    rebrand: {
+      renamed: rebrand.renamed.length,
+      rewritten: rebrand.rewritten.length,
+    },
     skills: {
       total: skills.included.length,
       transformed: skills.changedSkills.size,

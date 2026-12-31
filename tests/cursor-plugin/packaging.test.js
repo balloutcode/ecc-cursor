@@ -95,11 +95,11 @@ function runTests() {
     assert.ok(result.ok, result.errors.join('; '));
     assert.strictEqual(manifest.name, 'everything-grok-build');
     assert.strictEqual(manifest.displayName, 'Everything Grok Build');
-    assert.strictEqual(manifest.version, '1.0.0');
+    assert.strictEqual(manifest.version, '1.0.1');
     assert.ok(manifest.displayName);
     assert.ok(manifest.tags && manifest.tags.length > 0);
     assert.strictEqual(manifest.variables.type, 'object');
-    for (const key of ['ECC_HOOK_PROFILE', 'ECC_DISABLED_HOOKS', 'ECC_CLV2_MIN_TURNS', 'ECC_CLV2_MIN_MINUTES']) {
+    for (const key of ['EGB_HOOK_PROFILE', 'EGB_DISABLED_HOOKS', 'EGB_CLV2_MIN_TURNS', 'EGB_CLV2_MIN_MINUTES']) {
       assert.ok(manifest.variables.properties[key], `missing variable ${key}`);
     }
   });
