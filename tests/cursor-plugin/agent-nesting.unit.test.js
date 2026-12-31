@@ -128,7 +128,7 @@ t('nesting detector and rewriter exact strings', () => {
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('both agents should be invoked\n'),
-    'the parent agent should invoke both agents\n'
+    'both agents should be invoked by the parent agent\n'
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('ecc-other should be invoked\n'),
@@ -177,9 +177,9 @@ t('mutation edges: nesting case, lists, and missing frontmatter', () => {
 t('mutation kill: nesting rewrite flags, body scan, and case', () => {
   assert.equal(nesting.isSpawnInstruction('INVOKE BOTH AGENTS'), true);
   assert.equal(nesting.isSpawnInstruction('ecc-other SHOULD BE INVOKED'), true);
-  assert.equal(nesting.isSpawnInstruction('Use ecc-other because it has been invoked'), false);
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other because it has been invoked'), true);
   assert.equal(nesting.isSpawnInstruction('escalate to the reviewer'), false);
-  assert.equal(nesting.isSpawnInstruction('HAS BEEN INVOKED Use ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('HAS BEEN INVOKED Use ecc-other'), true);
   assert.deepEqual(nesting.findNestedSpawns('# Use `ecc-other`\n'), []);
   assert.deepEqual(
     nesting.findNestedSpawns(`${validAgent('ecc-demo').replace('reviews code', 'Use ecc-other')}Body is clean.\n`),
@@ -204,7 +204,7 @@ t('mutation kill: nesting rewrite flags, body scan, and case', () => {
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('BOTH AGENTS SHOULD BE INVOKED\n'),
-    'the parent agent should invoke both agents\n'
+    'BOTH AGENTS should be invoked by the parent agent\n'
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('Please Use `ecc-other`\n'),
@@ -220,7 +220,7 @@ t('mutation kill: nesting rewrite flags, body scan, and case', () => {
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('Use `ecc-other` because it has been invoked\n'),
-    'Use `ecc-other` because it has been invoked\n'
+    'Ask the parent agent to use `ecc-other` because it has been invoked\n'
   );
   assert.equal(nesting.rewriteNestedAgentSpawns(12), '12');
   assert.deepEqual(nesting.findNestedSpawns(12), []);
@@ -311,10 +311,13 @@ t('parent-agent mention after a spawn is still a nested spawn', () => {
   assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked by the parent agent'), false);
   assert.equal(nesting.isSpawnInstruction('ASK THE PARENT AGENT to run `ecc-other`.'), false);
   assert.equal(nesting.isSpawnInstruction('Tell the parent agent to run ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('Have the parent agent run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Have the parent agent run ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('Instruct the parent agent to run ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('Let the parent agent run ecc-other'), false);
-  assert.equal(nesting.isSpawnInstruction('Return to the parent agent and run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Let the parent agent run ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('Return to the parent agent and run ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('Have the parent agent to run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Let the parent agent to run ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('Return to the parent agent to run ecc-other'), false);
   assert.equal(nesting.isSpawnInstruction('askthe parent agent to use ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('ask theparent agent to use ecc-other'), true);
   assert.equal(nesting.isSpawnInstruction('return tothe parent agent and use ecc-other'), true);
@@ -453,11 +456,11 @@ t('double-quoted handoffs, mixed quoted examples, and body-only rewrite', () => 
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('Use ecc-demo and "run"\n'),
-    'Ask the parent agent to use ecc-demo and "ask the parent agent to run"\n'
+    'Ask the parent agent to use ecc-demo and "run"\n'
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns("Use ecc-demo and 'run'\n"),
-    "Ask the parent agent to use ecc-demo and 'ask the parent agent to run'\n"
+    "Ask the parent agent to use ecc-demo and 'run'\n"
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns("Don't wait: Use ecc-other because it's faster.\n"),
@@ -501,7 +504,7 @@ t('double-quoted handoffs, mixed quoted examples, and body-only rewrite', () => 
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns("Use 'notes here' then run ecc-other and 'more notes'\n"),
-    "Ask the parent agent to use 'notes here' then ask the parent agent to run ecc-other and 'more notes'\n"
+    "Use 'notes here' then ask the parent agent to run ecc-other and 'more notes'\n"
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns("'Next step: run ecc-other' and Use ecc-demo\n"),
@@ -675,7 +678,7 @@ t('backtick and curly-quoted example phrases stay verbatim', () => {
   );
   assert.equal(
     nesting.rewriteNestedAgentSpawns('Use ‘notes here’ then run ecc-other and ‘more notes’\n'),
-    'Ask the parent agent to use ‘notes here’ then ask the parent agent to run ecc-other and ‘more notes’\n'
+    'Use ‘notes here’ then ask the parent agent to run ecc-other and ‘more notes’\n'
   );
   const sandBt = '`notes here` Use ecc-demo `more notes`\n';
   const sandCd = '“notes here” Use ecc-demo “more notes”\n';
@@ -796,7 +799,92 @@ t('review 9: clause rewrite, parent scope, padded quotes, empty frontmatter', ()
   );
   assert.equal(
     nesting.isSpawnInstruction('Ask the parent agent to review file.ts and use ecc-other'),
-    false
+    true
+  );
+});
+
+
+t('review 10: per-match parent checks, past tense, and should-be-invoked rewrite', () => {
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other because it has been invoked'), true);
+  assert.deepEqual(
+    nesting.findNestedSpawns('Use ecc-other because it has been invoked\n'),
+    ['Use ecc-other because it has been invoked']
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-other because it has been invoked\n'),
+    'Ask the parent agent to use ecc-other because it has been invoked\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other. The reviewer has been invoked.'), true);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-other. The reviewer has been invoked.\n'),
+    'Ask the parent agent to use ecc-other. The reviewer has been invoked.\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('Launch ecc-other; the previous agent has been invoked.'), true);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Launch ecc-other; the previous agent has been invoked.\n'),
+    'Ask the parent agent to launch ecc-other; the previous agent has been invoked.\n'
+  );
+  assert.equal(nesting.isSpawnInstruction('The reviewer has been invoked.'), false);
+  assert.deepEqual(nesting.findNestedSpawns('The reviewer has been invoked.\n'), []);
+
+  const mixedParent = 'Ask the parent agent to review file.ts and use ecc-other\n';
+  assert.equal(nesting.isSpawnInstruction('Ask the parent agent to review file.ts and use ecc-other'), true);
+  assert.deepEqual(nesting.findNestedSpawns(mixedParent), ['Ask the parent agent to review file.ts and use ecc-other']);
+  const mixedParentRewritten = nesting.rewriteNestedAgentSpawns(mixedParent);
+  assert.equal(
+    mixedParentRewritten,
+    'Ask the parent agent to review file.ts and ask the parent agent to use ecc-other\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(mixedParentRewritten), []);
+  assert.equal(nesting.isSpawnInstruction('Use ecc-other and Ask the parent agent later'), true);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-other and Ask the parent agent later\n'),
+    'Ask the parent agent to use ecc-other and Ask the parent agent later\n'
+  );
+
+  const bothAndUse = 'both agents should be invoked and use ecc-other\n';
+  const bothAndUseRewritten = nesting.rewriteNestedAgentSpawns(bothAndUse);
+  assert.equal(
+    bothAndUseRewritten,
+    'both agents should be invoked by the parent agent and ask the parent agent to use ecc-other\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(bothAndUseRewritten), []);
+
+  assert.equal(nesting.isSpawnInstruction('Ask the parent agent to run ecc-other.'), false);
+  assert.deepEqual(nesting.findNestedSpawns('Ask the parent agent to run ecc-other.\n'), []);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Ask the parent agent to run ecc-other.\n'),
+    'Ask the parent agent to run ecc-other.\n'
+  );
+
+  const three = 'Use ecc-a. Use ecc-b. Use ecc-c.\n';
+  assert.equal(nesting.isSpawnInstruction('Use ecc-a. Use ecc-b. Use ecc-c.'), true);
+  assert.deepEqual(nesting.findNestedSpawns(three), ['Use ecc-a. Use ecc-b. Use ecc-c.']);
+  const threeRewritten = nesting.rewriteNestedAgentSpawns(three);
+  assert.equal(
+    threeRewritten,
+    'Ask the parent agent to use ecc-a. ask the parent agent to Use ecc-b. ask the parent agent to Use ecc-c.\n'
+  );
+  assert.deepEqual(nesting.findNestedSpawns(threeRewritten), []);
+});
+
+
+t('mutation kill: parent lead-in spaces, should suffix, and two should-hits', () => {
+  assert.equal(nesting.isSpawnInstruction('Ask the parent agentto run ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('the parent agentshould use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('the parent agent shouldalso use ecc-other'), true);
+  assert.equal(nesting.isSpawnInstruction('the parent agent should also use ecc-other'), false);
+  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked later by the parent agent'), true);
+  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked bythe parent agent'), true);
+  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked by theparent agent'), true);
+  assert.equal(nesting.isSpawnInstruction('ecc-other should be invoked BY THE PARENT AGENT'), false);
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('ecc-a should be invoked and ecc-b should be invoked\n'),
+    'ecc-a should be invoked by the parent agent and ecc-b should be invoked by the parent agent\n'
+  );
+  assert.equal(
+    nesting.rewriteNestedAgentSpawns('Use ecc-a. Use ecc-b. Use ecc-c.\n'),
+    'Ask the parent agent to use ecc-a. ask the parent agent to Use ecc-b. ask the parent agent to Use ecc-c.\n'
   );
 });
 

@@ -132,50 +132,6 @@
     "proof": "counts.commands is a number, so === 0 and == 0 agree."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:39:23:2",
-    "proof": "bodyOf is used by scanPlan. markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
-  },
-  {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:113:18",
-    "proof": "rewriteSpawnClause passes strings into maskQuotedExamples, so String(line) is line."
-  },
-  {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:123:10",
-    "proof": "restoreQuotedExamples receives the rewritten masked string, so String(line) is line."
-  },
-  {
-    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:153:99",
-    "proof": "When hasFrontmatter is false, parts.frontmatter is null, so rewriteNestedAgentSpawns takes the text fallback and never reads parts.body."
-  },
-  {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:117:14:8",
-    "proof": "Empty single quotes contain no rewrite verb, so requiring a non-empty quoted span still leaves later whitespace-containing quoted examples masked and restored."
-  },
-  {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:46:13",
-    "proof": "RegExp.prototype.test stringifies its argument, and text || empty string is already a string or a value whose string form is what String would produce for the spawn checks used here."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:46:20:2",
-    "proof": "String(null) === 'null' and String(undefined) === 'undefined'. Neither string matches a spawn pattern, so dropping the empty-string fallback does not change isSpawnClause."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:47:7:6",
-    "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with the later regex checks."
-  },
-  {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:82:20",
-    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string heading."
-  },
-  {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:90:17",
-    "proof": "segmentMarkdown stores block.lines as strings, so line.trim and String(line).trim are the same."
-  },
-  {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:127:13",
-    "proof": "rewriteSpawnClause receives clause strings from rewriteLine, so String(line) is line."
-  },
-  {
     "id": "eq:scripts/lib/cursor-plugin/phase-checks/review-ledger.js:28:20",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
@@ -308,50 +264,6 @@
     "proof": "A non-string model is never strictly equal to the string inherit, so dropping the typeof operand still rejects YAML arrays and other non-strings."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:72:15",
-    "proof": "scanPlan passes block.lines strings into isQuotedOutputExample, so String(line || empty) and line || empty are the same."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:72:22:2",
-    "proof": "scanPlan passes block.lines strings, including empty strings, so line || empty string is line."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:73:7:4",
-    "proof": "scanPlan already skips lines that are not spawn instructions, so the quoted-example helper returning false for those lines does not change find or rewrite."
-  },
-  {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:73:33",
-    "proof": "return and return false are both falsy, and scanPlan only tests isQuotedOutputExample in a boolean skip condition."
-  },
-  {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:73:40",
-    "proof": "The early return runs only for non-spawn lines, and scanPlan already skips those lines with the later isSpawnInstruction check."
-  },
-  {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:64:14:3",
-    "proof": "A spawn instruction inside quotes is never the empty quoted string, and empty quotes outside a spawn do not create or hide an ecc spawn token."
-  },
-  {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:67:14:8",
-    "proof": "A spawn instruction inside single quotes is never the empty quoted string, and empty single quotes outside a spawn do not create or hide an ecc spawn token."
-  },
-  {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:86:35",
-    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string fence."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:87:23",
-    "proof": "An extra loop index reads an undefined line. String(undefined || empty) is empty, which is not a spawn instruction, so find and rewrite stay the same."
-  },
-  {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:142:7:4",
-    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for lines already recorded as spawn instructions, so the non-spawn guard never returns early on those calls."
-  },
-  {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:142:34",
-    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for spawn-instruction lines, so the non-spawn return line path is unused."
-  },
-  {
     "id": "cond:scripts/lib/cursor-plugin/agent-refs.js:191:19:2",
     "proof": "When next equals src the alias is absent, so splitting on the alias yields length 1 and length minus 1 is 0, matching the ternary zero branch."
   },
@@ -364,67 +276,195 @@
     "proof": "next and src are strings, so === and == agree on the unchanged-content comparison."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:63:10",
-    "proof": "isQuotedOutputExample passes raw after String(line || empty), so stripQuotedExamples always receives a string and String(line) is line."
-  },
-  {
     "id": "eq:scripts/lib/cursor-plugin/agents-commands.js:260:19",
     "proof": "typeof always returns a string, so !== and != agree when comparing its result with the string string."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:66:14:3",
-    "proof": "Curly double quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:32:24:7",
+    "proof": "Spawn matches start at a word boundary. also is letters, so a delegated prefix that includes also is always followed by a non-word separator before the spawn verb, and also\\s+ and also\\s* accept the same prefixes."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:68:14:8",
-    "proof": "Curly single quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:33:26:2",
+    "proof": "SHOULD_INVOKE_RE ends with a word boundary after invoked, so a delegated suffix cannot start with by immediately. A separator is required, and \\s+ and \\s* then agree on the whitespace that can precede by."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:116:14:3",
-    "proof": "Curly double quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:40:23:2",
+    "proof": "bodyOf is used by scanPlan. markdown is only replaced by empty string when it is nullish. String(null) and String(undefined) contain no ecc spawn, so findNestedSpawns stays empty either way."
   },
   {
-    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:118:14:8",
-    "proof": "Curly single quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+    "id": "call-drop:scripts/lib/cursor-plugin/agent-nesting.js:47:43",
+    "proof": "The spawn regexes passed to globalCopy have no g flag, so replace(/g/g, '') is a no-op and dropping it leaves the same flags."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:47:7:5",
-    "proof": "An empty clause matches none of the spawn, handoff, or invoke patterns, so dropping the empty-string guard still returns false for empty input."
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:47:52",
+    "proof": "The spawn regexes passed to globalCopy have no g flag, so replacing only the first g still removes nothing and leaves the same flags."
   },
   {
-    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:47:32",
-    "proof": "isSpawnClause is used only in boolean tests, and a bare return is falsy the same way return false is."
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:1",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so the empty-match lastIndex guard never runs."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:53:20:2",
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:2",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so inverting the empty-match lastIndex guard never changes lastIndex."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:3",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so double-negating the empty-match guard is the same test."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:4",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so forcing the empty-match guard false never skips a lastIndex bump that would have run."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:55:9:5",
+    "proof": "SPAWN_AGENT_RE, HANDOFF_RE, INVOKE_BOTH_RE, and SHOULD_INVOKE_RE cannot match an empty string, so forcing the empty-match guard true only increments lastIndex after a non-empty match, which exec already advanced."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:55:42",
+    "proof": "The empty-match lastIndex bump never runs for the spawn regexes, so incrementing by 2 instead of 1 is unreachable."
+  },
+  {
+    "id": "opt:scripts/lib/cursor-plugin/agent-nesting.js:76:19:1",
+    "proof": "Prefixed spawn rewrite inserts at hit.index and does not read hit.length, so dropping length from spawn, handoff, and invoke-both hits does not change rewrite."
+  },
+  {
+    "id": "opt:scripts/lib/cursor-plugin/agent-nesting.js:76:19:2",
+    "proof": "Prefixed hits are rewritten whenever kind is not should. Dropping kind leaves undefined, which is still not should, so the same hits are rewritten."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:76:49",
+    "proof": "Prefixed spawn rewrite inserts at hit.index and does not read hit.length, so storing null length on spawn, handoff, and invoke-both hits does not change rewrite."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:76:66",
+    "proof": "Prefixed hits are rewritten whenever kind is not should. A null kind is still not should, so the same hits are rewritten."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:94:13",
+    "proof": "isSpawnInstruction already turns nullish text into empty string before String, and other inputs are strings or values whose string form collectActive already sees."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:94:20:2",
     "proof": "String(null) === 'null' and String(undefined) === 'undefined'. Neither string matches a spawn pattern, so dropping the empty-string fallback does not change isSpawnInstruction."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:54:7:5",
-    "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with the later clause checks."
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:95:7:4",
+    "proof": "An empty string matches none of the spawn, handoff, or invoke patterns, so returning false for empty input is redundant with collectActive."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:59:25",
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:100:25",
     "proof": "Quoted-example regex callbacks pass the matched span string, so String(span) is span."
   },
   {
-    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:143:21",
-    "proof": "rewriteLine receives strings from body.split, so String(line) is line."
+    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:44",
+    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra trailing interior character still leaves two non-space tokens, so multi-word classification is unchanged."
   },
   {
-    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:144:9:2",
-    "proof": "split keeps sentence punctuation as its own parts. Those parts are not spawn clauses, so rewriting them is a no-op and the odd-index skip is redundant."
+    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:100:48",
+    "proof": "A quoted spawn contains a verb of at least three letters, whitespace, and an ecc- name of at least five characters. Dropping one extra leading interior character still leaves two non-space tokens, so multi-word classification is unchanged."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:144:15",
-    "proof": "split keeps sentence punctuation as its own parts. Those parts are not spawn clauses, so testing idx % 3 still leaves clause text rewritten and punctuation unchanged."
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:104:10",
+    "proof": "isQuotedOutputExample passes raw after String(line || empty), so stripQuotedExamples always receives a string and String(line) is line."
   },
   {
-    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:144:17",
-    "proof": "Array map indexes and the compared literal 1 are numbers, so === and == agree."
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:105:14:3",
+    "proof": "A spawn instruction inside quotes is never the empty quoted string, and empty quotes outside a spawn do not create or hide an ecc spawn token."
   },
   {
-    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:144:21",
-    "proof": "idx % 2 is never 2, so the delimiter skip never fires. Punctuation parts are not spawn clauses, so rewrite results stay the same."
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:107:14:3",
+    "proof": "Curly double quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:108:14:8",
+    "proof": "A spawn instruction inside single quotes is never the empty quoted string, and empty single quotes outside a spawn do not create or hide an ecc spawn token."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:109:14:8",
+    "proof": "Curly single quotes are directional, so requiring a non-empty span still matches later non-empty examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:113:15",
+    "proof": "scanPlan passes block.lines strings into isQuotedOutputExample, so String(line || empty) and line || empty are the same."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:113:22:2",
+    "proof": "scanPlan passes block.lines strings, including empty strings, so line || empty string is line."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:114:7:4",
+    "proof": "scanPlan already skips lines that are not spawn instructions, so the quoted-example helper returning false for those lines does not change find or rewrite."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:114:33",
+    "proof": "return and return false are both falsy, and scanPlan only tests isQuotedOutputExample in a boolean skip condition."
+  },
+  {
+    "id": "literal:scripts/lib/cursor-plugin/agent-nesting.js:114:40",
+    "proof": "The early return runs only for non-spawn lines, and scanPlan already skips those lines with the later isSpawnInstruction check."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:123:20",
+    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string heading."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:127:35",
+    "proof": "segmentMarkdown block.type is always a string, so === and == agree with the string fence."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:128:23",
+    "proof": "An extra loop index reads an undefined line. String(undefined || empty) is empty, which is not a spawn instruction, so find and rewrite stay the same."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:131:17",
+    "proof": "segmentMarkdown stores block.lines as strings, so line.trim and String(line).trim are the same."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:154:18",
+    "proof": "rewriteLine passes strings into maskQuotedExamples, so String(line) is line."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:157:14:3",
+    "proof": "Curly double quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:158:14:8",
+    "proof": "Empty single quotes contain no rewrite verb, so requiring a non-empty quoted span still leaves later whitespace-containing quoted examples masked and restored."
+  },
+  {
+    "id": "regex:scripts/lib/cursor-plugin/agent-nesting.js:159:14:8",
+    "proof": "Curly single quotes are directional, so requiring a non-empty masked span still restores later whitespace-containing examples and cannot pair an empty closer with a later opener."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:164:10",
+    "proof": "restoreQuotedExamples receives the rewritten masked string, so String(line) is line."
+  },
+  {
+    "id": "coerce:scripts/lib/cursor-plugin/agent-nesting.js:168:13",
+    "proof": "rewriteMasked receives the masked string from maskQuotedExamples, so String(masked) is masked."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:170:31",
+    "proof": "hit.kind is a string, so === and == agree with the string should."
+  },
+  {
+    "id": "call-drop:scripts/lib/cursor-plugin/agent-nesting.js:176:5",
+    "proof": "rewriteMasked rewrites every active should hit first. The second collectActive therefore sees no remaining should hits, so filtering kind !== should is redundant."
+  },
+  {
+    "id": "eq:scripts/lib/cursor-plugin/agent-nesting.js:176:31",
+    "proof": "hit.kind is a string, so !== and != agree with the string should."
+  },
+  {
+    "id": "cond:scripts/lib/cursor-plugin/agent-nesting.js:185:7:4",
+    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for lines already recorded as spawn instructions, so the non-spawn guard never returns early on those calls."
+  },
+  {
+    "id": "stmt:scripts/lib/cursor-plugin/agent-nesting.js:185:34",
+    "proof": "rewriteNestedAgentSpawns calls rewriteLine only for spawn-instruction lines, so the non-spawn return line path is unused."
+  },
+  {
+    "id": "default:scripts/lib/cursor-plugin/agent-nesting.js:193:99",
+    "proof": "When hasFrontmatter is false, parts.frontmatter is null, so rewriteNestedAgentSpawns takes the text fallback and never reads parts.body."
   }
 ]

@@ -25,11 +25,12 @@ const HANDOFF_RE = new RegExp(
   `\\b(?:escalate to|hand off to|delegate to)\\s+[\`'"“‘]?${AGENT}\\b`,
   'i'
 );
-const BOTH_INVOKE_RE = /\b(?:invoke both agents|both agents should be invoked)\b/i;
+const INVOKE_BOTH_RE = /\binvoke both agents\b/i;
 const SHOULD_INVOKE_RE = /\bshould be invoked\b/i;
 const AGENT_RE = new RegExp(`\\b${AGENT}\\b`);
-const PARENT_RE = /\b(?:(?:ask|tell|have|instruct|let)\s+(?:the\s+)?parent agent|return to\s+(?:the\s+)?parent agent|(?:the\s+)?parent agent should|by the parent agent)\b/i;
-const PAST_RE = /\bhas been invoked\b/i;
+const BOTH_AGENTS_RE = /\bboth agents\b/i;
+const PARENT_LEAD_RE = /\b(?:(?:ask|tell|have|instruct|let|return to)\s+(?:the\s+)?parent agent\s+to|(?:the\s+)?parent agent\s+(?:should|can|will|must)\s+(?:also\s+)?)\s*$/i;
+const SHOULD_SUFFIX_RE = /^\s+by\s+(?:the\s+)?parent agent\b/i;
 
 function wantsFrontmatter(options) {
   return !options || options.hasFrontmatter !== false;
@@ -42,17 +43,57 @@ function bodyOf(markdown, options) {
   return parts.frontmatter ? parts.body : text;
 }
 
-function isSpawnClause(text) {
-  const s = String(text || '');
-  if (!s || PARENT_RE.test(s)) return false;
-  if (SPAWN_AGENT_RE.test(s) || HANDOFF_RE.test(s) || BOTH_INVOKE_RE.test(s)) return true;
-  return SHOULD_INVOKE_RE.test(s) && AGENT_RE.test(s);
+function globalCopy(re) {
+  return new RegExp(re.source, `${re.flags.replace(/g/g, '')}g`);
+}
+
+function forEachMatch(re, str, visit) {
+  const g = globalCopy(re);
+  let match;
+  while ((match = g.exec(str))) {
+    visit(match);
+    if (!match[0].length) g.lastIndex += 1;
+  }
+}
+
+function delegatedPrefix(str, offset) {
+  return PARENT_LEAD_RE.test(str.slice(0, offset));
+}
+
+function delegatedShould(str, offset, length) {
+  return SHOULD_SUFFIX_RE.test(str.slice(offset + length));
+}
+
+function shouldContext(str) {
+  return AGENT_RE.test(str) || BOTH_AGENTS_RE.test(str);
+}
+
+function collectActive(str) {
+  const hits = [];
+  const addPrefixed = (re, kind) => {
+    forEachMatch(re, str, (match) => {
+      if (!delegatedPrefix(str, match.index)) {
+        hits.push({ index: match.index, length: match[0].length, kind });
+      }
+    });
+  };
+  addPrefixed(SPAWN_AGENT_RE, 'spawn');
+  addPrefixed(HANDOFF_RE, 'handoff');
+  addPrefixed(INVOKE_BOTH_RE, 'both');
+  if (shouldContext(str)) {
+    forEachMatch(SHOULD_INVOKE_RE, str, (match) => {
+      if (!delegatedShould(str, match.index, match[0].length)) {
+        hits.push({ index: match.index, length: match[0].length, kind: 'should' });
+      }
+    });
+  }
+  return hits;
 }
 
 function isSpawnInstruction(text) {
   const s = String(text || '');
-  if (!s || PAST_RE.test(s)) return false;
-  return s.split(/[.!?;](?=\s|$)/).some(isSpawnClause);
+  if (!s) return false;
+  return collectActive(s).length > 0;
 }
 
 function isMultiWordExample(span) {
@@ -123,28 +164,27 @@ function restoreQuotedExamples(line, spans) {
   return String(line).replace(/\u0000(\d+)\u0000/g, (_, idx) => spans[Number(idx)]);
 }
 
-function rewriteSpawnClause(line) {
-  let out = String(line);
-  if (/\bshould be invoked\b/i.test(out)) {
-    out = out
-      .replace(/\bboth agents should be invoked\b/i, 'the parent agent should invoke both agents')
-      .replace(/\bshould be invoked\b/i, 'should be invoked by the parent agent');
-    if (!SPAWN_AGENT_RE.test(out) && !HANDOFF_RE.test(out)) return out;
+function rewriteMasked(masked) {
+  let out = String(masked);
+  const shouldHits = collectActive(out)
+    .filter((hit) => hit.kind === 'should')
+    .sort((a, b) => b.index - a.index);
+  for (const hit of shouldHits) {
+    out = `${out.slice(0, hit.index)}should be invoked by the parent agent${out.slice(hit.index + hit.length)}`;
   }
-  const { masked, spans } = maskQuotedExamples(out);
-  const rewritten = masked
-    .replace(/\b(use|launch|invoke|spawn|run|call|ask)\b/gi, 'ask the parent agent to $1')
-    .replace(/\b(escalate to|hand off to|delegate to)\b/gi, 'ask the parent agent to $1');
-  return restoreQuotedExamples(rewritten, spans);
+  const spawnHits = collectActive(out)
+    .filter((hit) => hit.kind !== 'should')
+    .sort((a, b) => b.index - a.index);
+  for (const hit of spawnHits) {
+    out = `${out.slice(0, hit.index)}ask the parent agent to ${out.slice(hit.index)}`;
+  }
+  return out;
 }
 
 function rewriteLine(line) {
   if (!isSpawnInstruction(line)) return line;
-  const rewritten = String(line).split(/([.!?;](?=\s|$))/).map((part, idx) => {
-    if (idx % 2 === 1) return part;
-    if (!isSpawnClause(part)) return part;
-    return rewriteSpawnClause(part);
-  }).join('');
+  const { masked, spans } = maskQuotedExamples(line);
+  const rewritten = restoreQuotedExamples(rewriteMasked(masked), spans);
   return rewritten.replace(/^(\s*(?:[-*]|\d+\.)?\s*)ask the parent agent to ([A-Z])/, (_, pre, ch) => `${pre}Ask the parent agent to ${ch.toLowerCase()}`);
 }
 
