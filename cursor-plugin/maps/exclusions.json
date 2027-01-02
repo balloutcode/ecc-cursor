@@ -49,7 +49,8 @@
     "nanoclaw-repl": "не портируется в Grok Build: без scripts/claw.js рабочей функции нет",
     "continuous-learning": "портируется в фазе 6: Stop-hook extractor, хук не активен",
     "devfleet": "портируется в фазе 5.2: оркестрация Claude DevFleet, не механизм Grok Build",
-    "cost-tracking": "портируется в фазе 6: скилл описывает лог stop:cost-tracker и схему cache-токенов Claude, хук не зарегистрирован"
+    "cost-tracking": "портируется в фазе 6: скилл описывает лог stop:cost-tracker и схему cache-токенов Claude, хук не зарегистрирован",
+    "council-multi-model": "External Codex CLI critique is not part of the Grok Build plugin"
   },
   "commands": {
     "skill-host-compat": "портируется в фазе 5.2: команда запускает исключённый линтер плейсхолдеров Claude",
@@ -82,7 +83,8 @@
   },
   "files": {
     "skills/agent-self-evaluation/references/hook-integration.md": "портируется в фазе 6: готовый JSON хуков Stop и PostToolUse",
-    "skills/github-ops/references/ecc-release-checklist.md": "портируется в фазе 8: runbook велит /plugin marketplace add и установку из marketplace Claude Code; такой команды в Grok Build нет"
+    "skills/github-ops/references/ecc-release-checklist.md": "портируется в фазе 8: runbook велит /plugin marketplace add и установку из marketplace Claude Code; такой команды в Grok Build нет",
+    "skills/continuous-learning-v2/scripts/migrate-homunculus.sh": "Legacy ~/.claude homunculus migration is omitted from the Grok Build bundle"
   },
   "scripts": {
     "scripts/codex": "Codex scripts",

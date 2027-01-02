@@ -97,10 +97,10 @@ function runTests() {
   }
 
   // 2. report counts match phase-1 expectations (PLAN.md section 11)
-  t('report counts: rules 99, agents 72, skills 305+3=308, commands 95+12=107', () => {
+  t('report counts: rules 99, agents 72, skills 304+3=307, commands 95+12=107', () => {
     assert.strictEqual(report.counts.rules, 99);
     assert.strictEqual(report.counts.agents, 72);
-    assert.strictEqual(report.counts.skills, 308);
+    assert.strictEqual(report.counts.skills, 307);
     assert.deepStrictEqual(report.contextSkills, ['egb-context-dev', 'egb-context-research', 'egb-context-review']);
     assert.strictEqual(report.rules.total, 99);
     assert.strictEqual(report.rules.withNativeFrontmatter, 31);
@@ -408,9 +408,7 @@ function runTests() {
     const configGc = read('skills/config-gc/SKILL.md');
     assert.ok(!/file-history/.test(configGc), 'config-gc still names file-history');
     assert.ok(!/shell-snapshots/.test(configGc), 'config-gc still names shell-snapshots');
-    const council = read('skills/council-multi-model/SKILL.md');
-    assert.ok(council.includes('--host-provider unknown'), 'council example still uses anthropic host');
-    assert.ok(!/--host-provider anthropic/.test(council), 'council example still pins anthropic');
+    assert.ok(!fs.existsSync(path.join(OUT_ROOT, 'skills', 'council-multi-model')), 'council-multi-model must stay out of the built bundle');
     const guardian = read('skills/continuous-learning-v2/agents/session-guardian.sh');
     assert.ok(guardian.includes('exit 0'), 'session-guardian does not exit 0');
     assert.ok(guardian.includes('observation uses plugin hooks'), 'session-guardian lacks the CLv2 observation note');
@@ -472,12 +470,10 @@ function runTests() {
     );
     assert.ok(!/Claude, Codex, and Grok Build must retain/.test(validation), 'contribution_review_validation still uses Grok Build as harness id');
 
-    const migrate = read('skills/continuous-learning-v2/scripts/migrate-homunculus.sh');
     assert.ok(
-      migrate.includes('Stop the running observer-loop.sh process, then re-run.'),
-      'migrate-homunculus does not tell the user to stop observer-loop.sh'
+      !fs.existsSync(path.join(OUT_ROOT, 'skills', 'continuous-learning-v2', 'scripts', 'migrate-homunculus.sh')),
+      'migrate-homunculus.sh must stay out of the built bundle'
     );
-    assert.ok(!/Exit all Grok Build sessions/.test(migrate), 'migrate-homunculus still tells the user to exit Grok Build sessions');
   });
 
   t('manual quality-gate checks JS/TS and harness event names are not short-circuited', () => {

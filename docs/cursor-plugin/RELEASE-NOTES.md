@@ -1,4 +1,4 @@
-# Everything Grok Build 1.0.2
+# Everything Grok Build 1.0.3
 
 Release date: 2027-01-02.
 
@@ -6,20 +6,23 @@ Release date: 2027-01-02.
 
 - Plugin id: `everything-grok-build`
 - Display name: Everything Grok Build
-- Version: 1.0.2
+- Version: 1.0.3
 - Built bundle: `build/cursor-plugin/everything-grok-build/`
 - Source factory: https://github.com/balloutcode/ecc-cursor
 - Distribution repository: https://github.com/balloutcode/everything-grok-build
 
 ## What ships
 
-- 99 rules, 72 agents, 308 skills, 107 commands
+- 99 rules, 72 agents, 307 skills, 107 commands
 - 18 hook dispatchers and the CLv2 memory engine
 - 41 runtime scripts
 - Local hook and CLv2 state under `~/.cursor/egb/`
 - Bundled component names use the `egb-` prefix, including `/egb-guide`
 - `.cursor-plugin/marketplace.json` for From GitHub Repository import of
   https://github.com/balloutcode/everything-grok-build
+- Empty foreign-platform allowlist: the built bundle has no `.claude`,
+  `.codex`, `.hermes`, `.opencode`, `Claude Code`, or `CLAUDE.md` leftovers
+- The optional multi-model council skill is omitted from the built bundle
 
 ## Compatibility
 

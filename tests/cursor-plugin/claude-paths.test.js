@@ -186,21 +186,8 @@ function runTests() {
     }
   });
 
-  t('allowlist is only the homunculus migration', () => {
-    const paths = [...new Set(allowlist.entries.map(entry => entry.path))].sort();
-    assert.deepStrictEqual(paths, [
-      'skills/continuous-learning-v2/SKILL.md',
-      'skills/continuous-learning-v2/scripts/instinct-cli.py',
-      'skills/continuous-learning-v2/scripts/migrate-homunculus.sh',
-    ]);
-    for (const entry of allowlist.entries) {
-      assert.ok(
-        entry.path.startsWith('skills/continuous-learning-v2/'),
-        entry.path
-      );
-      assert.ok(entry.contains.includes('.claude'), `${entry.path} ${entry.contains}`);
-      assert.strictEqual(typeof entry.count, 'number');
-    }
+  t('claude path allowlist entries are empty', () => {
+    assert.deepStrictEqual(allowlist.entries, []);
   });
 
   t('marker catches .claude before brace, quote, eol, .json, and a claude CLI', () => {

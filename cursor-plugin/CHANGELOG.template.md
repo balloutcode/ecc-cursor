@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3] - 2027-01-02 - Everything Grok Build
+
+The built bundle has an empty foreign-platform allowlist. Homunculus storage
+is documented under `<EGB_DATA_HOME>/homunculus/projects/<hash>/`.
+The optional multi-model council skill and the legacy homunculus migration
+script are omitted. Built `package.json` names Grok Build only. Version 1.0.3.
+
 ## [1.0.2] - 2027-01-02 - Everything Grok Build
 
 Ships a `.cursor-plugin/` catalog so the published bundle can be imported

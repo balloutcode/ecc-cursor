@@ -130,9 +130,9 @@ function runTests() {
     process.exit(1);
   }
 
-  t('report.skills: 305 upstream skills, 68 lang skills with paths, 53 path rules, 1 allowlisted', () => {
-    assert.strictEqual(report.skills.total, 305);
-    assert.strictEqual(report.counts.skills, 308); // 305 + 3 context skills
+  t('report.skills: 304 upstream skills, 68 lang skills with paths, 53 path rules, 1 allowlisted', () => {
+    assert.strictEqual(report.skills.total, 304);
+    assert.strictEqual(report.counts.skills, 307); // 304 + 3 context skills
     assert.strictEqual(report.skills.langSkillsWithPaths, 68);
     assert.strictEqual(report.skills.langSkillNames.length, 68);
     assert.strictEqual(report.skills.pathMapRules, 53);
@@ -149,7 +149,7 @@ function runTests() {
     .filter(d => d.isDirectory()).map(d => d.name);
 
   t('every built skill: SKILL.md with name == folder and description', () => {
-    assert.strictEqual(builtSkillDirs.length, 308);
+    assert.strictEqual(builtSkillDirs.length, 307);
     for (const name of builtSkillDirs) {
       const file = path.join(builtSkillsRoot, name, 'SKILL.md');
       assert.ok(fs.existsSync(file), `SKILL.md missing for ${name}`);
@@ -284,7 +284,7 @@ function runTests() {
     }
   });
 
-  t('allowlist drift guard: allowlisted content still present in the build', () => {
+  t('allowlist drift guard: transform skip list stays off the built bundle', () => {
     const allowlist = S.loadPathMap(REPO_ROOT).claudeAllowlist;
     for (const [name, entry] of Object.entries(allowlist)) {
       const skillDir = path.join(builtSkillsRoot, name);
@@ -292,7 +292,7 @@ function runTests() {
       const content = walkText(skillDir).map(file => fs.readFileSync(file, 'utf8')).join('\n');
       assert.ok(!entry.patterns.includes('*'), `${name} claudeAllowlist uses a star mask`);
       for (const p of entry.patterns) {
-        assert.ok(content.includes(p), `allowlist stale for ${name}: '${p}' not found`);
+        assert.ok(!content.includes(p), `built ${name} still contains transform-skip pattern '${p}'`);
       }
     }
   });
@@ -630,7 +630,7 @@ function runTests() {
     for (const name of builtSkillDirs) {
       assert.ok(!S.collidesWithBuiltinSlashCommand(name), `built-in collision: ${name}`);
     }
-    assert.strictEqual(builtSkillDirs.length, 308);
+    assert.strictEqual(builtSkillDirs.length, 307);
   });
 
   t('YAML scalar comments and escapes round-trip through quote/unquote', () => {
@@ -1489,7 +1489,7 @@ function runTests() {
     assert.strictEqual(String(r.stderr || '').trim(), 'Missing --root value');
     const okCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js')]);
     assert.strictEqual(okCli.status, 0, okCli.stderr);
-    assert.strictEqual(String(okCli.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 308, rules 99');
+    assert.strictEqual(String(okCli.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 307, rules 99');
     assert.strictEqual(String(okCli.stdout).trim().split('\n').pop(), 'validate OK (0 warning(s))');
     const failCli = runNode([path.join('scripts', 'cursor-plugin', 'validate.js'), '--root', path.join('/tmp', 'ecc-validate-cli-missing-' + Date.now())]);
     assert.strictEqual(failCli.status, 1, failCli.stderr);

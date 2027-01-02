@@ -51,6 +51,7 @@ const { parseAllAgents } = require('../lib/agent-ir');
 const { generateHooksJson, loadHookMap, serialize } = require('./generate-hooks');
 const { catalogFromHookMap, dispatchableEntries } = require('../lib/cursor-plugin/hooks');
 const { rebrandBundle } = require('../lib/cursor-plugin/egb-rebrand');
+const { applyForeignCleanup } = require('../lib/cursor-plugin/foreign-cleanup');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const LAYER_ROOT = path.join(REPO_ROOT, 'cursor-plugin');
@@ -1060,6 +1061,7 @@ function build() {
   const rebrand = rebrandBundle(OUT_ROOT);
   const marketplace = readJson('cursor-plugin/marketplace.template.json');
   writeRaw(path.join('.cursor-plugin', 'marketplace.json'), `${JSON.stringify(marketplace, null, 2)}\n`);
+  applyForeignCleanup(OUT_ROOT);
 
   const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
   warnings.push(...claudeScan.warnings);

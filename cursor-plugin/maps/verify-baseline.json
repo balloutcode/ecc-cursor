@@ -4,14 +4,14 @@
   "bundle": {
     "rules": 99,
     "agents": 72,
-    "skills": 308,
+    "skills": 307,
     "commands": 107,
     "hooks": {
       "events": 18,
       "entries": 18
     },
     "scripts": 41,
-    "files": 937
+    "files": 934
   },
   "audit": {
     "repo": {
