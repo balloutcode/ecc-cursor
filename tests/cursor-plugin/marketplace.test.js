@@ -67,7 +67,7 @@ function runTests() {
     const plugin = JSON.parse(fs.readFileSync(path.join(OUT_ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
     assert.strictEqual(inspected.marketplace.plugins[0].name, plugin.name);
     assert.strictEqual(inspected.marketplace.plugins[0].source, '.');
-    assert.strictEqual(plugin.version, '1.0.2');
+    assert.strictEqual(plugin.version, '1.0.3');
     const template = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
     assert.deepStrictEqual(inspected.marketplace, template);
   });

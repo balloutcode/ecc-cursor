@@ -1,7 +1,7 @@
 # Install Everything Grok Build
 
 Plugin id: `everything-grok-build`. Display name: Everything Grok Build.
-Version: 1.0.2. Source factory:
+Version: 1.0.3. Source factory:
 https://github.com/balloutcode/ecc-cursor.
 Distribution repository:
 https://github.com/balloutcode/everything-grok-build.
@@ -54,13 +54,13 @@ When an `EGB_*` variable is unset, the matching legacy `ECC_*` variable is used.
 
 ## Submission checklist
 
-Use this list when submitting the 1.0.2 plugin for review:
+Use this list when submitting the 1.0.3 plugin for review:
 
 - `.cursor-plugin/plugin.json` validates against the official plugin schema
   (`additionalProperties: false`)
 - `name` is `everything-grok-build` (lowercase kebab-case)
 - `displayName` is Everything Grok Build
-- `version` is `1.0.2`
+- `version` is `1.0.3`
 - `.cursor-plugin/marketplace.json` validates against
   `cursor-plugin/schemas/marketplace.schema.json` (`additionalProperties: false`)
 - `description`, `author.name`, `license`, and `repository` are present

@@ -95,7 +95,7 @@ function runTests() {
     assert.ok(result.ok, result.errors.join('; '));
     assert.strictEqual(manifest.name, 'everything-grok-build');
     assert.strictEqual(manifest.displayName, 'Everything Grok Build');
-    assert.strictEqual(manifest.version, '1.0.2');
+    assert.strictEqual(manifest.version, '1.0.3');
     assert.ok(manifest.displayName);
     assert.ok(manifest.tags && manifest.tags.length > 0);
     assert.strictEqual(manifest.variables.type, 'object');

@@ -1,32 +1,6 @@
 {
   "version": 1,
-  "comment": "Minimal allowlist for the built everything-grok-build bundle. A file may mention .claude, .codex, .hermes, .opencode, or Claude Code only when listed here with that token. Intentional keeps: continuous-learning-v2 homunculus migration reads of ~/.claude; workspace-surface-audit of other harness trees; harness-audit.js checks of .opencode command parity. search-first and token-card are not allowlisted.",
-  "tokens": [".claude", ".codex", ".hermes", ".opencode", "Claude Code"],
-  "files": [
-    {
-      "path": "skills/continuous-learning-v2/SKILL.md",
-      "tokens": [".claude"],
-      "reason": "Documents the legacy global homunculus directory as a one-time migration source."
-    },
-    {
-      "path": "skills/continuous-learning-v2/scripts/instinct-cli.py",
-      "tokens": [".claude"],
-      "reason": "Reads the legacy homunculus tree so it can warn and migrate."
-    },
-    {
-      "path": "skills/continuous-learning-v2/scripts/migrate-homunculus.sh",
-      "tokens": [".claude"],
-      "reason": "Migration script reads the legacy homunculus directory and old settings path."
-    },
-    {
-      "path": "skills/workspace-surface-audit/SKILL.md",
-      "tokens": [".codex"],
-      "reason": "Cross-harness audit lists other workspace surfaces, including .codex."
-    },
-    {
-      "path": "scripts/harness-audit.js",
-      "tokens": [".opencode"],
-      "reason": "Cross-harness audit checks leftover .opencode command parity and tells the plugin not to add that file."
-    }
-  ]
+  "comment": "Empty allowlist for the built everything-grok-build bundle. No file may mention .claude, .codex, .hermes, .opencode, Claude Code, or CLAUDE.md.",
+  "tokens": [".claude", ".codex", ".hermes", ".opencode", "Claude Code", "CLAUDE.md"],
+  "allowedFiles": []
 }

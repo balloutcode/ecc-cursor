@@ -78,7 +78,7 @@ function writeBundle(root, files) {
 
 /** Minimal bundle that satisfies allow counts + frozen description from real registry. */
 function seedValidBundle(dir) {
-  const pkgDesc = 'Harness-native agent operating system for Codex, OpenCode, Gemini, Grok Build, and terminal workflows - skills, hooks, rules, MCP conventions, and operator control-plane patterns';
+  const pkgDesc = 'Native Grok Build plugin with agents, skills, commands, rules, hooks, and CLv2 memory workflows';
   const phrase = 'Restart Grok Build, or run Developer: Reload Window';
   writeBundle(dir, {
     'package.json': `${JSON.stringify({ description: pkgDesc }, null, 2)}\n`,

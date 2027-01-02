@@ -1,4 +1,4 @@
-# Differences — Everything Grok Build 1.0.1
+# Differences — Everything Grok Build 1.0.3
 
 This note compares Everything Grok Build (`everything-grok-build`) with
 upstream ECC on Claude Code and with the older `--target cursor` adapter.
@@ -11,7 +11,7 @@ Counts below match `cursor-plugin/maps/verify-baseline.json` and the built
 | --- | --- |
 | rules | 99 |
 | agents | 72 |
-| skills | 308 |
+| skills | 307 |
 | commands | 107 (95 upstream + 12 legacy shims) |
 | hook dispatchers | 18 |
 | runtime scripts | 41 |

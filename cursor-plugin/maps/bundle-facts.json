@@ -400,9 +400,9 @@
       "id": "bundle-package-description",
       "file": "package.json",
       "field": "description",
-      "sha256": "fb6661e6c2bf5108a7366aa0b5d0792e1efea7a521225e2edf35a573fb875cb2",
+      "sha256": "d12b5ee7389858b4df923612170da12dbf06da115d6bb6cc9acd22fd95e457c1",
       "until": "8",
-      "reason": "Bundle package.json description inventory (mentions hooks) frozen until phase 8 distribution; change only by deliberate registry edit.",
+      "reason": "Bundle package.json description is the Grok Build-native 1.0.3 inventory; change only by deliberate registry edit.",
       "date": "2026-12-13"
     }
   ]

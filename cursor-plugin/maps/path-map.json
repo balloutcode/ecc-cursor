@@ -705,7 +705,7 @@
       {
         "id": "product-capability-surfaces",
         "match": "The resulting plan is reusable across Claude Code, Codex, Cursor, OpenCode, and ECC 2.0 planning surfaces.",
-        "replace": "The resulting plan is reusable across Grok Build, Codex, OpenCode, and ECC 2.0 planning surfaces.",
+        "replace": "The resulting plan is reusable on Grok Build planning surfaces.",
         "note": "Current product is Grok Build."
       }
     ],
@@ -821,7 +821,7 @@
       {
         "id": "um-description",
         "match": "between Claude, Codex, Hermes, Cursor, OpenCode, and other agents",
-        "replace": "between Codex, Hermes, OpenCode, and other harnesses",
+        "replace": "for Grok Build",
         "note": "The current agent is Grok Build. The list names other harnesses."
       },
       {
@@ -1105,7 +1105,7 @@
       {
         "id": "clv-resolution",
         "match": "1. `CLV2_HOMUNCULUS_DIR` when set to an absolute path\n2. `$XDG_DATA_HOME/ecc-homunculus`\n3. `$HOME/.local/share/ecc-homunculus`",
-        "replace": "The directory is `resolveAgentDataHome()/homunculus`. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`. The default is `~/.cursor/ecc/homunculus`. Do not point the active directory at the legacy tree.",
+        "replace": "The directory is `resolveAgentDataHome()/homunculus`. `resolveAgentDataHome()` uses `ECC_AGENT_DATA_HOME` when it is set, otherwise `.cursor/ecc-agent-data.json` in the project, otherwise `~/.cursor/ecc`. The default is `~/.cursor/ecc/homunculus`. Project instincts live under `<ECC_AGENT_DATA_HOME>/homunculus/projects/<hash>/`.",
         "note": "Drops the legacy-directory override and the XDG default."
       },
       {
@@ -1307,7 +1307,7 @@
       {
         "id": "wsa-surfaces",
         "match": "   - `.mcp.json`, `.lsp.json`, `.claude/settings*.json`, `.codex/*`",
-        "replace": "   - `.cursor/hooks.json`, `.cursor/mcp.json`, `~/.cursor/ecc`, `.codex/*`",
+        "replace": "   - `.cursor/hooks.json`, `.cursor/mcp.json`, `~/.cursor/ecc`",
         "note": "Audit inputs are the Grok Build hook, MCP, and agent-data files."
       },
       {
@@ -1701,7 +1701,7 @@
       {
         "id": "roundhouse-args-split",
         "match": "Keep spaces out of `args` (Cursor, Codex CLI, and Claude Desktop on Windows split them):",
-        "replace": "Keep spaces out of `args` (Grok Build, Codex CLI, and a desktop MCP client on Windows split them):",
+        "replace": "Keep spaces out of `args` (Grok Build and a desktop MCP client on Windows split them):",
         "note": "Current product is Grok Build."
       },
       {
@@ -2023,7 +2023,7 @@
       {
         "id": "plan-canvas-harnesses",
         "match": "(Claude Code, Codex, Cursor, Gemini, OpenCode, Copilot). Trigger it however your\nharness surfaces skills — e.g. `/plan-canvas` in Claude Code, `$plan-canvas` in\nCodex — or just run the `ecc-plan-canvas` commands directly.",
-        "replace": "(Grok Build, Codex, Gemini, OpenCode, Copilot). Trigger it however your\nharness surfaces skills — e.g. `/plan-canvas` in Grok Build, `$plan-canvas` in\nCodex — or just run the `ecc-plan-canvas` commands directly.",
+        "replace": "(Grok Build). Trigger it however Grok Build surfaces skills — e.g. `/plan-canvas` — or just run the `ecc-plan-canvas` commands directly.",
         "note": "Current product is Grok Build; Cursor is not listed separately."
       }
     ],
@@ -2431,7 +2431,7 @@
       {
         "id": "ai-reg-no-cursor-product",
         "match": "AI agent (Claude Code, Cursor, Codex) has modified API routes or backend logic",
-        "replace": "AI agent (Grok Build, Codex) has modified API routes or backend logic",
+        "replace": "AI agent (Grok Build) has modified API routes or backend logic",
         "note": "Current product name is Grok Build; Cursor is not listed as a separate current agent."
       }
     ],
@@ -2453,7 +2453,7 @@
       {
         "id": "docs-lookup-harnesses",
         "match": "Applies across harnesses that have the Context7 MCP configured (e.g. Claude Code, Cursor, Codex).",
-        "replace": "Applies across harnesses that have the Context7 MCP configured (e.g. Grok Build, Codex).",
+        "replace": "Applies when Grok Build has the Context7 MCP configured.",
         "note": "Current product is Grok Build."
       }
     ],
@@ -3086,7 +3086,7 @@
       {
         "id": "harness-platforms",
         "match": "Preserve cross-platform behavior across Claude Code, Cursor, OpenCode, and Codex, and avoid fragile shell quoting.",
-        "replace": "Preserve cross-platform behavior across Grok Build, OpenCode, and Codex, and avoid fragile shell quoting.",
+        "replace": "Preserve Grok Build behavior and avoid fragile shell quoting.",
         "note": "Current product is Grok Build; Cursor is not listed separately."
       }
     ],
@@ -3145,7 +3145,7 @@
   },
   "claudeAllowlist": {
     "continuous-learning-v2": {
-      "reason": "Legacy homunculus migration only. Other Claude paths in this skill are rewritten. A star mask is not used.",
+      "reason": "Transform skip for legacy homunculus lines. Post-rebrand cleanup removes those strings from the built bundle.",
       "patterns": [
         "~/.claude/homunculus",
         "\".claude\"",

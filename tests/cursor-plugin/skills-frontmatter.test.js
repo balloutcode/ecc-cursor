@@ -99,7 +99,7 @@ function runTests() {
   t('phase-check passes on live build skills', () => {
     const outcome = phaseCheck.run({ repoRoot: REPO_ROOT });
     assert.strictEqual(outcome.ok, true, outcome.details);
-    assert.match(outcome.details, /skills=308/);
+    assert.match(outcome.details, /skills=307/);
     assert.match(outcome.details, /argumentHint=3/);
     assert.match(outcome.details, /collisions=0/);
     assert.match(outcome.details, /symlinks=0/);
@@ -1465,7 +1465,7 @@ function runTests() {
     });
     if (fs.existsSync(path.join(REPO_ROOT, 'build', 'cursor-plugin', 'everything-grok-build', 'README.md'))) {
       assert.strictEqual(ok.status, 0, ok.stderr);
-      assert.strictEqual(String(ok.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 308, rules 99');
+      assert.strictEqual(String(ok.stdout).trim().split('\n')[0], 'everything-grok-build validate: agents 72, commands 107, skills 307, rules 99');
       assert.strictEqual(String(ok.stdout).trim().split('\n').pop(), 'validate OK (0 warning(s))');
     }
 
