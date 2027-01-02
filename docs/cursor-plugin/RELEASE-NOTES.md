@@ -1,12 +1,12 @@
-# Everything Grok Build 1.0.1
+# Everything Grok Build 1.0.2
 
-Release date: 2026-12-31.
+Release date: 2027-01-02.
 
 ## Identity
 
 - Plugin id: `everything-grok-build`
 - Display name: Everything Grok Build
-- Version: 1.0.1
+- Version: 1.0.2
 - Built bundle: `build/cursor-plugin/everything-grok-build/`
 - Source factory: https://github.com/balloutcode/ecc-cursor
 - Distribution repository: https://github.com/balloutcode/everything-grok-build
@@ -18,6 +18,8 @@ Release date: 2026-12-31.
 - 41 runtime scripts
 - Local hook and CLv2 state under `~/.cursor/egb/`
 - Bundled component names use the `egb-` prefix, including `/egb-guide`
+- `.cursor-plugin/marketplace.json` for From GitHub Repository import of
+  https://github.com/balloutcode/everything-grok-build
 
 ## Compatibility
 

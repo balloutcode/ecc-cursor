@@ -75,7 +75,7 @@ Shipped hook events: `sessionStart`, `sessionEnd`, `preToolUse`, `postToolUse`,
 - Published plugin import: publish the built
   `build/cursor-plugin/everything-grok-build/` bundle to
   https://github.com/balloutcode/everything-grok-build or another distribution
-  branch that contains a published `.cursor-plugin/` catalog (or a root
+  branch that contains `.cursor-plugin/marketplace.json` (or a root
   `.cursor-plugin/plugin.json`), then import that published source in Grok Build.
   This source repository does not ship a root plugin catalog manifest, and
   `build/` is gitignored, so importing

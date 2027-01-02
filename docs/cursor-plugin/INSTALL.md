@@ -1,7 +1,7 @@
 # Install Everything Grok Build
 
 Plugin id: `everything-grok-build`. Display name: Everything Grok Build.
-Version: 1.0.1. Source factory:
+Version: 1.0.2. Source factory:
 https://github.com/balloutcode/ecc-cursor.
 Distribution repository:
 https://github.com/balloutcode/everything-grok-build.
@@ -32,6 +32,11 @@ branch or repository that contains
 `.cursor-plugin/marketplace.json` (or a root `.cursor-plugin/plugin.json`),
 then import that published source in Grok Build.
 
+The built bundle includes `.cursor-plugin/marketplace.json` with
+`plugins[0].source` set to `.`, so
+https://github.com/balloutcode/everything-grok-build works both as a local
+install and as a From GitHub Repository import.
+
 This source repository does not ship a root `.cursor-plugin/marketplace.json`,
 and `build/` is gitignored, so importing
 https://github.com/balloutcode/ecc-cursor directly is not the install path
@@ -49,13 +54,15 @@ When an `EGB_*` variable is unset, the matching legacy `ECC_*` variable is used.
 
 ## Submission checklist
 
-Use this list when submitting the 1.0.1 plugin for review:
+Use this list when submitting the 1.0.2 plugin for review:
 
 - `.cursor-plugin/plugin.json` validates against the official plugin schema
   (`additionalProperties: false`)
 - `name` is `everything-grok-build` (lowercase kebab-case)
 - `displayName` is Everything Grok Build
-- `version` is `1.0.1`
+- `version` is `1.0.2`
+- `.cursor-plugin/marketplace.json` validates against
+  `cursor-plugin/schemas/marketplace.schema.json` (`additionalProperties: false`)
 - `description`, `author.name`, `license`, and `repository` are present
 - Component paths are relative and exist
 - `README.md` documents usage, counts, and configuration

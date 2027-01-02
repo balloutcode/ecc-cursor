@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2] - 2027-01-02 - Everything Grok Build
+
+Ships `.cursor-plugin/marketplace.json` so the published bundle can be imported
+with From GitHub Repository as well as a local install. Accidental foreign
+skill-catalog leftovers in `search-first` and `token-card` are rewritten to
+Grok Build paths. Version 1.0.2.
+
 ## [1.0.1] - 2026-12-31 - Everything Grok Build
 
 Complete EGB rebrand of the built plugin. Bundled agents, skills, commands,
