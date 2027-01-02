@@ -577,6 +577,12 @@
         "match": "- Claude SDK → Context7 for latest docs",
         "replace": "- An SDK's current API → Context7 for latest docs",
         "note": "Does not point at another product's SDK as the current one."
+      },
+      {
+        "id": "search-skills-dir",
+        "match": "| Skills directory | `ls ~/.claude/skills ~/.codex/skills` where applicable | Say no local skill catalog was available |",
+        "replace": "| Skills directory | `ls ~/.cursor/skills ~/.cursor/plugins/local/everything-grok-build/skills` where applicable | Say no local skill catalog was available |",
+        "note": "Grok Build skill catalogs are the user skills dir and this plugin's local install. Do not list another harness skills path."
       }
     ],
     "blueprint": [
@@ -1459,14 +1465,14 @@
       {
         "id": "token-card-description-sources",
         "match": "description: Render a token-usage stat card from local Claude Code, Codex, Gemini CLI, and OpenCode session logs and commit it into the repository as a file. Use when someone wants a current usage figure in a README, or asks for a shareable card of their coding-agent activity.",
-        "replace": "description: Render a token-usage stat card with Token Card (@tokenchit/cli@0.10.0), which reads Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs — and commit it into the repository as a file. Use when someone wants a current usage figure in a README, or asks for a shareable card of their coding-agent activity.",
-        "note": "Token Card is a foreign CLI; it does not read Grok Build logs. Claude Code names that tool's sources."
+        "replace": "description: Render a token-usage stat card with Token Card (@tokenchit/cli@0.10.0), which reads Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs — and commit it into the repository as a file. Use when someone wants a current usage figure in a README, or asks for a shareable card of their coding-agent activity.",
+        "note": "Token Card is a foreign CLI; it does not read Grok Build logs. The shipped skill does not name Claude Code or a .claude path."
       },
       {
         "id": "token-card-agents-row",
         "match": "| Agents | Claude Code | Claude Code, Codex, Gemini CLI, OpenCode |",
-        "replace": "| Agents | Grok Build | Token Card: Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |",
-        "note": "Left cell is the phase-6 cost log (Grok Build). Right cell lists Token Card sources only."
+        "replace": "| Agents | Grok Build | Token Card: Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |",
+        "note": "Left cell is the phase-6 cost log (Grok Build). Right cell lists Token Card sources without Claude Code or a .claude path."
       }
     ],
     "skill-stocktake": [
@@ -3147,12 +3153,6 @@
         "${HOME}/.claude/settings.json",
         "\\.claude/homunculus",
         "~/.claude/settings.json still sets"
-      ]
-    },
-    "token-card": {
-      "reason": "Foreign Token Card (@tokenchit/cli) source docs. Claude Code paths are that tool's logs, not this plugin's paths.",
-      "patterns": [
-        "Claude Code (~/.claude*/projects/**/*.jsonl)"
       ]
     }
   },

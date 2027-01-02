@@ -1015,6 +1015,7 @@ function build() {
 
   const present = new Set(allOps.map(op => T.toPosix(op.destRel)));
   present.add('.cursor-plugin/plugin.json');
+  present.add('.cursor-plugin/marketplace.json');
   if (hooks.hooksJson) present.add('hooks/hooks.json');
   if (hooks.catalogJson) present.add('hooks/catalog.json');
   if (mcpJson) present.add('mcp.json');
@@ -1057,6 +1058,8 @@ function build() {
   if (mcpJson) writeRaw('mcp.json', mcpJson);
 
   const rebrand = rebrandBundle(OUT_ROOT);
+  const marketplace = readJson('cursor-plugin/marketplace.template.json');
+  writeRaw(path.join('.cursor-plugin', 'marketplace.json'), `${JSON.stringify(marketplace, null, 2)}\n`);
 
   const claudeScan = scanClaudeBundle(OUT_ROOT, readJson('cursor-plugin/maps/claude-bundle-allowlist.json'));
   warnings.push(...claudeScan.warnings);
@@ -1065,7 +1068,7 @@ function build() {
   const markdownFenceWarnings = scanUnbalancedMarkdownFences(OUT_ROOT);
   warnings.push(...markdownFenceWarnings);
 
-  const rawFiles = 1 + (hooks.hooksJson ? 1 : 0) + (hooks.catalogJson ? 1 : 0) + (mcpJson ? 1 : 0);
+  const rawFiles = 2 + (hooks.hooksJson ? 1 : 0) + (hooks.catalogJson ? 1 : 0) + (mcpJson ? 1 : 0);
   const totalFiles = allOps.length + rawFiles;
   const hookDoc = hooks.hooksJson ? JSON.parse(hooks.hooksJson) : null;
   const hookEvents = hookDoc ? Object.keys(hookDoc.hooks).length : 0;

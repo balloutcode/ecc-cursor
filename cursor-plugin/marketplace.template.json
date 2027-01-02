@@ -1,0 +1,16 @@
+{
+  "name": "everything-grok-build",
+  "owner": {
+    "name": "balloutcode"
+  },
+  "metadata": {
+    "description": "Everything Grok Build — native Grok Build plugin with 99 rules, 72 agents, 308 skills, 107 commands, 18 hooks, and pure-Node CLv2 memory."
+  },
+  "plugins": [
+    {
+      "name": "everything-grok-build",
+      "source": ".",
+      "description": "Production-ready agents, skills, commands, rules, hooks, and memory workflows packaged as a native Grok Build plugin."
+    }
+  ]
+}

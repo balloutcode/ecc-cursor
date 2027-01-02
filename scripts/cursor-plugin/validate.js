@@ -27,6 +27,7 @@ const S = require('../lib/cursor-plugin/skills');
 const H = require('../lib/cursor-plugin/hooks');
 const AC = require('../lib/cursor-plugin/agents-commands');
 const { validatePluginManifest } = require('../lib/cursor-plugin/plugin-schema');
+const { inspectMarketplaceBundle } = require('../lib/cursor-plugin/marketplace-schema');
 const { inspectEgbBundle } = require('../lib/cursor-plugin/egb-rebrand');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -167,6 +168,13 @@ function validateManifest() {
     assertManifestPath(manifest, 'mcpServers');
   }
   return manifest;
+}
+
+function validateMarketplace() {
+  const inspected = inspectMarketplaceBundle(PLUGIN_ROOT);
+  if (!inspected.ok) {
+    for (const msg of inspected.errors) fail(msg);
+  }
 }
 
 function inspectFailureFor(msg, prefixes) {
@@ -519,6 +527,7 @@ if (S.same(require.main, module)) {
     PLUGIN_ROOT = pluginRootFromArgv(argv);
     validateSymlinks(PLUGIN_ROOT);
     const manifest = validateManifest();
+    validateMarketplace();
     if (!fs.existsSync(path.join(PLUGIN_ROOT, 'README.md'))) fail('README.md missing');
     if (!fs.existsSync(path.join(PLUGIN_ROOT, 'LICENSE'))) fail('LICENSE missing');
     const counts = {

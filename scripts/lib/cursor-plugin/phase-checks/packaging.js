@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { validatePluginManifest } = require('../plugin-schema');
+const { inspectMarketplaceBundle } = require('../marketplace-schema');
 const { scanClaudeBundle } = require('../claude-bundle-scan');
 const { unresolvedRelativeLinks } = require('../../../cursor-plugin/check-links');
 
@@ -195,6 +196,9 @@ function inspectBundle(options = {}) {
 
   const schema = validatePluginManifest(manifest, { marketplace: true });
   if (!schema.ok) errors.push(...schema.errors.map(msg => `plugin.json: ${msg}`));
+
+  const marketplace = inspectMarketplaceBundle(root);
+  if (!marketplace.ok) errors.push(...marketplace.errors);
 
   if (typeof manifest.logo === 'string' && manifest.logo && !/^[a-z][a-z0-9+.-]*:/i.test(manifest.logo)) {
     const logoPath = path.join(root, manifest.logo);

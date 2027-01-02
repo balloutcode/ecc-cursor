@@ -13,6 +13,7 @@
     "mode": "allow",
     "paths": [
       ".cursor-plugin/plugin.json",
+      ".cursor-plugin/marketplace.json",
       "README.md",
       "CHANGELOG.md",
       "package.json",

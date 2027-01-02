@@ -432,15 +432,16 @@ function runTests() {
     const read = rel => fs.readFileSync(path.join(OUT_ROOT, rel), 'utf8');
     const tokenCard = read('skills/token-card/SKILL.md');
     assert.ok(
-      tokenCard.includes('Token Card (@tokenchit/cli@0.10.0), which reads Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs'),
+      tokenCard.includes('Token Card (@tokenchit/cli@0.10.0), which reads Codex, Gemini CLI, and OpenCode session logs — not Grok Build logs'),
       'token-card description lost Token Card / real log sources / not Grok Build'
     );
     assert.ok(
       !/description:.*Grok Build, Codex, Gemini CLI, and OpenCode/.test(tokenCard),
       'token-card description still lists Grok Build as a Token Card log source'
     );
+    assert.ok(!/\.claude/i.test(tokenCard) && !/Claude Code/i.test(tokenCard), 'token-card still names Claude Code or a .claude path');
     assert.ok(
-      tokenCard.includes('| Agents | Grok Build | Token Card: Claude Code (~/.claude*/projects/**/*.jsonl), Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |'),
+      tokenCard.includes('| Agents | Grok Build | Token Card: Codex, Gemini CLI, OpenCode (does not read Grok Build logs) |'),
       'token-card Agents row lost Token Card sources / not Grok Build'
     );
     assert.ok(
